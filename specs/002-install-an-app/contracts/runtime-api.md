@@ -117,21 +117,33 @@ mode 0700), at `/state`. A step that talks to Drive joins the sealed network
 steps, as `RCLONE_CONFIG_REMOTE_TYPE=drive`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_TOKEN`, `_SCOPE=drive`
 and `_ROOT_FOLDER_ID` in their environment, with `RCLONE_CONFIG=/dev/null`; it is never written to a
 file, logged or answered, and every line rclone writes is cleaned of it. `remote.type` can only be
-`drive`, and `token` is rclone's token JSON with a refresh token.
+`drive`, and `token` is rclone's token JSON with a refresh token. The runtime manager never writes
+it to a file; the engine keeps a container's environment in that container's configuration while
+the container exists, so each step's container is removed when the step ends, and when the runtime
+manager starts, before it listens, it removes every step container of this installation an earlier
+process left behind, running or not.
 
 Every run uses `--check-access --check-filename .your-space-sync --max-delete 50 --resilient
 --recover --max-lock 2m --compare size,modtime,checksum --conflict-resolve path2 --drive-skip-gdocs
---create-empty-src-dirs`, with `--workdir /state/bisync` and `--backup-dir2` set to a folder of the
+--drive-skip-shortcuts --create-empty-src-dirs`, with `--workdir /state/bisync` and `--backup-dir2` set to a folder of the
 run in `/state/backups`. The modes:
 
 - `sync`: a run. It never creates the marker file.
 - `resync`: puts the marker at both roots (`rclone touch` with a fixed time), then
   `--resync --resync-mode newer`, which copies both ways and deletes nothing. When that leaves only
-  files whose two copies have the same size and modification time but different content, a second
-  pass with `--resync-mode path2` makes the knowledge base's copy win them, and `ties` lists them.
-- `force`: the owner's confirmed deletions. A `--force --dry-run` lists the deletions first; unless
-  they are exactly `confirm`, nothing is deleted and the answer is `stopped` with reason `changed`
-  and the new list. Otherwise one `--force` run.
+  files whose two copies have the same size and modification time but different content, `rclone
+  copy --ignore-times` with an anchored, escaped `--include` for each of them (at most 100 a step)
+  copies the knowledge base's copy over the remote's, then the same `--resync-mode newer` pass runs
+  again, and `ties` lists those files. No other file goes to the knowledge base's copy: one changed
+  on either side between the passes is still the newer copy's.
+- `force`: the owner's confirmed deletions, up to 10,000 (the request body may be up to 48 MB). A
+  `--force --dry-run` lists the deletions first; unless they are exactly `confirm`, nothing is
+  deleted and the answer is `stopped` with reason `changed` and the new list. Otherwise one
+  `--force` run.
+
+A run holds its knowledge base from before its first step to after its last: `DELETE
+/knowledge/{name}` and `DELETE /knowledge/{name}/sync` answer 409 meanwhile, and a run asked for
+while either of those is under way answers 409.
 
 `result` is `stopped` with `reason` `max_delete` (over the limit; `deletions` lists them, each with
 the `side` it was deleted on), `empty` (one side is empty), `marker` (a marker is missing) or
