@@ -69,7 +69,32 @@ until you delete the knowledge base again, which starts it without the folder.
 
 Knowledge bases are Docker volumes named `ys-knowledge.<installation>.<name>`, labelled
 `ai.your-space.role=knowledge`. `docker compose down -v` of Your Space doesn't delete them, as it
-doesn't delete apps' volumes.
+doesn't delete apps' volumes. Deleting a synced knowledge base deletes its sync too; the Drive folder
+keeps its files.
+
+## Sync with Google Drive
+
+A knowledge base can be kept in two-way sync with a folder in Google Drive. The operator sets up the
+Google connection once, with an OAuth client of their own: see
+[Sync knowledge bases with Google Drive](../operate/google-drive.md). Then open a knowledge base on
+the **Knowledge** page, paste the link of a Drive folder under **Google Drive**, and choose
+**Connect**. The first sync copies both ways and deletes nothing; after it, Your Space syncs every
+five minutes and when you choose **Sync now**. Apps keep reading and writing the local copy, so they
+work offline too, and can't tell a synced knowledge base from a local one.
+
+The knowledge base's page shows:
+
+- When it last synced, and the Drive folder it syncs with.
+- **Conflict copies:** files changed on both sides between two syncs. The copy here kept the file's
+  name, and Drive's copy is beside it with `.conflict` and a number at the end. Keep what you want
+  and delete the other copy.
+- **Replaced files:** files a sync replaced or deleted here, kept for 30 days outside the knowledge
+  base.
+- Why a sync stopped, when it did, with **Resync**, which copies both ways and deletes nothing, and,
+  after more than half of the files were deleted on one side, **Apply these deletions**.
+- **Reconnect**, when Google refused Your Space's access.
+- **Disconnect**, which stops the sync. The knowledge base and the Drive folder both keep their
+  files.
 
 ## For app developers
 
