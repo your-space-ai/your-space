@@ -159,7 +159,10 @@ socket, for that knowledge base only:
   (`operations/stat`, `operations/uploadfile`, `operations/copyfile`); the resync the server runs
   itself to finish an interrupted run puts none back, and starts only when `operations/stat` finds
   it at both. Applying deletions runs `force` with `dryRun` first, then `force` only if
-  the dry run's deletions are exactly those the server kept. When a resync leaves only ties, files
+  the dry run's deletions are exactly those the server kept. The `force` run itself isn't limited to
+  those paths: it lists both sides again as it starts, so a file deleted in the seconds between the
+  dry run and that listing is deleted on the other side too. A file it deletes in the Drive folder
+  goes to Drive's trash, and one it deletes in the knowledge base to that run's backup folder. When a resync leaves only ties, files
   with the same size and time but different content, `sync/copy` from the knowledge base to the
   remote with `_config: { UpdateOlder: true, CheckSum: true }` and an anchored `_filter.IncludeRule`
   for each, at most 40 a copy, read back with `core/transferred`, then the same resync again.
