@@ -154,25 +154,33 @@ socket, for that knowledge base only:
   `/knowledge/<name>` (Path2): `workdir: /state/<name>/bisync`, `checkAccess`, `checkFilename:
   .your-space-sync`, `maxDelete: 50`, `resilient`, `recover`, `maxLock: 2m`, `compare:
   size,modtime,checksum`, `conflictResolve: path2`, `createEmptySrcDirs`, and `backupDir2` set to a
-  folder of the run in `/state/<name>/backups`. A resync adds `resync` and `resyncMode: newer`,
-  after the marker is put at both roots (`operations/stat`, `operations/uploadfile`,
-  `operations/copyfile`); applying deletions runs `force` with `dryRun` first, then `force` only if
+  folder of the run in `/state/<name>/backups`. A resync adds `resync` and `resyncMode: newer`.
+  The first run's and the owner's Resync come after the marker is put at both roots
+  (`operations/stat`, `operations/uploadfile`, `operations/copyfile`); the resync the server runs
+  itself to finish an interrupted run puts none back, and starts only when `operations/stat` finds
+  it at both. Applying deletions runs `force` with `dryRun` first, then `force` only if
   the dry run's deletions are exactly those the server kept. When a resync leaves only ties, files
   with the same size and time but different content, `sync/copy` from the knowledge base to the
   remote with `_config: { UpdateOlder: true, CheckSum: true }` and an anchored `_filter.IncludeRule`
   for each, at most 40 a copy, read back with `core/transferred`, then the same resync again.
-- `job/list`, and `job/status` of each job it says is running, before a run starts: every call is a
-  job of rclone's, and a run's job is in a `knowledge/` group, so no run starts while one the server
-  doesn't follow is under way, as one a server started just before it stopped.
+- `job/list`, and `job/status` of each job it says is running, before a run starts and before each
+  later step of a run (a resync's tie copies and its second pass, applying deletions after their dry
+  run, the resync that finishes an interrupted run): every call is a job of rclone's, and a run's job
+  is in a `knowledge/` group, so no run, and no next step of one, starts while a job the server
+  doesn't follow is under way, as one a server started just before it stopped, or while rclone can't
+  say whether one is; the step is taken again at a later tick.
 - `job/status` for the job under way, which the knowledge base's row keeps (`knowledge_sync.job`),
-  so a server that restarted reads it again. A job rclone no longer has, as after it restarted, was
-  interrupted: it is recorded as a failed run, except a dry run before applying deletions, which
-  leaves the deletions for the owner. An answer that fails otherwise than with `job not found` leaves
-  the job to be asked about again. The job's `output.output` is bisync's log at INFO, from which the
-  server reads the deletions, ties and the reason a run stopped; rclone keeps one log for its whole
-  process while a bisync runs, so each knowledge base's rclone runs one bisync at a time; the
-  knowledge bases' runs go on side by side. `core/stats-delete` drops a finished job's counts. Calls
-  about jobs, remotes and rclone itself wait 30 seconds; listings and copies wait five minutes.
+  so a server that restarted reads it again. A job rclone no longer has, as after it restarted,
+  was interrupted: it is recorded as a failed run, except a dry run before applying deletions,
+  which leaves the deletions for the owner. When the next run's bisync then needs a resync
+  (`cannot find prior Path1 or Path2 listings`, `Must run --resync`), the server runs that resync
+  itself as the run's next step, once for each interruption (journey 014, 2026-11-26). An answer
+  that fails otherwise than with `job not found` leaves the job to be asked about again. The job's
+  `output.output` is bisync's log at INFO, from which the server reads the deletions, ties and the
+  reason a run stopped; rclone keeps one log for its whole process while a bisync runs, so each
+  knowledge base's rclone runs one bisync at a time; the knowledge bases' runs go on side by side.
+  `core/stats-delete` drops a finished job's counts. Calls about jobs, remotes and rclone itself
+  wait 30 seconds; listings and copies wait five minutes.
 - `operations/list` of `/knowledge/<name>` (filtered to `**.conflict[0-9]*`) after a run that
   changed something, and at least hourly; of `/state/<name>/backups`'s run folders (`dirsOnly`),
   then of each, newest first, until 500 files are listed, as rclone keeps every answer for an hour;
@@ -184,5 +192,6 @@ Disconnecting or deleting a knowledge base stops its rclone with `SIGINT`, which
 way, and removes the container; no other knowledge base's container changes. Nothing stops a job
 with `job/stop`, which cancels a bisync at once and always leaves listings only `recover` can use;
 stopping rclone with `SIGINT` lets bisync shut down gracefully first, and the runtime manager, which
-doesn't mount the sockets, can do it. Either way, a run interrupted before bisync has a backup of its
-listings, as the first run after a resync, can need another resync.
+doesn't mount the sockets, can do it. A run cut off before bisync has a backup of its listings, as
+when rclone is killed during the first run after connecting, needs a resync, which the server then
+runs itself, as above.
