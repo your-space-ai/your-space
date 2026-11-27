@@ -189,10 +189,19 @@ socket, for that knowledge base only:
   reason a run stopped. bisync's `Bisync critical error: … path escapes from parent`, when the Drive
   side has a folder at the path of a link that rclone doesn't write through, is read first, as its
   path is the app's: the run stops with reason `link`, which needs a resync the server never runs
-  itself, and keeps that line, which names the path. rclone keeps one log for its whole process
+  itself, and keeps that line, which names the path. For an empty Drive folder there, bisync makes
+  no folder, logs no error and reports success (rclone 1.75.2), so for a job that succeeded the
+  server reads `core/stats` of its group too, before deleting the counts: a `lastError` of
+  `… path escapes from parent` stops the run with reason `link` the same way, keeping that error; a
+  stats call that fails leaves the log alone to say how the job ended. Google's refusal
+  (`unauthorized`) is read only from a line that starts with rclone's own words and the request the
+  token was for, `… Get "https://…": couldn't fetch token: invalid_grant` (or `invalid_client`,
+  `unauthorized_client`, `deleted_client`), or `googleapi: Error 401: …`, never from words further
+  into a line, where an error of the local file system holds a path the app named, and keeps
+  Google's words alone. rclone keeps one log for its whole process
   while a bisync runs, so each knowledge base's rclone runs one bisync at a time; the knowledge
   bases' runs go on side by side.
-  `core/stats-delete` drops a finished job's counts. Calls about jobs, remotes and rclone itself
+  `core/stats-delete` then drops a finished job's counts. Calls about jobs, remotes and rclone itself
   wait 30 seconds; listings and copies wait five minutes.
 - `operations/list` of `:local,links:/knowledge/<name>` (filtered to `**.conflict[0-9]*`) after a
   run that changed something, and at least hourly; of `:local,links:/state/<name>/backups`'s run
