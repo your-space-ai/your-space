@@ -39,19 +39,19 @@ others.
 
 ## Files and users
 
-Your Space mounts a knowledge base read-write in every app given it. What an app can do with each
-file there depends on the file's permissions and the user the app runs as. A new knowledge base's
-folder belongs to user and group 1000, is writable by everyone, and gives new files its group, so
-apps running as different users can all create files there. An app running as another user than
-1000 may not be able to change a file another user wrote; most self-hosted images run as user 1000.
-The sync with Google Drive runs as user 1000 too, so in a synced knowledge base it can't change the
-files, or write into the folders, of an app that runs as another user with the usual umask of 022.
-Such a sync stops with a permission error and waits for the owner's **Resync**. Before the error it
-may already have changed the Drive folder, deleting there files removed here; it deletes nothing
-here. A file the sync can't read fails each sync before it changes anything, and the sync is tried
-again a minute later. A resync, as the first sync after connecting is, stops on it instead, once it
-has copied the knowledge base's other files to Drive, and waits for **Resync** too. See
-[When a sync stops](../operate/google-drive.md#when-a-sync-stops).
+A knowledge base and its files belong to Your Space, which lends them to the apps you give it: the
+apps use the files but don't own them. Your Space mounts a knowledge base read-write in every app
+given it. A new knowledge base's folder belongs to user and group 1000, Your Space's, is writable by
+everyone, and gives new files its group, so apps running as any user can create files there.
+Between apps, a file keeps the permissions the app that wrote it gave it: an app running as another
+user may not be able to change it.
+
+Nothing an app sets stops the sync with Google Drive: whatever user the app runs as, and whatever
+modes it gives its files and folders, the sync reads and changes them, a folder the app made for
+itself and a file only it can read included. What the sync writes is readable and writable by
+everyone, so the app can still change it, replace it or delete it, though it can't change its mode
+or set its time to anything but now. A file that changed in Drive comes back that way too, even one
+the app had made readable only by itself.
 
 Apps write directly to the same file. Your Space leaves coordination to the apps. Two appends can both remain, while replacing a file can overwrite another app’s changes.
 
