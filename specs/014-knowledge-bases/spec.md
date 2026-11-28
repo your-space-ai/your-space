@@ -185,9 +185,8 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     then lists both sides again itself, so a file deleted in the seconds between that check and the
     run is deleted on the other side too. This is accepted for v1 (owner decision, 2026-11-26).
   - Overwrites keep the replaced copy. A local file replaced by a sync is moved to a backup folder
-    of that run in Your Space's sync state, outside the knowledge base and on a mount of its own
-    (see **Links** for why it must be). The knowledge base is
-    bisync's Path2 and the Drive folder its Path1, so this is `--backup-dir2`, with a folder per run.
+    of that run in Your Space's sync state, on a separate mount outside the knowledge base. Apps cannot access that
+    mount. The knowledge base is bisync's Path2 and the Drive folder its Path1, so this is `--backup-dir2`, with a folder per run.
     A file replaced in several runs keeps each earlier copy. Backups are kept for 30 days. A Drive
     file replaced by a sync keeps its earlier version only in Drive's own version history, for as
     long as Drive keeps it (by default 30 days or 100 versions); Your Space keeps no copy of it. The
@@ -207,8 +206,8 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
 - **Links.** Use `:local,links:<path>` for the knowledge base and its backups. Every bisync run
   includes the standard filter `- *.rclonelink` alongside the marker rules. This skips local links
   (including internal and dangling links), Drive link representations and ordinary files with that
-  suffix. Existing excluded entries stay on their respective sides. Apps sharing the volume can
-  still use links created locally.
+  suffix. Only the represented name is excluded. A real incoming file or folder at the unsuffixed
+  path still participates in sync. Apps sharing the volume can still use links created locally.
   - A previously synced regular file renamed to an excluded name or replaced by a link disappears
     from the listing under its old name. A normal run can delete the old Drive file under the
     usual deletion limit. Filtering does not preserve the old name.
@@ -228,9 +227,9 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   own name space maps: its root is the engine's own root, with only those two capabilities, unless
   the engine remaps containers' users and the server's are remapped too, when the sync's root is
   remapped like the apps'. It mounts only that knowledge base's volume, its own sync state
-  (bisync's listings and the backups) and its own socket's folder. Links aren't followed out of the
-  knowledge base (see **Links**); the container is defence in depth besides, as it limits what any
-  run can reach to that knowledge base, its state and its socket. Its remote control listens only on
+  (bisync's listings and the backups) and its own socket's folder. The local backend checks write
+  paths (see **Links**). The container limits what each run can reach to that knowledge base,
+  its state and its socket. Its remote control listens only on
   a Unix socket in that folder, in a volume only the server mounts whole, protected by file
   permissions, as the runtime manager's socket is. Connecting or disconnecting a knowledge base adds
   or removes its container only; the others keep running. The server and the sync containers share
@@ -331,10 +330,11 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   start finishes it, resyncing by itself if bisync needs that.
 - Two synced knowledge bases sync through containers of their own, each mounting only its own
   knowledge base, sync state and socket's folder.
-- Internal and external links and ordinary files ending in `.rclonelink` stay on their original
-  side across resync and repeated normal runs. Ordinary files flow both ways. A real fixture folder
-  colliding with an absolute link stops with `link` even when empty. Its target stays untouched.
-  After the local link is removed, **Resync** brings down the real folder.
+- Without a name collision, internal and external links and ordinary files ending in
+  `.rclonelink` stay on their original side across resync and repeated normal runs. Ordinary files flow
+  both ways. A real fixture folder colliding with an absolute link stops with `link` even when empty. Its target stays untouched.
+  After the local link is removed, **Resync** brings down the real folder. An incoming ordinary
+  file at a local file link’s name replaces that link and leaves its target intact.
 - The token is in no file in the sync containers' volumes, and in no container's environment or
   configuration (`docker inspect`). Restart a knowledge base's sync container: it syncs again once
   the server has created its remote again.
