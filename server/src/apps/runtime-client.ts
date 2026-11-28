@@ -78,6 +78,7 @@ export interface ServiceState {
   role: "app" | "egress" | "publish";
   state: string;
   health?: string;
+  startedAt?: string;
   exitCode?: number;
   oomKilled?: boolean;
   /** A service that runs once, such as a migration, and finished. */
@@ -122,7 +123,7 @@ export interface Runtime {
   apply(spec: AppSpec, onEvent: (event: ApplyEvent) => void): Promise<void>;
   down(project: string): Promise<void>;
   deleteVolumes(project: string): Promise<void>;
-  apps(): Promise<{ project: string; app: string; services: ServiceState[] }[]>;
+  apps(settling?: string): Promise<{ project: string; app: string; services: ServiceState[] }[]>;
   logs(project: string, service: string, tail?: number): Promise<string[]>;
   stats(project: string): Promise<{ services: { name: string; memory: number; memoryLimit: number; cpuPercent: number }[] }>;
   denials(project: string): Promise<{ hosts: { host: string; attempts: number; lastSeen: string }[] }>;
@@ -219,7 +220,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     },
     down: async (project) => void (await json("POST", `${p(project)}/down`, undefined, socketPath)),
     deleteVolumes: async (project) => void (await json("DELETE", `${p(project)}/volumes`, undefined, socketPath)),
-    apps: () => json("GET", "/apps", undefined, socketPath),
+    apps: (settling) => json("GET", settling ? `/apps?settling=${encodeURIComponent(settling)}` : "/apps", undefined, socketPath),
     logs: async (project, service, tail = 200) =>
       (await json<{ lines: string[] }>("GET", `${p(project)}/logs?service=${encodeURIComponent(service)}&tail=${tail}`, undefined, socketPath)).lines,
     stats: (project) => json("GET", `${p(project)}/stats`, undefined, socketPath),

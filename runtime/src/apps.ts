@@ -552,6 +552,7 @@ export interface ServiceState {
   role: "app" | "egress" | "publish";
   state: string;
   health?: string;
+  startedAt?: string;
   exitCode?: number;
   oomKilled?: boolean;
   /** A service that runs once, such as a migration, and finished. */
@@ -587,7 +588,7 @@ export function framingOf(container: ContainerSummary, caddy: OwnCaddy): string 
   return container.State === "running" && framedBy !== undefined && framedBy === caddy.origin ? container.Id.slice(0, 12) : undefined;
 }
 
-export async function listApps(): Promise<{ project: string; app: string; services: ServiceState[] }[]> {
+export async function listApps(settling?: string): Promise<{ project: string; app: string; services: ServiceState[] }[]> {
   const containers = await listContainers([INSTALLATION_LABEL]);
   const caddy = containers.some((c) => c.Labels["ai.your-space.role"] === "publish") ? await ownCaddy() : undefined;
   const byProject = new Map<string, { project: string; app: string; services: ServiceState[] }>();
@@ -607,6 +608,10 @@ export async function listApps(): Promise<{ project: string; app: string; servic
       if (proxyOutdated(c, caddy)) service.outdated = true;
       const framing = framingOf(c, caddy);
       if (framing) service.framing = framing;
+    }
+    if (app === settling && c.State === "running" && service.role === "app") {
+      const detail = await engineJson<{ State: { StartedAt: string } }>("GET", `/containers/${c.Id}/json`);
+      service.startedAt = detail.State.StartedAt;
     }
     if (c.State === "exited" || c.State === "dead" || c.State === "restarting") {
       const detail = await engineJson<{ State: { ExitCode: number; OOMKilled: boolean }; HostConfig?: { RestartPolicy?: { Name?: string } } }>(

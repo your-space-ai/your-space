@@ -72,7 +72,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const method = req.method ?? "GET";
 
   if (method === "GET" && pathname === "/engine") return send(res, 200, { ...(await engineInfo()), stopping: isStopping() });
-  if (method === "GET" && pathname === "/apps") return send(res, 200, await listApps());
+  if (method === "GET" && pathname === "/apps") return send(res, 200, await listApps(url.searchParams.get("settling") ?? undefined));
   if (method === "POST" && pathname === "/check") return send(res, 200, await check(validateSpec(await readBody(req))));
   if (method === "POST" && pathname === "/stop-all") return send(res, 200, { stopped: await stopAll() });
   if (method === "POST" && pathname === "/apply") {

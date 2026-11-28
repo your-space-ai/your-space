@@ -67,7 +67,7 @@ describe("updating an installed app in place", () => {
     };
     runtime = new FakeRuntime();
     runtime.variables = [];
-    server = await startServer(t.db, { apps: { runtime, fetch: github } });
+    server = await startServer(t.db, { apps: { runtime, fetch: github, updateSettle: { waitMs: 15, steadyMs: 10, pollMs: 1 } } });
     await createOwnerWithPassword(t.db, OWNER, server.publicUrl);
     const login = await server.request("/api/auth/sign-in/username", { method: "POST", body: JSON.stringify({ username: OWNER.username, password: OWNER.password }) });
     cookie = cookieHeader(login);
@@ -463,6 +463,40 @@ describe("updating an installed app in place", () => {
       const { row, job } = await expectRolledBack(id, jobId);
       expect(job.error).toContain("web stopped (exit code 1)");
       expect(row.state).toBe("running");
+    });
+
+    it("detects an app service that restarted between healthy polls", async () => {
+      const id = await install();
+      const apps = runtime.apps.bind(runtime);
+      let sample = 0;
+      vi.spyOn(runtime, "apps").mockImplementation(async () => {
+        const report = await apps();
+        if (runtime.calls.filter((c) => c.method === "apply").at(-1)?.spec?.env.ADDED) {
+          for (const service of report.flatMap((r) => r.services)) if (service.role === "app") service.startedAt = String(++sample);
+        }
+        return report;
+      });
+      publish(NEXT, failing());
+      const { job } = await expectRolledBack(id, (await update()).jobId);
+      expect(job.error).toContain("restarted during the startup check");
+    });
+
+    it("retries the completion write without replacing a healthy candidate", async () => {
+      const id = await install();
+      await t.pool.query(`create sequence fail_once;
+        create function fail_first_completion() returns trigger language plpgsql as $$
+        begin
+          if new.kind = 'update' and new.state = 'succeeded' and nextval('fail_once') = 1 then
+            raise exception 'test completion write';
+          end if;
+          return new;
+        end $$;
+        create trigger fail_write before update on install_job for each row execute function fail_first_completion();`);
+      publish(NEXT, failing());
+      const { jobId } = await update();
+      expect((await server.apps!.job(jobId)).state).toBe("succeeded");
+      expect((await t.db.select().from(app).where(eq(app.id, id)))[0]?.commit).toBe(NEXT);
+      expect(runtime.calls.filter((c) => c.method === "apply")).toHaveLength(2);
     });
 
     it("shows the app as failed, on the kit it ran before, when the rollback's start fails too", async () => {

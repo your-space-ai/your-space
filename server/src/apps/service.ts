@@ -1210,12 +1210,16 @@ export class AppsService {
     const { waitMs, steadyMs, pollMs } = this.config.updateSettle ?? UPDATE_SETTLE;
     const until = Date.now() + waitMs;
     let since: number | null = null;
+    let starts: string[] | undefined;
     for (;;) {
-      const services = (await this.runtime.apps()).find((a) => a.app === name)?.services ?? [];
+      const services = (await this.runtime.apps(name)).find((a) => a.app === name)?.services ?? [];
       const exited = services.find((s) => s.role === "app" && !s.completed && s.state === "exited");
       const found = stateFromServices(services);
       if (exited && found.state === "running") return { ok: false, reason: `${exited.name} stopped.` };
       if (found.state === "running") {
+        const current = services.filter((s) => s.role === "app" && !s.completed).map((s) => `${s.name}:${s.startedAt ?? ""}`).sort();
+        if (starts && !isDeepStrictEqual(starts, current)) return { ok: false, reason: "An app service restarted during the startup check." };
+        starts = current;
         since ??= Date.now();
         if (Date.now() - since >= steadyMs) return { ok: true, reason: "" };
       } else if (found.state === "starting") {
@@ -1370,6 +1374,7 @@ export class AppsService {
   }
 
   private async runJob(jobId: string, appId: string, kind: JobKind): Promise<void> {
+    let updateSettled = false;
     try {
       const row = (await this.db.select().from(app).where(eq(app.id, appId)))[0];
       if (!row) throw new AppError(404, "not_found", "The app is gone.");
@@ -1409,11 +1414,27 @@ export class AppsService {
             await this.rollBack(jobId, appId, settled.reason, true).catch((failure: unknown) => this.rollBackFailed(jobId, appId, failure));
             return;
           }
+          updateSettled = true;
+          await this.finishUpdate(jobId, appId);
+          return;
         }
         await this.refreshState(row.name);
       }
       await this.db.update(installJob).set({ state: "succeeded", rollback: null, finishedAt: new Date() }).where(eq(installJob.id, jobId));
     } catch (error) {
+      if (updateSettled) {
+        // A database error cannot turn a healthy start into a runtime failure. Retry the atomic
+        // completion; a second failure leaves the existing recovery record for startup.
+        log("warn", "app.update_completion_retry", errorFields(error));
+        try {
+          await this.finishUpdate(jobId, appId);
+        } catch (failure) {
+          log("error", "app.update_completion_failed", errorFields(failure));
+          await this.db.update(installJob).set({ state: "failed", error: "The app started, but Your Space could not record completion. Restart Your Space for recovery.", finishedAt: new Date() })
+            .where(and(eq(installJob.id, jobId), isNotNull(installJob.rollback))).catch(() => undefined);
+        }
+        return;
+      }
       let message = error instanceof AppError || error instanceof RuntimeError ? error.message : "Something went wrong on the server.";
       if (!(error instanceof AppError || error instanceof RuntimeError)) log("error", "app.job_failed", errorFields(error));
       // A private image's registry asked for a sign-in while downloading it.
@@ -1439,6 +1460,14 @@ export class AppsService {
         .set(stopping ? { state: "stopped", stateReason: message, updatedAt: new Date() } : { state: "failed", stateReason: message, updatedAt: new Date() })
         .where(eq(app.id, appId));
     }
+  }
+
+  private async finishUpdate(jobId: string, appId: string) {
+    await this.db.transaction(async (tx) => {
+      const completed = await tx.update(installJob).set({ state: "succeeded", rollback: null, finishedAt: new Date() })
+        .where(and(eq(installJob.id, jobId), eq(installJob.state, "running"))).returning({ id: installJob.id });
+      if (completed.length) await tx.update(app).set({ state: "running", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
+    });
   }
 
   /** The image token, for the app's private images alone, or none when it has none or no token is ready. */
