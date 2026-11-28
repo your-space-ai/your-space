@@ -412,6 +412,7 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
         // Every container as the file says, without waiting for the others: one that doesn't answer, as
         // one hung, never holds up another knowledge base's.
         await compose(file, ["up", "-d", "--remove-orphans", "--pull", "never"]);
+        if (isStopping()) throw new EngineError(STOPPING, 409);
         if (added.length > 0) await compose(file, ["up", "-d", "--wait", "--no-recreate", "--pull", "never", ...added.map(rcloneService)]);
       } catch (error) {
         // The new ones are removed, even those a first start that failed made, so the next try makes

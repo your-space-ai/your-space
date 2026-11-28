@@ -313,6 +313,8 @@ describe("a knowledge base's sync", () => {
   });
 
   it("mounts it in the sync's service, makes its remote in rclone with the client and token, which reach nothing else, and resyncs first", async () => {
+    expect((await send("/api/google-drive", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }, "PUT")).status).toBe(200);
+    expect(await signInWithGoogle()).toBe(`${server.publicUrl}/knowledge?google=connected`);
     const connected = await send("/api/knowledge/notes/sync", { folder: `https://drive.google.com/drive/folders/${FOLDER}?usp=sharing` }, "PUT");
     expect(connected.status).toBe(202);
     // Its earlier sync state is removed first, then the service is started with it mounted.
@@ -1121,6 +1123,8 @@ describe("a knowledge base's sync", () => {
     for (const [made, recorded] of [
       [[{ level: "info", msg: "Deleted", object: "a.md" }], [owner]],
       [[{ level: "info", msg: "Moved into backup dir", object: "b.md" }], [owner]],
+      [[{ level: "info", msg: "Deleted", object: "b.md" }], []],
+      [[{ level: "info", msg: "Moved into backup dir", object: "a.md" }], []],
       [[{ level: "info", msg: "Deleted", object: "other.md" }], []],
       [[], []],
     ] as const) {

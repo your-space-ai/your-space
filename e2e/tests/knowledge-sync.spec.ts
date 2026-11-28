@@ -393,9 +393,15 @@ test("sync skips links and suffix files both ways and stops at a colliding Drive
   expect(await here("test ! -e back && test ! -L back && test ! -e back.rclonelink && echo skipped")).toBe("skipped");
 
   // The old regular name is a deletion when an app replaces its synced file with a link.
-  await here("rm up.txt && ln -s course up.txt");
+  await here("rm up.txt && ln -s from-here.md up.txt");
   await arrives(() => onDrive("test ! -e up.txt && test ! -e up.txt.rclonelink && echo removed"), "removed");
-  expect(await here("readlink up.txt")).toBe("course");
+  expect(await here("readlink up.txt")).toBe("from-here.md");
+
+  // A new, unsuffixed remote file still participates in the sync at that same name.
+  const targetBefore = await here("cat from-here.md");
+  await onDrive("echo regular > up.txt");
+  await arrives(() => here("test ! -L up.txt && cat up.txt"), "regular");
+  expect(await here("cat from-here.md")).toBe(targetBefore);
 
   // An app links to the knowledge base's own sync state, which only its rclone mounts, and the Drive
   // folder has a folder at the link's path: without links, rclone would write through it.
@@ -533,6 +539,7 @@ test("deleting over half the files stops the sync; Resync brings them back, and 
   await dialog.getByRole("button", { name: "Delete 9 files" }).click();
   await expect(main).toHaveAttribute("data-sync-result", "synced", { timeout: 120_000 });
   expect(await listing(onDrive)).toBe(await listing(here));
+  for (const side of [here, onDrive]) expect(await side("test ! -e course/week-1.md && echo absent")).toBe("absent");
   expect(await onDrive("ls")).not.toMatch(/batch|from-/);
   await here("for i in 1 2 3 4 5 6; do echo \"Again $i\" > again-$i.md; done");
   await arrives(() => onDrive("ls | grep -c again || true"), "6");

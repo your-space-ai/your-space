@@ -278,6 +278,8 @@ describe("reading rclone's log", () => {
     expect(linkPathOf(run.message)).toBe("notes/out");
     // A folder under the link, and the folder's time when the folder was there already.
     expect(linkPathOf(outcome(false, logLines(json(escapes("notes/out/deep", "mkdirat notes/out/deep")))).message)).toBe("notes/out/deep");
+    const longPath = "dir/".repeat(150) + "notes";
+    expect(linkPathOf(outcome(false, logLines(json(escapes(longPath)))).message)).toBe(longPath);
     const time = [{ level: "error", msg: "Bisync critical error: failed to set directory modtime: chtimesat notes/out: path escapes from parent" }, { level: "error", msg: "Bisync aborted. Must run --resync to recover." }];
     expect(outcome(false, logLines(json(time)))).toMatchObject({ result: "stopped", reason: "link" });
     expect(linkPathOf(outcome(false, logLines(json(time))).message)).toBe("notes/out");

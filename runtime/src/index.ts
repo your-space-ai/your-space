@@ -82,10 +82,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "GET" && pathname === "/apps") return send(res, 200, await listApps());
   if (method === "POST" && pathname === "/check") return send(res, 200, await check(validateSpec(await readBody(req))));
   if (method === "POST" && pathname === "/stop-all") {
-    const stopped = await stopAll();
-    // The sync too: each rclone stops as Ctrl+C stops it, so a run under way saves its state.
-    await stopSyncs();
-    return send(res, 200, { stopped });
+    // stopAll sets the stopping flag synchronously. Attempt both stops even if one fails.
+    const [apps, sync] = await Promise.allSettled([stopAll(), stopSyncs()]);
+    if (apps.status === "rejected" && sync.status === "rejected") {
+      throw new EngineError(`Stopping apps failed: ${String(apps.reason)}. Stopping sync failed: ${String(sync.reason)}.`);
+    }
+    if (apps.status === "rejected") throw apps.reason;
+    if (sync.status === "rejected") throw sync.reason;
+    return send(res, 200, { stopped: apps.value });
   }
   if (method === "POST" && pathname === "/knowledge") {
     const { name } = ((await readBody(req)) ?? {}) as { name?: unknown };

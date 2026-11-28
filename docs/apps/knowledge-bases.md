@@ -94,8 +94,8 @@ chosen folder: shortcuts in it, and Google Docs, Sheets and Slides, stay in Driv
 Sync skips symbolic links and files ending in `.rclonelink` on either side. A link an app makes
 locally remains visible to other apps given the same knowledge base. If an app replaces a synced
 file with a link, the old file can move to Drive trash. Avoid putting a real Drive folder at a
-local directory link's path. A relative link can send its files to another folder within the
-knowledge base. For a stopped sync, see [When a sync stops](../operate/google-drive.md#when-a-sync-stops).
+local directory link's path. A relative link can redirect a write over an existing local file
+without a backup. For a stopped sync, see [When a sync stops](../operate/google-drive.md#when-a-sync-stops).
 
 The knowledge base's page shows:
 

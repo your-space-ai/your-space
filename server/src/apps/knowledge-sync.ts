@@ -417,7 +417,7 @@ export class KnowledgeSync {
       reason: row.reason,
       side: row.side,
       summary: summaryOf(row),
-      detail: row.result === "synced" ? null : row.message,
+      detail: row.result === "synced" ? null : row.message?.slice(0, 1000) ?? null,
       deletions: row.deletions.slice(0, SHOWN_DELETIONS),
       deletionCounts: { local: row.deletions.filter((d) => d.side === "local").length, remote: row.deletions.filter((d) => d.side === "remote").length },
       conflicts: row.conflicts,
@@ -437,9 +437,9 @@ export class KnowledgeSync {
   }
 
   /** Every synced knowledge base, by name. */
-  private async rows(): Promise<Row[]> {
-    const rows = await this.db.select({ sync: knowledgeSync, name: knowledgeBase.name }).from(knowledgeSync).innerJoin(knowledgeBase, eq(knowledgeSync.knowledgeBaseId, knowledgeBase.id)).orderBy(asc(knowledgeBase.name));
-    return rows.map((r) => ({ ...r.sync, name: r.name }));
+  private async rows() {
+    return this.db.select({ knowledgeBaseId: knowledgeSync.knowledgeBaseId, name: knowledgeBase.name })
+      .from(knowledgeSync).innerJoin(knowledgeBase, eq(knowledgeSync.knowledgeBaseId, knowledgeBase.id)).orderBy(asc(knowledgeBase.name));
   }
 
   /** One synced knowledge base, by its ID, with its name. */
@@ -662,7 +662,7 @@ export class KnowledgeSync {
   }
 
   /** The knowledge bases that sync: every synced one, except those leaving it. */
-  private bases(rows: Row[]): string[] {
+  private bases(rows: Pick<Row, "knowledgeBaseId" | "name">[]): string[] {
     return rows.filter((r) => !this.leaving.has(r.knowledgeBaseId)).map((r) => r.name);
   }
 
@@ -1052,6 +1052,12 @@ export class KnowledgeSync {
       case "resync_again":
         return this.finish(row, job, ended, lines, { changed: true, ties: job.ties?.replaced ?? [] });
       case "preview": {
+        if (ended.result === "failed" && job.by) {
+          return this.finish(row, job, ended, lines, {
+            changed: false, keepDeletions: true, deletions: row.deletions,
+            requested: { mode: "force", by: job.by, at: new Date().toISOString(), again: true, run: job.startedAt, count: row.deletions.length },
+          });
+        }
         if (ended.result !== "synced") return this.finish(row, job, ended, lines, { changed: false });
         // A dry run from before the server restarted is run again, so the deletions follow it at once.
         if (Date.now() - Date.parse(status.endTime) > PREVIEW_FRESH_MS) return this.launch(row, job, bisyncParams(row.name, job.run, { force: true, dryRun: true }));
@@ -1192,7 +1198,7 @@ export class KnowledgeSync {
           result: ended.result as SyncRow["result"],
           reason: tooMany ? "too_many" : (ended.reason ?? null),
           side: ended.side ?? null,
-          message: ended.message?.slice(0, 1000) ?? null,
+          message: (ended.reason === "link" ? ended.message : ended.message?.slice(0, 1000)) ?? null,
           // Every one of them, which the owner confirms and the server compares with its dry run.
           deletions: kept || extra.keepDeletions ? deletions : [],
           ...(listed ? { conflicts: listed.conflicts, backups: listed.backups } : {}),

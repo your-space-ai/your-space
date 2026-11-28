@@ -97,8 +97,9 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
 - Sync skips symbolic links, including links within the knowledge base, and files ending in
   `.rclonelink` on either side. If you replace a synced file with a link or rename it with that
   suffix, its old name counts as deleted and can move to Drive trash. A real Drive folder at the
-  path of a relative directory link inside the knowledge base can write into the target. Later
-  syncs can upload those files under the target's name too. Apps sharing the volume also
+  path of a relative directory link inside the knowledge base can overwrite a target file without
+  a local backup. The next sync can upload that replacement under the target's name and delete
+  the file at the original Drive path. Keep the folder and link at distinct paths. Apps sharing the volume also
   share a trust boundary. If an app swaps a directory for a link during a read, the sync can
   read other data available to its container and upload it to the chosen Drive folder.
 - Your Space owns the knowledge base's files, and apps lease them: whatever user an app runs as,
@@ -119,8 +120,8 @@ side until you act.
 
 - **More than half of the files were deleted** on one side since the last sync. The page lists the
   deletions, the first 500 of them by name and how many more. **Resync** copies them back from the
-  other side and deletes nothing. **Apply these deletions** deletes all of them on the other side
-  too, for this one sync, once you confirm: just before, Your Space checks the list again, and if
+  other side and deletes nothing. **Apply these deletions** asks for one sync past the limit. A listed file
+  edited on the other side before that run can be copied back. Just before the run, Your Space checks the list again, and if
   more files were deleted since, it deletes nothing and shows you the new list. The sync that then
   deletes them lists both sides again as it starts, so a file deleted in the seconds after that
   check is deleted on the other side too, without being listed for you; Drive keeps a file the sync
@@ -196,7 +197,7 @@ capabilities, unless the engine remaps containers' users and the server runs rem
 rclone's root is remapped like the apps'. It mounts only its own
 knowledge base, that knowledge base's sync state, and its own folder of a volume, `ys-sync`, that
 only Your Space's server mounts whole, where rclone's remote control listens on a Unix socket in a
-folder only the server, user 1000, and that rclone open; apps never mount it. Links sync as links,
+folder only the server, user 1000, and that rclone open; apps never mount it. Sync skips links,
 as [What a sync does](#what-a-sync-does) says, and as each container sees one knowledge base only, no
 sync can reach another besides. Their only network is one whose way out is an outbound proxy of the
 sync's own, which lets through only Google's token endpoint (`oauth2.googleapis.com`) and the Drive

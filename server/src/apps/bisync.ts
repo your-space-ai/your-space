@@ -337,7 +337,7 @@ export function outcome(success: boolean, lines: LogLine[], error = "", lastErro
   // in the job's stats (rclone 1.75.2), so every run would try again.
   const errors = lines.filter((l) => l.level === "error" || l.level === "critical").map((l) => l.msg.trim());
   const clash = [...(success ? [lastError.trim()] : []), ...errors].find((msg) => ESCAPES.test(msg) || (success && ESCAPED.test(msg)));
-  if (clash) return { result: "stopped", reason: "link", message: clash.slice(0, 1000) };
+  if (clash) return { result: "stopped", reason: "link", message: clash };
   if (success) return { result: "synced" };
   const failures = failureLines(lines);
   const said = (stop: RegExp) => [...failures, error.trim()].map((msg) => stop.exec(msg)).filter((match) => match !== null);
@@ -376,8 +376,13 @@ export function changedBy(lines: LogLine[]): boolean {
  * run's backups, each with the file's path as the line's object.
  */
 export function madeAnyOf(lines: LogLine[], deletions: Deletion[]): boolean {
-  const paths = new Set(deletions.map((d) => d.path));
-  return lines.some((l) => (l.msg.trim() === "Deleted" || l.msg.trim() === "Moved into backup dir") && l.object !== undefined && paths.has(l.object));
+  const paths = { local: new Set<string>(), remote: new Set<string>() };
+  for (const { side, path } of deletions) paths[side].add(path);
+  return lines.some((line) => {
+    if (line.object === undefined) return false;
+    if (line.msg.trim() === "Deleted") return paths.local.has(line.object);
+    return line.msg.trim() === "Moved into backup dir" && paths.remote.has(line.object);
+  });
 }
 
 /** A run's backup folder's name, which sorts by time: 2026-11-25T17-05-00-123Z. */
