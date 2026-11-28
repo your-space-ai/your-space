@@ -97,7 +97,7 @@ your-space app update <app>
 
 `check-update` says whether the app is up to date, and if not, what the update changes: its
 Compose file, images, settings and the internet hosts it may reach. `update` shows the same, asks,
-and applies it in place. The app keeps its data, settings, publishing and agent access. The update
+and applies it in place. The app keeps its volumes, publishing and agent access. Owner-set values stay for settings the kit keeps. The review lists removed settings and defaults that follow the new kit. The update
 waits up to 5 minutes for the app to run, and then for 10 seconds of running without a break. If it
 doesn't start, or stops within that time, the update is rolled back and the app starts again on the
 kit it ran before. After that, the update stays: an app that stops later isn't rolled back. What the

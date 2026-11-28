@@ -90,7 +90,7 @@ export async function appUpdate(ui: Ui, workdir: string, app: string, flags: { r
     }
     if (!ui.json) ui.note(describeChanges(review.changes as Changes).join("\n"), `An update for ${app}`);
     const go = await ui.confirm({
-      message: `Update ${app}? Its data, settings, publishing and agent access stay, and it is rolled back if it doesn't start.`,
+      message: `Apply the displayed changes to ${app}?`,
       flag: "--yes",
       initial: true,
     });
