@@ -42,7 +42,7 @@ export function AppDetail({ name }: { name: string }) {
         <Link to="/apps">Apps</Link>
       </p>
       <h1>{d.title}</h1>
-      <Status detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
+      <Status key={JSON.stringify([d.name, d.kitSource])} detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
       {job ? <JobProgress key={job.id} jobId={job.id} title={job.title} /> : null}
       {removed ? (
         <section className="card">

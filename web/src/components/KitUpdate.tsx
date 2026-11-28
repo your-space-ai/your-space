@@ -70,7 +70,7 @@ export function useKitUpdate(d: AppDetail) {
   const [open, setOpen] = useState(false);
   // Opening the page checks the app at most every 12 hours; the server says when it didn't.
   const auto = useQuery({
-    queryKey: ["kit-update-check", d.name],
+    queryKey: ["kit-update-check", d.name, d.kitSource],
     queryFn: () => api<UpdateReview | { skipped: true }>("POST", `/api/apps/${d.name}/update/check`, { auto: true }),
     enabled: fromGithub && d.state !== "removed",
     refetchOnMount: "always",
@@ -85,7 +85,8 @@ export function useKitUpdate(d: AppDetail) {
       void queryClient.invalidateQueries({ queryKey: ["apps", d.name], exact: true });
     },
   });
-  const found = review ?? (auto.data && !("skipped" in auto.data) ? auto.data : null);
+  const cached = review ?? (auto.data && !("skipped" in auto.data) ? auto.data : null);
+  const found = cached?.changes.kit.from === d.kitSource ? cached : null;
   const available = found ? !found.upToDate : d.update?.available === true;
   return { fromGithub, found, available, open, setOpen, check, setReview, autoError: auto.error };
 }
@@ -109,7 +110,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
       setOpen(false);
       setReview(null);
       setInputs(null);
-      queryClient.setQueryData(["kit-update-check", d.name], { skipped: true });
+      queryClient.setQueryData(["kit-update-check", d.name, d.kitSource], { skipped: true });
       queryClient.setQueryData<AppDetail>(["apps", d.name], (prior) => prior && { ...prior, update: null });
       onStarted(r);
       void queryClient.invalidateQueries({ queryKey: ["apps"] });
