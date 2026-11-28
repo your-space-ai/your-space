@@ -1046,7 +1046,7 @@ describe("a knowledge base's sync", () => {
     const stopped = await status();
     expect(stopped).toMatchObject({ running: false, result: "stopped", reason: "link", detail: `Bisync critical error: ${escapes}`, deletions: [], deletionCounts: { local: 0, remote: 0 } });
     expect(stopped!.summary).toContain("Drive has a folder at notes/out where this knowledge base has a link");
-    expect(stopped!.summary).toContain("remove the link here and its .rclonelink file in Drive");
+    expect(stopped!.summary).toContain("Remove or rename the link here, then choose Resync.");
     // The timer leaves it to the owner.
     await due("notes");
     await tick();

@@ -94,21 +94,13 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
   storage, outside the knowledge base, where apps don't see it. The page lists them. A Drive file a
   sync replaces is kept in that file's version history in Drive, for as long as Drive keeps it.
 - Two apps writing the same file in the knowledge base aren't detected: the last write wins.
-- Symbolic links sync as links. A link an app makes in the knowledge base is kept in Drive as a
-  small file named after it with `.rclonelink` at the end, holding the link's target, such as
-  `notes.rclonelink`; a `.rclonelink` file you add in Drive becomes a link in the knowledge base,
-  leading wherever its text says. The sync never follows a link out of the knowledge base, or any
-  absolute link: when the Drive folder has a folder at such a link's path, empty or not, the sync
-  stops, as [When a sync stops](#when-a-sync-stops) says, and writes nothing where the link leads. A link
-  written relative to where it is, to a folder in the knowledge base itself, is followed: files of a
-  Drive folder at its path are written where it leads, still in the knowledge base. One exception
-  to that: the sync reads and hashes files by their path, so an app that swaps one of its folders
-  for a link just as the sync reads it can point that read elsewhere among what the knowledge base's
-  sync container mounts. What is read then goes only to the Drive folder. A file, not a
-  link, whose name ends in `.rclonelink` is read as a link, so the sync can't read it: until that
-  file is renamed, every sync fails before changing anything, and **Resync** copies the other
-  files, then stops. The page shows rclone's error, which names the file's path without
-  `.rclonelink`.
+- Sync skips symbolic links, including links within the knowledge base, and files ending in
+  `.rclonelink` on either side. If you replace a synced file with a link or rename it with that
+  suffix, its old name counts as deleted and can move to Drive trash. A real Drive folder at the
+  path of a relative directory link inside the knowledge base can write into the target. Later
+  syncs can upload those files under the target's name too. Apps sharing the volume also
+  share a trust boundary. If an app swaps a directory for a link during a read, the sync can
+  read other data available to its container and upload it to the chosen Drive folder.
 - Your Space owns the knowledge base's files, and apps lease them: whatever user an app runs as,
   and whatever modes it gives its files and folders, the sync reads and changes them, and the app
   can change what the sync writes. A folder an app made for itself, or a file only it can read,
@@ -141,17 +133,15 @@ side until you act.
 - **The Drive folder has a folder where the knowledge base has a link** that leads out of the
   knowledge base or is absolute, at the link's path or under it; the page names the path. The sync
   doesn't write through such a link, so it stops, and nothing is written where the link leads.
-  Remove that folder in Drive, or remove the link in the knowledge base and its `.rclonelink` file
-  in Drive, which otherwise brings the link back. Then choose **Resync**. Your Space doesn't resync
-  by itself for this, even after an interruption.
+  Remove or rename the local link, then choose **Resync** to download the Drive folder.
+  Your Space doesn't resync by itself for this, even after an interruption.
 - **The sync needs a resync**, as when it couldn't write in the knowledge base, on a full disk for
   example; an app's permissions never cause this. By then that sync may already have changed the
   Drive folder: it makes its changes there first, so files deleted in the knowledge base are deleted
   in Drive too, and files new here are copied there. In the knowledge base it deletes nothing, so a
   file deleted in Drive is still here. Fix the cause, then choose **Resync**, which copies both ways
   and deletes nothing: a file deleted in Drive whose deletion didn't reach the knowledge base goes
-  back to Drive. A Drive file that replaced a link's `.rclonelink` file stops a sync this way too:
-  the file is on both sides, and **Resync** syncs again.
+  back to Drive.
 - **Google refused Your Space's access**, for example because you removed it in your
   [Google account](https://myaccount.google.com/permissions), the client's secret changed, or the
   app was left in **Testing**. **Knowledge** and the knowledge base's page show **Reconnect**, which

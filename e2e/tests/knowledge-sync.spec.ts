@@ -372,7 +372,7 @@ test("each knowledge base syncs through an rclone of its own, which mounts only 
   expect(await containerId(RCLONE)).toBe(notes);
 });
 
-test("links sync as links and are never followed out: a Drive folder at a link to the sync's own state, empty or not, stops the sync, naming it, and a Drive file replacing a link is kept", async ({ page }, testInfo) => {
+test("sync skips links and suffix files both ways and stops at a colliding Drive folder", async ({ page }, testInfo) => {
   test.setTimeout(420_000);
   await asOwner(page);
   await page.goto(`/knowledge/${KB}`);
@@ -380,13 +380,22 @@ test("links sync as links and are never followed out: a Drive folder at a link t
   await expect(main).toHaveAttribute("data-sync-result", "synced", { timeout: 60_000 });
   const before = await listing(onDrive);
 
-  // An ordinary link to a folder of the knowledge base is in Drive as a .rclonelink file holding its
-  // target, not as a copy of the folder; a .rclonelink file added in Drive becomes a link here.
-  await here("ln -s course inside");
-  await onDrive("printf course > back.rclonelink");
-  await arrives(() => onDrive("cat inside.rclonelink 2>&1"), "course");
-  await arrives(() => here("readlink back 2>&1"), "course");
-  expect(await onDrive("test -e inside && echo there || echo none")).toBe("none");
+  await onBoth(
+    "ln -s course inside && echo local > local.rclonelink && echo up > up.txt",
+    "printf course > back.rclonelink && echo down > down.txt",
+  );
+  await arrives(() => here("cat down.txt 2>&1"), "down");
+  await arrives(() => onDrive("cat up.txt 2>&1"), "up");
+  await onBoth("echo again > up.txt", "echo again > down.txt");
+  await arrives(() => here("cat down.txt"), "again");
+  await arrives(() => onDrive("cat up.txt"), "again");
+  expect(await onDrive("test ! -e inside && test ! -e inside.rclonelink && test ! -e local.rclonelink && echo skipped")).toBe("skipped");
+  expect(await here("test ! -e back && test ! -L back && test ! -e back.rclonelink && echo skipped")).toBe("skipped");
+
+  // The old regular name is a deletion when an app replaces its synced file with a link.
+  await here("rm up.txt && ln -s course up.txt");
+  await arrives(() => onDrive("test ! -e up.txt && test ! -e up.txt.rclonelink && echo removed"), "removed");
+  expect(await here("readlink up.txt")).toBe("course");
 
   // An app links to the knowledge base's own sync state, which only its rclone mounts, and the Drive
   // folder has a folder at the link's path: without links, rclone would write through it.
@@ -395,7 +404,7 @@ test("links sync as links and are never followed out: a Drive folder at a link t
   await expect(main).toHaveAttribute("data-sync-result", "stopped", { timeout: 60_000 });
   const notice = page.locator('[data-sync-notice="link"]');
   await expect(notice).toContainText("Drive has a folder at state where this knowledge base has a link");
-  await expect(notice).toContainText("remove the link here and its .rclonelink file in Drive");
+  await expect(notice).toContainText("Remove or rename the link here, then choose Resync.");
   await expect(notice).toContainText("path escapes from parent");
   // Nothing was written where the link leads, the link is still a link, and Your Space ran no resync of its own.
   expect(await shell(STATE_VOLUME, "find /v -name planted.md")).toBe("");
@@ -403,16 +412,13 @@ test("links sync as links and are never followed out: a Drive folder at a link t
   expect(await sql("select count(*) from event e join actor a on a.id = e.actor_id where e.type = 'knowledge.resync_requested' and a.kind = 'operator'")).toEqual(ownResyncs);
   await evidence(page, testInfo, "014-2-stopped-link");
 
-  // The owner removes the link here and its .rclonelink file in Drive, which would otherwise bring it
-  // back; Resync then brings the Drive folder here as a folder of the knowledge base.
-  await onBoth("rm state", "rm -f state.rclonelink");
+  await here("rm state");
   await run(page, "Resync");
   await expect(main).toHaveAttribute("data-sync-result", "synced");
   expect(await here("cat state/planted.md")).toBe("planted");
   expect(await shell(STATE_VOLUME, "find /v -name planted.md")).toBe("");
 
-  // Deleting the links and the folder here deletes their files in Drive too.
-  await here("rm -r state inside back");
+  await onBoth("rm -r state inside local.rclonelink up.txt down.txt", "rm back.rclonelink");
   await arrives(() => listing(onDrive), before);
   expect(await listing(here)).toBe(before);
 
@@ -423,30 +429,9 @@ test("links sync as links and are never followed out: a Drive folder at a link t
   await expect(notice).toContainText("Drive has a folder at empty where this knowledge base has a link");
   await expect(notice).toContainText("path escapes from parent");
   expect(await here("readlink empty")).toBe(`/state/${KB}`);
-  await onBoth("rm empty", "rm -r empty && rm -f empty.rclonelink");
+  await onBoth("rm empty", "rmdir empty");
   await run(page, "Resync");
   await expect(main).toHaveAttribute("data-sync-result", "synced");
-
-  // A Drive file that replaces a link's .rclonelink: that run doesn't read as synced, the Drive file
-  // is on both sides, never lost, and Resync syncs again.
-  await here("printf t > target.md && ln -s target.md tolink");
-  await arrives(() => onDrive("cat tolink.rclonelink 2>&1"), "target.md");
-  // A run that synced since, so the next one sees only Drive's change.
-  const linked = (await main.getAttribute("data-last-run")) ?? "";
-  await expect(main).not.toHaveAttribute("data-last-run", linked, { timeout: 60_000 });
-  await expect(main).toHaveAttribute("data-sync-result", "synced", { timeout: 60_000 });
-  await onDrive("rm tolink.rclonelink && printf plain > tolink");
-  await expect(main).toHaveAttribute("data-sync-result", "stopped", { timeout: 60_000 });
-  const plain = (side: (script: string) => Promise<string>) => side("if [ -L tolink ]; then echo link; else cat tolink; fi");
-  expect(await plain(here)).toBe("plain");
-  expect(await plain(onDrive)).toBe("plain");
-  await run(page, "Resync");
-  await expect(main).toHaveAttribute("data-sync-result", "synced");
-  expect(await plain(here)).toBe("plain");
-  expect(await plain(onDrive)).toBe("plain");
-  await here("rm tolink target.md");
-  await arrives(() => listing(onDrive), before);
-  expect(await listing(here)).toBe(before);
 });
 
 test("a marker below the root is left out of the sync; a missing marker or an empty knowledge base stops it with Drive unchanged, and Resync deletes nothing", async ({ page }, testInfo) => {

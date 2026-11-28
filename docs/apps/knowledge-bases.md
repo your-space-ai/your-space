@@ -91,17 +91,11 @@ once a minute and when you choose **Sync now**. Apps keep reading and writing th
 work offline too, and can't tell a synced knowledge base from a local one. A sync covers only the
 chosen folder: shortcuts in it, and Google Docs, Sheets and Slides, stay in Drive only.
 
-Symbolic links an app makes in a synced knowledge base sync as links: Drive keeps each as a small
-`<name>.rclonelink` file holding the link's target, and a `.rclonelink` file made in Drive becomes a
-link here, with whatever target it holds. The sync never follows a link out of the knowledge base,
-or any absolute link. If the Drive folder has a folder, empty or not, where the knowledge base has
-such a link, the sync stops and names the path: remove that folder in Drive, or the link here and
-its `.rclonelink` file in Drive, then choose **Resync** (see
-[When a sync stops](../operate/google-drive.md#when-a-sync-stops)). A link written relative to
-where it is, to a folder in the knowledge base itself, is followed: the files of a Drive folder at
-its path are written where it leads, still in the knowledge base. Don't give a file, rather than a
-link, a name ending in `.rclonelink`: the sync reads it as a link, so it syncs nothing more until
-the file is renamed.
+Sync skips symbolic links and files ending in `.rclonelink` on either side. A link an app makes
+locally remains visible to other apps given the same knowledge base. If an app replaces a synced
+file with a link, the old file can move to Drive trash. Avoid putting a real Drive folder at a
+local directory link's path. A relative link can send its files to another folder within the
+knowledge base. For a stopped sync, see [When a sync stops](../operate/google-drive.md#when-a-sync-stops).
 
 The knowledge base's page shows:
 

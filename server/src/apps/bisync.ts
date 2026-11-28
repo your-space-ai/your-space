@@ -3,9 +3,8 @@
 // remote, `kb-<name>:`, is its Drive folder (bisync's Path1), and the knowledge base is mounted at
 // /knowledge/<name> (Path2); its sync state, bisync's listings and the files syncs replaced, is at
 // /state/<name>, outside the knowledge base. rclone is given the local side always with its `links`
-// option (2026-11-26), so a symbolic link syncs as a link and is never followed out of the knowledge
-// base; every step of a run names the local side by the same strings, which bisync's listings are
-// named after.
+// option. The bisync filter excludes link representations. Every step uses the same local fs
+// string because rclone derives its listing names from it.
 
 /** The file at both roots that bisync's access check looks for (`checkAccess`). */
 export const SYNC_MARKER = ".your-space-sync";
@@ -14,9 +13,10 @@ export const SYNC_MARKER = ".your-space-sync";
  * lists on the two sides, at any depth, so one below the root, as another knowledge base's in a
  * subfolder of the Drive folder or an app's copy of the knowledge base, would stop every run and
  * resync. Left out of the listings, such a file is neither compared nor synced (checked on rclone
- * 1.75.2), and a root marker missing on either side still stops the run.
+ * 1.75.2), and a root marker missing on either side still stops the run. The suffix exclusion
+ * applies equally to represented links and regular files.
  */
-export const MARKER_FILTER = { FilterRule: [`+ /${SYNC_MARKER}`, `- ${SYNC_MARKER}`] };
+export const BISYNC_FILTER = { FilterRule: [`+ /${SYNC_MARKER}`, `- ${SYNC_MARKER}`, "- *.rclonelink"] };
 /** bisync's limit on the deletions a run makes, in percent of a side's files (`maxDelete`). */
 export const MAX_DELETE = 50;
 /** How long the files syncs replaced or deleted in a knowledge base are kept in its sync state. */
@@ -59,11 +59,8 @@ export interface Outcome {
 
 export const remoteName = (knowledgeBase: string) => `kb-${knowledgeBase}`;
 /**
- * rclone's local backend with its `links` option: a symbolic link is read as a `<name>.rclonelink`
- * file holding its target, and such a file is written as a link, so a link syncs to Drive as that
- * file and back. rclone never writes through a link that leads out of the folder, or an absolute one;
- * a Drive folder at its path fails the run instead ("path escapes from parent"). Without it, rclone
- * writes through a link to a folder, as into the knowledge base's own sync state. For every fs of the
+ * The local backend represents links as files matched by BISYNC_FILTER and guards against
+ * traversal through absolute or escaping links on writes. Use it for every fs of the
  * local side, the knowledge base's and its backups'; bisync wants its backup folder on the same
  * remote, by the same string, as the side it backs up.
  */
@@ -72,9 +69,7 @@ const LOCAL = ":local,links:";
 export const localFs = (knowledgeBase: string) => `${LOCAL}/knowledge/${knowledgeBase}`;
 /**
  * The folder of the knowledge base's backups, a folder for each run, as rclone is given it: in the sync
- * state's volume, a mount of its own, where moving a replaced file there is a copy. On the knowledge
- * base's own mount, rclone would move a Drive file that replaced a link's `.rclonelink` there as the
- * link's backup, report success, and delete the file in Drive on the next run.
+ * state's volume on a separate mount.
  */
 export const backupsFs = (knowledgeBase: string) => `${LOCAL}/state/${knowledgeBase}/backups`;
 
@@ -114,7 +109,7 @@ export function bisyncParams(knowledgeBase: string, run: string, options: { resy
     conflictResolve: "path2",
     backupDir2: `${backupsFs(knowledgeBase)}/${run}`,
     createEmptySrcDirs: true,
-    _filter: MARKER_FILTER,
+    _filter: BISYNC_FILTER,
     ...(options.resync ? { resync: true, resyncMode: "newer" } : {}),
     ...(options.force ? { force: true } : {}),
     ...(options.dryRun ? { dryRun: true } : {}),

@@ -59,7 +59,7 @@ describe("a run's options", () => {
     const params = bisyncParams("notes", "2026-11-25T17-05-00-123Z");
     expect(params).toEqual({
       path1: "kb-notes:",
-      // rclone's local backend with links: a link syncs as a `.rclonelink` file, never followed out.
+      // rclone's local backend with links: a link appears under its excluded suffix, never followed out.
       path2: ":local,links:/knowledge/notes",
       // State and backups are in the sync's own volume, never in the knowledge base.
       workdir: "/state/notes/bisync",
@@ -76,7 +76,7 @@ describe("a run's options", () => {
       createEmptySrcDirs: true,
       // Only the marker at the root is listed: one below it, as another knowledge base's in a
       // subfolder, would fail the access check on every run and resync (rclone 1.75.2).
-      _filter: { FilterRule: ["+ /.your-space-sync", "- .your-space-sync"] },
+      _filter: { FilterRule: ["+ /.your-space-sync", "- .your-space-sync", "- *.rclonelink"] },
     });
     expect(SYNC_MARKER).toBe(".your-space-sync");
     expect(MAX_DELETE).toBe(50);
@@ -88,7 +88,7 @@ describe("a run's options", () => {
     for (const options of [{}, { resync: true }, { force: true, dryRun: true }, { force: true }]) {
       const params = bisyncParams("notes", "r", options);
       // Every run and resync lists only the root's marker.
-      expect(params._filter).toEqual({ FilterRule: ["+ /.your-space-sync", "- .your-space-sync"] });
+      expect(params._filter).toEqual({ FilterRule: ["+ /.your-space-sync", "- .your-space-sync", "- *.rclonelink"] });
       expect(params.path2).toBe(localFs("notes"));
       expect(params.backupDir2).toBe(`${backupsFs("notes")}/r`);
       expect(params.path1).toBe("kb-notes:");
@@ -99,11 +99,7 @@ describe("a run's options", () => {
   });
 
   it("keeps the backups on the sync state's mount, never on the knowledge base's", () => {
-    // With both on one mount, rclone 1.75.2 moves a replaced file into the backups: a Drive file that
-    // replaced a link's .rclonelink is then moved there as the link's backup, the run reports success,
-    // and the next run deletes the file in Drive. With the backups on a mount of their own, that move
-    // is a copy, which fails: the run stops, with the Drive file on both sides. The runtime manager
-    // mounts the sync state as a volume of its own at /state/<name> (runtime/tests/sync.test.ts).
+    // Backups must stay outside the folder that apps can write and bisync lists.
     expect(backupsFs("notes").startsWith(":local,links:/state/notes/")).toBe(true);
     expect(`${backupsFs("notes")}/`.startsWith(`${localFs("notes")}/`)).toBe(false);
     expect(String(bisyncParams("notes", "r").backupDir2).startsWith(`${localFs("notes")}/`)).toBe(false);
@@ -308,7 +304,7 @@ describe("reading rclone's log", () => {
 
   it("stops for the owner at an empty Drive folder where the knowledge base has a link, which bisync reports as successful", () => {
     // rclone 1.75.2 over rcd, the knowledge base with a link l to /etc that synced, and an empty Drive
-    // folder l beside its l.rclonelink: bisync logs no error and succeeds, and the job's stats count
+    // folder l at the path of a local link: bisync logs no error and succeeds, and the job's stats count
     // the error. Every run would try again and never make the folder.
     const lines = logLines(
       json([
@@ -424,24 +420,13 @@ describe("reading rclone's log", () => {
     expect(madeAnyOf(logLines(json([{ level: "info", msg: "- Path1    Queue delete              - kb-notes:a.md" }])), deletions)).toBe(false);
   });
 
-  it("fails a run, and stops a resync, at a file named like a link's .rclonelink, as rclone 1.75.2 reads it as a link", () => {
-    // An app's file report.rclonelink, with no link report beside it.
-    const normalRun = [
-      { level: "error", msg: "Failed to read link size: readlink /knowledge/kb/report: no such file or directory", object: "report.rclonelink" },
-      { level: "error", msg: "error during march: hash: failed to open: readlink /knowledge/kb/report: no such file or directory", object: "march" },
-      { level: "error", msg: "There were errors while building listings. Aborting as it is too dangerous to continue." },
-      { level: "error", msg: "Bisync critical error: hash: failed to open: readlink /knowledge/kb/report: no such file or directory" },
+  it("reports the critical error that caused a failed listing", () => {
+    const cause = "Bisync critical error: hash: failed to open: permission denied";
+    const lines = logLines(json([
+      { level: "error", msg: cause },
       { level: "error", msg: "Bisync aborted. Error is retryable without --resync due to --resilient mode." },
-    ];
-    const resync = [
-      { level: "error", msg: "Failed to read link size: readlink /knowledge/kb/report: no such file or directory", object: "report.rclonelink" },
-      { level: "error", msg: "Failed to copy: failed to open source object: lstat /knowledge/kb/report: no such file or directory", object: "report.rclonelink" },
-      { level: "error", msg: "Bisync critical error: failed to open source object: lstat /knowledge/kb/report: no such file or directory" },
-      { level: "error", msg: "Bisync aborted. Must run --resync to recover." },
-    ];
-    // The message is bisync's critical error, which names the file's path, not its closing line.
-    expect(outcome(false, logLines(json(normalRun)), "bisync aborted")).toEqual({ result: "failed", message: "Bisync critical error: hash: failed to open: readlink /knowledge/kb/report: no such file or directory" });
-    expect(outcome(false, logLines(json(resync)), "bisync aborted")).toEqual({ result: "stopped", reason: "resync", message: "Bisync critical error: failed to open source object: lstat /knowledge/kb/report: no such file or directory" });
+    ]));
+    expect(outcome(false, lines, "bisync aborted")).toEqual({ result: "failed", message: cause });
   });
 });
 

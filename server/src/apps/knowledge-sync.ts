@@ -5,7 +5,7 @@
 // server drives each over its socket (rclone.ts): it creates the knowledge base's remote there, with
 // the client and token, which stay in rclone's memory, and starts each bisync there as a job in the
 // background. A container mounts its own knowledge base only, so no sync writes into another's, and
-// rclone syncs links as links (bisync.ts), never following one out of the knowledge base.
+// rclone filters link representations (bisync.ts), never following one out of the knowledge base.
 //
 // About once a minute for each knowledge base, and at once on the owner's Sync now, Resync or Apply
 // these deletions, the server starts a run. Each knowledge base has its own turn: its runs never
@@ -141,7 +141,7 @@ export function summaryOf(row: Pick<SyncRow, "result" | "reason" | "side" | "mes
           return `Your Space's marker file, .your-space-sync, is missing ${where(row.side, "in the knowledge base", "in the Drive folder")}, so the sync stopped: the folder may have been emptied, replaced or moved. Resync puts the marker back and copies both ways, deleting nothing.`;
         case "link": {
           const path = linkPathOf(row.message);
-          return `Drive has a folder${path ? ` at ${path}` : ""} where this knowledge base has a link, at that path or in a folder above it. Sync never writes through such a link, so it stopped, and nothing was written where the link leads. Remove that folder in Drive, or remove the link here and its .rclonelink file in Drive, which would otherwise bring the link back; then choose Resync.`;
+          return `Drive has a folder${path ? ` at ${path}` : ""} where this knowledge base has a link, at that path or in a folder above it. Sync never writes through such a link, so it stopped, and nothing was written where the link leads. Remove or rename the link here, then choose Resync.`;
         }
         default:
           return "The sync stopped and needs a resync, which copies both ways and deletes nothing.";

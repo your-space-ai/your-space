@@ -135,9 +135,8 @@ remote control at `/run/ys-sync/<name>/rc.sock`; before each start the runtime m
 volume and each knowledge base's folder in it to user 1000 with mode 0700: the socket itself is
 root's and, with the umask of 0, writable by everyone, so that folder is what keeps it to the
 server, user 1000, and rclone's root, which `DAC_OVERRIDE` lets in. The server gives rclone
-the knowledge base with the local backend's `links` option (below), so a symbolic link syncs as a
-link and is never followed out of it; the container for each is defence in depth besides, as
-whatever a run does reaches nothing of another knowledge base, its listings or its socket. The
+the knowledge base with the local backend's `links` option for traversal protection while the sync
+filter skips links. Each container can reach only its own knowledge base, listings and socket. The
 containers join the sealed network `<installation>_knowledge-sync_sync`, whose only way out is the project's
 Squid, which lets through only `oauth2.googleapis.com` and `www.googleapis.com`.
 
@@ -167,15 +166,13 @@ socket, for that knowledge base only:
   `checkFilename: .your-space-sync`, `maxDelete: 50`, `resilient`, `recover`, `maxLock: 2m`, `compare:
   size,modtime,checksum`, `conflictResolve: path2`, `createEmptySrcDirs`, and `backupDir2` set to a
   folder of the run in `:local,links:/state/<name>/backups`, which bisync wants on the same remote as
-  Path2, by the same string. `_filter: { FilterRule: ["+ /.your-space-sync", "- .your-space-sync"] }`
+  Path2, by the same string. `_filter: { FilterRule: ["+ /.your-space-sync", "- .your-space-sync", "- *.rclonelink"] }`
   lists only the root's marker: bisync's access check compares every file of the marker's name it
   lists, at any depth, so one below the root, as another knowledge base's in a subfolder of the Drive
   folder, would stop every run and resync; left out, it is neither compared nor synced (checked on
   rclone 1.75.2). A resync adds `resync` and `resyncMode: newer`. Every fs of the local
-  side, in every call below too, is `:local,links:<path>` (journey 014, 2026-11-26): rclone reads a
-  symbolic link as a `<name>.rclonelink` file holding its target and writes such a file as a link,
-  never writing through a link that leads out of the folder, or an absolute one. The Drive remote
-  has no such option, and needs none: there a `.rclonelink` file is a file. bisync names its listings
+  side, in every call below too, is `:local,links:<path>` (journey 014). The filter excludes local links and
+  files ending in `.rclonelink` from both sides. bisync names its listings
   after Path1 and Path2, so every step of a run gives them the same strings.
   The first run's and the owner's Resync come after the marker is put at both roots
   (`operations/stat`, `operations/uploadfile`, `operations/copyfile`); the resync the server runs
