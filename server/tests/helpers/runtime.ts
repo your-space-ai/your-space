@@ -43,7 +43,7 @@ export class FakeRuntime implements Runtime {
       // The runtime manager leaves an image that needs a sign-in for the server to word.
       ok: refusals.length === 0 && !images.some((i) => i.signIn),
       services: [
-        { name: "web", image: "traefik/whoami:latest", interface: spec.interface?.service === "web", ports: [80], published: [{ target: 80, host: 8000 }], volumes: [], dependsOn: [] },
+        { name: "web", image: images[0]?.ref ?? "traefik/whoami:latest", interface: spec.interface?.service === "web", ports: [80], published: [{ target: 80, host: 8000 }], volumes: [], dependsOn: [] },
       ],
       variables: this.variables,
       adaptations: [{ service: "web", kind: "changed", detail: "Published ports removed: Your Space routes to the app's interface itself." }],
