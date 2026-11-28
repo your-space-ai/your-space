@@ -473,8 +473,8 @@ export class AppsService {
    * Refuses, before the owner's choice is saved, a port another published app uses or that anything
    * else on this machine uses. Something that takes the port after that shows when the app starts.
    */
-  private async refuseTakenPort(publish: Publish, name: string): Promise<void> {
-    const rows = await this.db.select({ name: app.name, title: app.title, publish: app.publish }).from(app).where(ne(app.state, "removed"));
+  private async refuseTakenPort(publish: Publish, name: string, db: Pick<Db, "select"> = this.db): Promise<void> {
+    const rows = await db.select({ name: app.name, title: app.title, publish: app.publish }).from(app).where(ne(app.state, "removed"));
     const other = rows.find((r) => r.name !== name && r.publish && r.publish.port === publish.port && overlaps(r.publish.bind, publish.bind));
     if (other) {
       throw new AppError(
@@ -1296,8 +1296,8 @@ export class AppsService {
 
   // ----- Jobs (FR-012) -----
 
-  private async storedValues(appId: string): Promise<Map<string, string | null>> {
-    const rows = await this.db.select().from(appSetting).where(eq(appSetting.appId, appId));
+  private async storedValues(appId: string, db: Pick<Db, "select"> = this.db): Promise<Map<string, string | null>> {
+    const rows = await db.select().from(appSetting).where(eq(appSetting.appId, appId));
     return new Map(rows.map((r) => [r.name, r.value === null ? null : this.read(r.value)]));
   }
 
@@ -1327,11 +1327,11 @@ export class AppsService {
     return Object.fromEntries(settings.filter((s) => s.value !== null && s.value !== "").map((s) => [s.name, s.value!]));
   }
 
-  async specFor(row: AppRow): Promise<AppSpec> {
-    const values = await this.storedValues(row.id);
+  async specFor(row: AppRow, db: Pick<Db, "select"> = this.db): Promise<AppSpec> {
+    const values = await this.storedValues(row.id, db);
     // Behind the owner's link, the app's address settings follow it; templates that use them too.
     for (const [name, value] of this.linkValues(row)) if (values.has(name)) values.set(name, value);
-    const outbound = await this.db.select({ host: appOutbound.host }).from(appOutbound).where(eq(appOutbound.appId, row.id));
+    const outbound = await db.select({ host: appOutbound.host }).from(appOutbound).where(eq(appOutbound.appId, row.id));
     const pins = Object.fromEntries(Object.entries(row.images).map(([ref, { digest }]) => [ref, digest]));
     return {
       project: `ys-${row.name}`,
@@ -1829,9 +1829,9 @@ export class AppsService {
       if (publishWith !== null) {
         if (!row.interface) throw new AppError(400, "no_interface", `${row.title} has no interface to publish.`);
         // The first time, the check gives the port the app's file publishes.
-        const current = row.publish ?? { port: defaultPort((await this.check(await this.specFor(row))).services, row.interface) ?? row.interface.port, bind: DEFAULT_BIND, link: null };
+        const current = row.publish ?? { port: defaultPort((await this.check(await this.specFor(row, tx))).services, row.interface) ?? row.interface.port, bind: DEFAULT_BIND, link: null };
         publish = publishFrom(publishWith, current);
-        await this.refuseTakenPort(publish, row.name);
+        await this.refuseTakenPort(publish, row.name, tx);
       }
       await tx
         .update(app)
