@@ -188,7 +188,7 @@ describe("updating an installed app in place", () => {
   it("checks an image a setting given at apply completes, which the review held as a placeholder", async () => {
     await install();
     runtime.images = (spec) => [
-      { ref: `traefik/whoami:${spec.env.IMAGE_TAG ?? "placeholder"}`, registry: "docker.io", digest: spec.env.IMAGE_TAG ? "sha256:eee" : undefined, runsHere: true, platforms: ["linux/amd64"] },
+      { ref: `traefik/whoami:${spec.env.IMAGE_TAG ?? "ys-placeholder"}`, registry: "docker.io", digest: spec.env.IMAGE_TAG ? "sha256:eee" : undefined, runsHere: true, platforms: ["linux/amd64"] },
     ];
     publish(NEXT, kit(NEXT, "env:\n  GREETING: hello\n  IMAGE_TAG: { ask: true, secret: false }\n"));
     const check = await api("/api/apps/notes/update/check", {});
@@ -307,6 +307,33 @@ describe("updating an installed app in place", () => {
     expect(check.json).toMatchObject({ upToDate: false, changes: { compose: null, images: [], kitFields: ["agentAccess"] } });
   });
 
+  it("keeps retained and derived secrets private when the candidate changes their declaration", async () => {
+    files[`ys-fixtures/catalog@${COMMIT}/apps/notes.yaml`] = kit(COMMIT, "env:\n  TOKEN: { generate: { bytes: 16, encoding: hex } }\n");
+    const id = await install();
+    const token = (await settings(id)).TOKEN!;
+    publish(NEXT, kit(NEXT, 'env:\n  TOKEN: { ask: true, secret: false }\n  COPY: { derive: { template: "prefix-${TOKEN}" } }\n'));
+    const review = await api("/api/apps/notes/update/check", {});
+    expect(review.status, review.text).toBe(200);
+    expect(review.text).not.toContain(token);
+    const checked = runtime.calls.filter((c) => c.method === "check").at(-1)!.spec!;
+    expect(JSON.stringify(checked)).not.toContain(token);
+    expect((await api("/api/apps/notes/update", { previewId: review.json.previewId })).status).toBe(202);
+    await settle();
+    expect((await settings(id)).COPY).toBe(`prefix-${token}`);
+    expect((await t.db.select().from(appSetting).where(eq(appSetting.appId, id))).every((s) => s.secret)).toBe(true);
+  });
+
+  it("refuses changed resolved images and a host revoked since review", async () => {
+    const id = await install();
+    runtime.images = (spec) => [{ ref: `example.test/web:${spec.env.GREETING}`, digest: "sha256:abc", registry: "example.test", runsHere: true, platforms: [] }];
+    publish(NEXT, kit(NEXT, "env:\n  GREETING: hello\noutbound: [api.one.test]\n"));
+    const review = await api("/api/apps/notes/update/check", {});
+    expect((await api("/api/apps/notes/update", { previewId: review.json.previewId, settings: { GREETING: "another" } })).json.error).toBe("update_changed");
+    await t.db.delete(appOutbound).where(eq(appOutbound.appId, id));
+    expect((await api("/api/apps/notes/update", { previewId: review.json.previewId })).json.error).toBe("update_changed");
+    expect(await hosts(id)).toEqual([]);
+  });
+
   it("updates a kit in a private repository through the GitHub connection", async () => {
     hidden = { "ys-fixtures/catalog": [TOKEN] };
     expect((await api("/api/github", { token: TOKEN }, "PUT")).status).toBe(200);
@@ -317,7 +344,7 @@ describe("updating an installed app in place", () => {
     const check = await api("/api/apps/notes/update/check", {});
     expect(check.json, check.text).toMatchObject({ upToDate: false, kit: { read: { read: "connection", login: "ys-fixture-owner" } } });
     // Whether its ref is a branch is asked with the connection's token too.
-    expect(calls.find((c) => c.url.endsWith("/repos/ys-fixtures/catalog/branches/main"))?.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(calls.filter((c) => c.url.endsWith("/repos/ys-fixtures/catalog/branches/main")).map((c) => c.authorization)).toEqual([null, `Bearer ${TOKEN}`]);
     expect((await api("/api/apps/notes/update", { previewId: check.json.previewId })).status).toBe(202);
     await settle();
     expect((await t.db.select({ commit: app.commit }).from(app).where(eq(app.id, id)))[0]!.commit).toBe(NEXT);

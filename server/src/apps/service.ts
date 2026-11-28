@@ -28,6 +28,7 @@ import {
   fetchSourceWith,
   githubEndpoints,
   isBranch,
+  parseLink,
   githubRegistry,
   SourceError,
   TokenRefusedError,
@@ -50,6 +51,7 @@ import {
   publicSetting,
   resolveTemplates,
   templateOf,
+  templateNames,
   undefinedVariables,
   withFileDefaults,
   type Setting,
@@ -62,6 +64,8 @@ const PREVIEW_LIFETIME_MS = 30 * 60_000;
 const HOST = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 /** Waiting access requests kept per app, so an app can't flood the owner's list. */
 const MAX_PENDING_REQUESTS = 50;
+type AppTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type AppMutation = (tx: AppTransaction, row: AppRow) => Promise<void>;
 const RESERVED_NAMES = new Set(["www", "api", "app", "apps", "space", "admin", "static", "assets", "mail"]);
 /** A published port listens only on this machine unless the owner chooses another address. */
 export const DEFAULT_BIND = "127.0.0.1";
@@ -192,6 +196,7 @@ interface UpdatePreview {
   check: CheckAnswer;
   settings: Setting[];
   changes: UpdateChanges;
+  hosts: { host: string; source: string }[];
   upToDate: boolean;
   /** A digest of everything the review shows, which `update --review` binds an apply to. */
   digest: string;
@@ -881,7 +886,7 @@ export class AppsService {
     // Kept settings keep their values (section 5); a value the kit sets, that the owner left as the
     // installed kit set it, follows the new kit.
     // The stored settings are read once, so the digest describes exactly the values the review keeps.
-    const stored = await this.db.select({ name: appSetting.name, value: appSetting.value }).from(appSetting).where(eq(appSetting.appId, row.id));
+    const stored = await this.db.select({ name: appSetting.name, value: appSetting.value, secret: appSetting.secret }).from(appSetting).where(eq(appSetting.appId, row.id));
     const settingsDigest = digestOf(stored);
     const previous = new Map(stored.map((r) => [r.name, r.value === null ? null : this.read(r.value)]));
     const before = kitEnv(row.kit);
@@ -895,7 +900,12 @@ export class AppsService {
       }
     }
     const settings = buildSettings(kit, this.address(row.name), previous);
-    let check = await this.checkSigningIn({ project: `ys-${row.name}`, app: row.name, compose: source.text, env: this.runEnv(kit, settings, row), interface: kit.interface ?? null, placeholders: true });
+    const secretNames = new Set(stored.filter((setting) => setting.secret).map((setting) => setting.name));
+    for (const setting of settings) {
+      const template = templateOf(kitEnv(kit)[setting.name]);
+      if (secretNames.has(setting.name) || (template && templateNames(template).some((ref) => secretNames.has(ref)))) setting.secret = true;
+    }
+    let check = await this.checkUpdateFile(kit, source, settings, row, true);
     withFileDefaults(settings, check.variables);
     const refusals = undefinedVariables(check.variables, kitEnv(kit)).map((variable) => ({
       service: "",
@@ -907,9 +917,8 @@ export class AppsService {
     }
     if (refusals.length) check = { ...check, ok: false, refusals: [...check.refusals, ...refusals] };
 
-    const kitHosts = (
-      await this.db.select({ host: appOutbound.host }).from(appOutbound).where(and(eq(appOutbound.appId, row.id), eq(appOutbound.source, "kit")))
-    ).map((o) => o.host);
+    const hosts = await this.hostsForReview(this.db, row.id);
+    const kitHosts = hosts.filter((entry) => entry.source === "kit").map((entry) => entry.host);
     const outbound = kit.outbound ?? [];
     const images = new Map(check.images.filter((i) => i.digest).map((i) => [i.ref, { digest: i.digest!, private: i.private === true }]));
     const refs = [...new Set([...Object.keys(row.images), ...images.keys()])].sort();
@@ -929,7 +938,7 @@ export class AppsService {
         removed: Object.keys(before).filter((variable) => !settings.some((s) => s.name === variable)).sort(),
         changed: followed.sort(),
       },
-      outbound: { added: outbound.filter((h) => !kitHosts.includes(h)), removed: kitHosts.filter((h) => !outbound.includes(h)).sort() },
+      outbound: { added: outbound.filter((h) => !hosts.some((entry) => entry.host === h)), removed: kitHosts.filter((h) => !outbound.includes(h)).sort() },
       services: { added: services.filter((n) => !Object.hasOwn(row.limits, n)), removed: Object.keys(row.limits).filter((n) => !services.includes(n)).sort() },
       interface: sameInterface ? null : { from: row.interface ?? null, to: kit.interface ?? null },
       kitFields: [],
@@ -945,7 +954,7 @@ export class AppsService {
     // An update is a changed kit (decision 1); an image tag that names another digest now isn't one.
     const upToDate = isDeepStrictEqual(row.kit, kit) && changes.compose === null;
     const digest = createHash("sha256")
-      .update(JSON.stringify([row.kitSource, found.file.link, found.source, source.repo, source.path, source.commit, refs.map((ref) => [ref, images.get(ref)?.digest ?? null])]))
+      .update(JSON.stringify([row.kitSource, found.file.link, found.source, source.repo, source.path, source.commit, changes, settingsDigest, row.publish, refs.map((ref) => [ref, images.get(ref)?.digest ?? null])]))
       .digest("hex");
     const preview: UpdatePreview = {
       id: randomUUID(),
@@ -964,6 +973,7 @@ export class AppsService {
       upToDate,
       digest,
       settingsDigest,
+      hosts,
       publish: row.publish ?? null,
     };
     this.updates.set(preview.id, preview);
@@ -981,6 +991,24 @@ export class AppsService {
     return this.envOf([...resolveTemplates(kitEnv(kit), values)].map(([name, value]) => ({ name, value })));
   }
 
+  private async hostsForReview(db: Pick<Db, "select">, id: string) {
+    return db.select({ host: appOutbound.host, source: appOutbound.source }).from(appOutbound).where(eq(appOutbound.appId, id)).orderBy(appOutbound.host);
+  }
+
+  private async checkUpdateFile(kit: Kit, source: SourceFile, settings: Setting[], row: Pick<AppRow, "name" | "publish">, placeholders = false) {
+    // Only the eventual app receives secret values. Candidate Compose interpolation and registry
+    // requests use a disposable stand-in, including for templates derived from a secret.
+    const marker = "ys-secret-" + randomUUID();
+    const safe = settings.map((s) => s.secret ? { ...s, value: marker } : s);
+    const env = this.runEnv(kit, safe, row);
+    for (const s of safe) if (s.secret) env[s.name] = marker;
+    const check = await this.checkSigningIn({ project: `ys-${row.name}`, app: row.name, compose: source.text, env, interface: kit.interface ?? null, placeholders });
+    if (check.images.some((image) => image.ref.includes(marker))) {
+      throw new AppError(400, "refused", "An image reference cannot use a secret setting.");
+    }
+    return check;
+  }
+
   /** The app's stored settings, as a digest: a review made before the owner changed one is refused. */
   private async settingsDigest(db: Pick<Db, "select">, appId: string): Promise<string> {
     return digestOf(await db.select({ name: appSetting.name, value: appSetting.value }).from(appSetting).where(eq(appSetting.appId, appId)));
@@ -995,17 +1023,17 @@ export class AppsService {
     const pinned = kitIdentity(row.kitSource ?? "");
     if (!pinned.repo || !pinned.path) return own;
     const head = defaultBranchLink(pinned.repo, pinned.path);
-    const prefix = `https://github.com/${pinned.repo}/blob/`;
-    const suffix = head.slice(prefix.length + "HEAD".length);
-    if (!own.startsWith(prefix) || !own.endsWith(suffix)) return own;
-    const ref = decodeURIComponent(own.slice(prefix.length, own.length - suffix.length));
-    if (ref === "HEAD") return own;
-    let credential: SourceCredential | undefined;
-    if (row.provenance?.kit?.read === "connection") {
-      const reading = (await this.config.credentials?.reading()) ?? { state: "none" as const };
-      if (reading.state === "ready") credential = reading.credential;
+    const parsed = parseLink(own);
+    const parts = pinned.path.split("/");
+    if (parsed.repo !== pinned.repo || parsed.rest.slice(-parts.length).join("/") !== pinned.path) {
+      throw new AppError(409, "kit_location", "The installed kit's link no longer matches its pinned location.");
     }
-    return (await isBranch(pinned.repo, ref, github, fetcher, credential)) ? own : head;
+    const ref = parsed.rest.slice(0, -parts.length).join("/");
+    if (ref === "HEAD" || /^[0-9a-f]{40}$/.test(ref)) return head;
+    if (await isBranch(pinned.repo, ref, github, fetcher)) return own;
+    const reading = await this.config.credentials?.reading();
+    if (reading?.state === "ready" && await isBranch(pinned.repo, ref, github, fetcher, reading.credential)) return own;
+    return head;
   }
 
   private updateReviewOf(p: UpdatePreview) {
@@ -1020,7 +1048,7 @@ export class AppsService {
       changes: p.changes,
       ok: p.check.ok,
       refusals: p.check.refusals,
-      settings: p.settings.filter((s) => p.changes.settings.added.includes(s.name)).map(publicSetting),
+      settings: p.settings.filter((s) => p.changes.settings.added.includes(s.name) || (s.required && !s.value)).map(publicSetting),
     };
   }
 
@@ -1054,8 +1082,7 @@ export class AppsService {
     // stay those the review showed: a tag that names another digest now is refused (FR-006).
     let check = p.check;
     if (Object.keys(values ?? {}).length) {
-      const current = (await this.db.select({ publish: app.publish }).from(app).where(eq(app.id, p.appId)))[0];
-      check = await this.checkSigningIn({ project: `ys-${p.name}`, app: p.name, compose: p.source.text, env: this.runEnv(p.kit, settings, { publish: current?.publish ?? null }), interface: p.kit.interface ?? null });
+      check = await this.checkUpdateFile(p.kit, p.source, settings, { name, publish: p.publish });
       if (!check.ok) {
         const reasons = check.refusals.map((r) => `${r.service ? `${r.service}: ` : ""}${r.reason}`).join(" ");
         throw new AppError(400, "refused", `Your Space can't run this update with these settings: ${reasons}`, check.refusals);
@@ -1063,7 +1090,18 @@ export class AppsService {
       // An image the review resolved must name the same version; one whose reference a setting given
       // now completes, which the review held as a placeholder, is checked here for the first time.
       const reviewed = new Map(p.check.images.filter((i) => i.digest).map((i) => [i.ref, i.digest]));
-      if (check.images.some((i) => reviewed.has(i.ref) && reviewed.get(i.ref) !== i.digest)) {
+      const placeholders = p.check.images.filter((i) => !i.digest).map((i) => i.ref);
+      const matchesPlaceholder = (ref: string) => placeholders.some((pattern) => {
+        const parts = pattern.split("ys-placeholder");
+        if (parts.length < 2) return false;
+        return new RegExp("^" + parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$").test(ref);
+      });
+      if ([...reviewed].some(([ref, digest]) => !check.images.some((i) => i.ref === ref && i.digest === digest)) ||
+          check.images.some((i) => !reviewed.has(i.ref) && !matchesPlaceholder(i.ref)) ||
+          check.services.some((service) => {
+            const before = p.check.services.find((s) => s.name === service.name);
+            return !before || (before.image !== service.image && !before.image.includes("ys-placeholder"));
+          })) {
         throw new AppError(409, "update_changed", "An image the update uses names another version than the one you reviewed. Check for the update again.");
       }
     }
@@ -1083,6 +1121,7 @@ export class AppsService {
           row.state === "removed" ||
           row.kitSource !== p.expected ||
           !isDeepStrictEqual(row.publish ?? null, p.publish) ||
+          !isDeepStrictEqual(await this.hostsForReview(tx, row.id), p.hosts) ||
           (await this.settingsDigest(tx, row.id)) !== p.settingsDigest
         ) {
           throw new AppError(409, "update_changed", "The app changed while you were reviewing the update. Check for the update again.");
@@ -1207,18 +1246,19 @@ export class AppsService {
       .where(eq(installJob.id, jobId));
   }
 
-  /** A job for a request, which answers with the job's ID and doesn't wait for it. */
-  private async queue(appId: string, kind: "apply" | "update" | "remove"): Promise<{ jobId: string }> {
-    const { jobId } = await this.startJob(appId, kind);
-    return { jobId };
-  }
-
   /** Starts a job that applies the app; one job per app at a time. */
-  async startJob(appId: string, kind: JobKind): Promise<{ jobId: string; done: Promise<void> }> {
+  async startJob(appId: string, kind: JobKind, mutate?: AppMutation): Promise<{ jobId: string; done: Promise<void> }> {
     if (this.busy.has(appId)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
     this.busy.add(appId);
     try {
-      const inserted = await this.db.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
+      const inserted = await this.db.transaction(async (tx) => {
+        const [row] = await tx.select().from(app).where(eq(app.id, appId)).for("update");
+        if (!row || row.state === "removed") throw new AppError(409, "removed", "The app has been removed.");
+        const [running] = await tx.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, appId), eq(installJob.state, "running"))).limit(1);
+        if (running) throw new AppError(409, "busy", "The app is busy with another change.");
+        await mutate?.(tx, row);
+        return tx.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
+      });
       const jobId = inserted[0]!.id;
       return { jobId, done: this.runJob(jobId, appId, kind).finally(() => this.busy.delete(appId)) };
     } catch (error) {
@@ -1566,40 +1606,43 @@ export class AppsService {
   }
 
   async start(name: string): Promise<{ jobId: string }> {
+    return this.changeApp(name, "apply", async (tx, row) => {
+      await tx.update(app).set({ desired: "running" }).where(eq(app.id, row.id));
+    });
+  }
+
+  private async changeApp(name: string, kind: "apply" | "remove", mutate: AppMutation) {
     const row = await this.liveRow(name);
-    // Refused before anything is recorded, so a busy app's intent doesn't change.
-    if (this.busy.has(row.id)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
-    await this.db.update(app).set({ desired: "running" }).where(eq(app.id, row.id));
-    return this.queue(row.id, "apply");
+    const { jobId } = await this.startJob(row.id, kind, mutate);
+    return { jobId };
   }
 
   async updateSettings(name: string, values: Record<string, string | null>, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    const current = await this.db.select().from(appSetting).where(eq(appSetting.appId, row.id));
-    const changes = Object.entries(values ?? {});
-    const env = kitEnv(row.kit);
-    // Every value is checked before any is written, and they are written together.
-    for (const [key, value] of changes) {
-      const setting = current.find((s) => s.name === key);
-      if (!setting || isDerived(env, key)) throw new AppError(400, "unknown_setting", `${key} isn't a setting you can change.`);
-      if (value !== null && typeof value !== "string") throw new AppError(400, "invalid_setting", `${key} must be text.`);
-      // A blank secret would let the app fall back to its published default (FR-006).
-      if (setting.secret && (value === null || value === "")) {
-        throw new AppError(400, "secret_required", `${key} is a secret. Replace it with a new value instead of clearing it.`);
+    return this.changeApp(name, "apply", async (tx, row) => {
+      const current = await tx.select().from(appSetting).where(eq(appSetting.appId, row.id));
+      const changes = Object.entries(values ?? {});
+      const env = kitEnv(row.kit);
+      // Every value is checked before any is written, and they are written together.
+      for (const [key, value] of changes) {
+        const setting = current.find((s) => s.name === key);
+        if (!setting || isDerived(env, key)) throw new AppError(400, "unknown_setting", `${key} isn't a setting you can change.`);
+        if (value !== null && typeof value !== "string") throw new AppError(400, "invalid_setting", `${key} must be text.`);
+        // A blank secret would let the app fall back to its published default (FR-006).
+        if (setting.secret && (value === null || value === "")) {
+          throw new AppError(400, "secret_required", `${key} is a secret. Replace it with a new value instead of clearing it.`);
+        }
+        // Nothing else stops the app from starting without a value its kit asks the owner for.
+        if (isAsked(env, key) && (value === null || value === "")) {
+          throw new AppError(400, "setting_required", `${key} is required. Replace it with a new value instead of clearing it.`);
+        }
       }
-      // Nothing else stops the app from starting without a value its kit asks the owner for.
-      if (isAsked(env, key) && (value === null || value === "")) {
-        throw new AppError(400, "setting_required", `${key} is required. Replace it with a new value instead of clearing it.`);
-      }
-    }
-    // Template settings that use a changed value are rewritten with it.
-    const next = new Map(current.map((s) => [s.name, s.value === null ? null : this.read(s.value)]));
-    for (const [key, value] of changes) next.set(key, value === null || value === "" ? null : value);
-    const filled = resolveTemplates(env, next);
-    const templates = Object.entries(env)
-      .filter(([name, source]) => templateOf(source) !== undefined && current.some((s) => s.name === name))
-      .map(([name]) => [name, filled.get(name) ?? null] as const);
-    await this.db.transaction(async (tx) => {
+      // Template settings that use a changed value are rewritten with it.
+      const next = new Map(current.map((s) => [s.name, s.value === null ? null : this.read(s.value)]));
+      for (const [key, value] of changes) next.set(key, value === null || value === "" ? null : value);
+      const filled = resolveTemplates(env, next);
+      const templates = Object.entries(env)
+        .filter(([name, source]) => templateOf(source) !== undefined && current.some((s) => s.name === name))
+        .map(([name]) => [name, filled.get(name) ?? null] as const);
       for (const [key, value] of changes) {
         await tx
           .update(appSetting)
@@ -1612,9 +1655,8 @@ export class AppsService {
           .set({ value: value === null || value === "" ? null : encrypt(this.config.dataKey, value) })
           .where(and(eq(appSetting.appId, row.id), eq(appSetting.name, key)));
       }
+      await recordEvent(tx, "app.settings_changed", actorId, null, row.id);
     });
-    await this.event("app.settings_changed", actorId, row.id);
-    return this.queue(row.id, "apply");
   }
 
   /**
@@ -1624,56 +1666,55 @@ export class AppsService {
    * the defaults.
    */
   async updatePublish(name: string, publishWith: unknown, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    if (this.busy.has(row.id)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
-    let publish: PublishChoices | null = null;
-    if (publishWith !== null) {
-      if (!row.interface) throw new AppError(400, "no_interface", `${row.title} has no interface to publish.`);
-      // The first time, the check gives the port the app's file publishes.
-      const current = row.publish ?? { port: defaultPort((await this.check(await this.specFor(row))).services, row.interface) ?? row.interface.port, bind: DEFAULT_BIND, link: null };
-      publish = publishFrom(publishWith, current);
-      await this.refuseTakenPort(publish, row.name);
-    }
-    await this.db
-      .update(app)
-      .set({ publish: publish && { port: publish.port, bind: publish.bind, link: publish.link }, frame: true, updatedAt: new Date() })
-      .where(eq(app.id, row.id));
-    await this.event("app.publish_changed", actorId, row.id);
-    return this.queue(row.id, "apply");
+    return this.changeApp(name, "apply", async (tx, row) => {
+      let publish: PublishChoices | null = null;
+      if (publishWith !== null) {
+        if (!row.interface) throw new AppError(400, "no_interface", `${row.title} has no interface to publish.`);
+        // The first time, the check gives the port the app's file publishes.
+        const current = row.publish ?? { port: defaultPort((await this.check(await this.specFor(row))).services, row.interface) ?? row.interface.port, bind: DEFAULT_BIND, link: null };
+        publish = publishFrom(publishWith, current);
+        await this.refuseTakenPort(publish, row.name);
+      }
+      await tx
+        .update(app)
+        .set({ publish: publish && { port: publish.port, bind: publish.bind, link: publish.link }, frame: true, updatedAt: new Date() })
+        .where(eq(app.id, row.id));
+      await recordEvent(tx, "app.publish_changed", actorId, null, row.id);
+    });
   }
 
   async updateLimits(name: string, limits: Record<string, { memory?: number; cpus?: number }>, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    const next = { ...row.limits };
-    for (const [service, limit] of Object.entries(limits ?? {})) {
-      if (!Object.hasOwn(next, service)) throw new AppError(400, "unknown_service", `${service} isn't a service of this app.`);
-      if (typeof limit !== "object" || limit === null) throw new AppError(400, "bad_limit", `Send ${service}'s memory and CPUs.`);
-      const memory = limit.memory ?? next[service].memory;
-      const cpus = limit.cpus ?? next[service].cpus;
-      if (!Number.isInteger(memory) || memory < 32 * 1024 * 1024) throw new AppError(400, "bad_limit", "Memory must be at least 32 MiB.");
-      if (typeof cpus !== "number" || cpus < 0.1 || cpus > 64) throw new AppError(400, "bad_limit", "CPUs must be between 0.1 and 64.");
-      next[service] = { memory, cpus };
-    }
-    await this.db.update(app).set({ limits: next, updatedAt: new Date() }).where(eq(app.id, row.id));
-    await this.event("app.limits_changed", actorId, row.id);
-    return this.queue(row.id, "apply");
+    return this.changeApp(name, "apply", async (tx, row) => {
+      const next = { ...row.limits };
+      for (const [service, limit] of Object.entries(limits ?? {})) {
+        if (!Object.hasOwn(next, service)) throw new AppError(400, "unknown_service", `${service} isn't a service of this app.`);
+        if (typeof limit !== "object" || limit === null) throw new AppError(400, "bad_limit", `Send ${service}'s memory and CPUs.`);
+        const memory = limit.memory ?? next[service].memory;
+        const cpus = limit.cpus ?? next[service].cpus;
+        if (!Number.isInteger(memory) || memory < 32 * 1024 * 1024) throw new AppError(400, "bad_limit", "Memory must be at least 32 MiB.");
+        if (typeof cpus !== "number" || cpus < 0.1 || cpus > 64) throw new AppError(400, "bad_limit", "CPUs must be between 0.1 and 64.");
+        next[service] = { memory, cpus };
+      }
+      await tx.update(app).set({ limits: next, updatedAt: new Date() }).where(eq(app.id, row.id));
+      await recordEvent(tx, "app.limits_changed", actorId, null, row.id);
+    });
   }
 
   async approve(name: string, host: string, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    const clean = host.trim().toLowerCase();
-    if (!HOST.test(clean)) {
-      throw new AppError(400, "bad_host", "That isn't a host name, like api.example.com.");
-    }
-    // An owner's approval of a host the kit lists too makes it the owner's, so an update that drops it
-    // from the kit keeps it (journey 019).
-    await this.db
-      .insert(appOutbound)
-      .values({ appId: row.id, host: clean, source: "owner", approvedBy: actorId })
-      .onConflictDoUpdate({ target: [appOutbound.appId, appOutbound.host], set: { source: "owner", approvedBy: actorId } });
-    await this.db.delete(appAccessRequest).where(and(eq(appAccessRequest.appId, row.id), eq(appAccessRequest.host, clean)));
-    await this.event("app.outbound_approved", actorId, row.id);
-    return this.queue(row.id, "apply");
+    return this.changeApp(name, "apply", async (tx, row) => {
+      const clean = host.trim().toLowerCase();
+      if (!HOST.test(clean)) {
+        throw new AppError(400, "bad_host", "That isn't a host name, like api.example.com.");
+      }
+      // An owner's approval of a host the kit lists too makes it the owner's, so an update that drops it
+      // from the kit keeps it (journey 019).
+      await tx
+        .insert(appOutbound)
+        .values({ appId: row.id, host: clean, source: "owner", approvedBy: actorId })
+        .onConflictDoUpdate({ target: [appOutbound.appId, appOutbound.host], set: { source: "owner", approvedBy: actorId } });
+      await tx.delete(appAccessRequest).where(and(eq(appAccessRequest.appId, row.id), eq(appAccessRequest.host, clean)));
+      await recordEvent(tx, "app.outbound_approved", actorId, null, row.id);
+    });
   }
 
   async approveRequest(name: string, requestId: string, actorId: string): Promise<{ jobId: string }> {
@@ -1695,22 +1736,22 @@ export class AppsService {
   }
 
   async removeOutbound(name: string, host: string, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    const removed = await this.db
-      .delete(appOutbound)
-      .where(and(eq(appOutbound.appId, row.id), eq(appOutbound.host, host.toLowerCase())))
-      .returning({ host: appOutbound.host });
-    if (!removed[0]) throw new AppError(404, "not_found", "That host isn't approved for this app.");
-    await this.event("app.outbound_removed", actorId, row.id);
-    return this.queue(row.id, "apply");
+    return this.changeApp(name, "apply", async (tx, row) => {
+      const removed = await tx
+        .delete(appOutbound)
+        .where(and(eq(appOutbound.appId, row.id), eq(appOutbound.host, host.toLowerCase())))
+        .returning({ host: appOutbound.host });
+      if (!removed[0]) throw new AppError(404, "not_found", "That host isn't approved for this app.");
+      await recordEvent(tx, "app.outbound_removed", actorId, null, row.id);
+    });
   }
 
   /** Removes the app's containers and networks; its data and settings stay as retained data (FR-023). */
   async remove(name: string, actorId: string): Promise<{ jobId: string }> {
-    const row = await this.liveRow(name);
-    await this.db.update(app).set({ desired: "removed" }).where(eq(app.id, row.id));
-    await this.event("app.removed", actorId, row.id);
-    return this.queue(row.id, "remove");
+    return this.changeApp(name, "remove", async (tx, row) => {
+      await tx.update(app).set({ desired: "removed" }).where(eq(app.id, row.id));
+      await recordEvent(tx, "app.removed", actorId, null, row.id);
+    });
   }
 
   async deleteData(name: string, confirm: string, actorId: string): Promise<void> {
