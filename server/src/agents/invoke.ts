@@ -11,7 +11,7 @@ import {
   parseCall,
   passAgentResult,
 } from "../apps/agent-kit.ts";
-import { dispatchAppAction } from "./transport.ts";
+import { dispatchAppAction, resolveAppTarget } from "./transport.ts";
 import {
   AgencyError,
   catalog,
@@ -73,7 +73,7 @@ export async function discover(client: pg.PoolClient, who: Who) {
   const apps = [];
   for (const item of rows) {
     const install = await permissions(client, who, item.app_id);
-    const reason = unavailable(install);
+    const reason = unavailable(install) ?? (install.row.state === "running" ? undefined : "The app is not running.");
     apps.push({
       installationId: install.row.id,
       appName: install.row.title,
@@ -215,23 +215,29 @@ async function admit(
 async function run(db: Db, dataKey: string, admission: Admission): Promise<Outcome> {
   const { outcome, dispatch } = admission;
   if (!dispatch) return outcome;
-  // A replaced or removed key is never used again (spec 018 decision 12): a call admitted with it, and
-  // not yet sent, goes stale instead.
-  const current = await db.$client.query("select credential from agent_credential where app_id=$1 and name=$2", [
-    dispatch.args.installation.id,
-    dispatch.sealed.name,
-  ]);
-  if (current.rows[0]?.credential !== dispatch.sealed.value) {
-    await db.$client.query(
-      "update agent_request set status='stale',revision=revision+1 where id=$1 and status='dispatching'",
-      [outcome.id],
-    );
-    return { id: outcome.id, status: "stale" };
-  }
   let status = "unknown";
   let result: unknown;
   try {
-    const response = await dispatchAppAction(dispatch.args);
+    const target = await resolveAppTarget(dispatch.args);
+    // Key rotation and removal use this same short transaction lock. Release it as soon as the
+    // request is handed to the socket transport, without waiting for the app to answer.
+    const sent = await transaction(db, async (client) => {
+      const current = await client.query("select credential from agent_credential where app_id=$1 and name=$2 for share", [
+        dispatch.args.installation.id,
+        dispatch.sealed.name,
+      ]);
+      if (current.rows[0]?.credential !== dispatch.sealed.value) return undefined;
+      return { response: dispatchAppAction(dispatch.args, target).catch(() => undefined) };
+    });
+    if (!sent) {
+      await db.$client.query(
+        "update agent_request set status='stale',revision=revision+1 where id=$1 and status='dispatching'",
+        [outcome.id],
+      );
+      return { id: outcome.id, status: "stale" };
+    }
+    const response = await sent.response;
+    if (!response) throw new Error("App transport unavailable");
     // A credential bound or replaced while the app answered is redacted too, along with those bound at
     // admission. Read only for a response to pass on, so a failure here can't hide a refusal.
     const redact = async () => {
