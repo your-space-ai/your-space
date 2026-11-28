@@ -91,6 +91,8 @@ once a minute and when you choose **Sync now**. Apps keep reading and writing th
 work offline too, and can't tell a synced knowledge base from a local one. A sync covers only the
 chosen folder: shortcuts in it, and Google Docs, Sheets and Slides, stay in Drive only.
 
+Give each knowledge base a separate Drive folder. When two bases share a folder or one folder contains the other, a small deletion can pass the percentage check and propagate through Drive to the other base.
+
 Sync skips symbolic links and files ending in `.rclonelink` on either side. A link an app makes
 locally remains visible to other apps given the same knowledge base. If an app replaces a synced
 file with a link, the old file can move to Drive trash. Avoid putting a real Drive folder at a

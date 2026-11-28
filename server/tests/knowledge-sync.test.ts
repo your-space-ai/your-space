@@ -923,6 +923,7 @@ describe("a knowledge base's sync", () => {
     expect(was.job).not.toBeNull();
     const made = rc.calls.filter((c) => c.command === "config/create").length;
     const failed = (await events("knowledge.sync_failed")).length;
+    expect((await send("/api/knowledge/notes/sync", { action: "sync" })).status).toBe(202);
     rc.restart("notes");
     await tick();
     const after = (await syncRow())!;
@@ -931,8 +932,8 @@ describe("a knowledge base's sync", () => {
     expect(after.lastRunAt!.toISOString()).toBe(was.job!.startedAt);
     expect((await events("knowledge.sync_failed")).slice(failed)).toEqual([{ actorId: operator, knowledgeBase: "notes" }]);
     expect((await status())!.summary).toContain("didn't finish");
+    expect(after.requested).toMatchObject({ mode: "sync", by: owner });
     rc.hold = false;
-    await due("notes");
     await tick();
     expect(rc.calls.filter((c) => c.command === "config/create").length).toBe(made + 1);
     expect(rc.remotes.get("kb-notes")).toMatchObject({ type: "drive" });
@@ -1187,24 +1188,26 @@ describe("a knowledge base's sync", () => {
     }
   });
 
-  it.each(["dispatch", "listing"])("keeps the confirmed deletions after a dry run %s failure and rechecks them next time", async (failure) => {
+  it.each(["dispatch", "listing", "unauthorized"])("keeps the confirmed deletions after a dry run %s failure and rechecks them next time", async (failure) => {
     rc.answers = [{ success: false, error: "too many deletes", lines: [deleted("a.md"), deleted("b.md"), tooMany] }];
     await send("/api/knowledge/notes/sync", { action: "sync" });
     await settled();
     const stopped = (await status())!;
     const applied = (await events("knowledge.deletions_applied")).length;
     if (failure === "dispatch") rc.failures.set("sync/bisync", new RcError("rclone didn't answer.", 503));
+    else if (failure === "unauthorized") rc.answers = [{ success: false, error: "bisync aborted", lines: [tokenRefused] }];
     else rc.answers = [{ success: false, error: "temporary listing error", lines: [] }];
     const runs = rc.started().length;
     expect((await send("/api/knowledge/notes/sync", { action: "apply_deletions", run: stopped.lastRunAt, count: 2 })).status).toBe(202);
     await tick();
     await tick();
     const afterPreview = rc.started().length;
-    expect(afterPreview).toBe(runs + (failure === "listing" ? 1 : 0));
+    expect(afterPreview).toBe(runs + (failure === "dispatch" ? 0 : 1));
     // Asked for again, confirmed by the same deletions, and due a minute later.
     const row = (await syncRow())!;
-    expect(row).toMatchObject({ job: null, result: "failed", requested: { mode: "force", by: owner, again: true, run: row.lastRunAt!.toISOString(), count: 2 } });
+    expect(row).toMatchObject({ job: null, result: failure === "unauthorized" ? "unauthorized" : "failed", requested: { mode: "force", by: owner, again: true, run: row.lastRunAt!.toISOString(), count: 2 } });
     expect(row.deletions.map((d) => d.path).sort()).toEqual(["a.md", "b.md"]);
+    if (failure === "unauthorized") expect(await signInWithGoogle()).toBe(`${server.publicUrl}/knowledge?google=connected`);
     // That run is the owner's: its dry run lists the same deletions, and they are applied.
     rc.answers = [{ lines: [deleted("a.md"), deleted("b.md"), ok] }, { lines: [{ level: "info", msg: "Deleted", object: "a.md" }, ok] }];
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
@@ -1404,7 +1407,8 @@ describe("a knowledge base's sync", () => {
     rc.hold = false;
     await tick();
     expect((await syncRow("recipes"))!.job).toMatchObject({ mode: "sync" });
-    await settled();
+    await settled("recipes");
+    expect(await syncRow("recipes")).toMatchObject({ job: null, result: "synced" });
   });
 
   it("connects and disconnects a knowledge base without waiting for, or stopping, another's run; its own run is stopped with its rclone", async () => {
@@ -1516,12 +1520,13 @@ describe("a knowledge base's sync", () => {
   });
 
   it("disconnects the Google connection when Google refuses the token, until the owner signs in again", async () => {
+    const refusedBefore = (await events("google.refused")).length;
     rc.answers = [{ success: false, error: "bisync aborted", lines: [tokenRefused] }];
     await send("/api/knowledge/notes/sync", { action: "sync" });
     await settled();
     expect(await (await api("/api/google-drive")).json()).toMatchObject({ state: "disconnected", problem: expect.stringContaining("invalid_grant") });
     expect(await status()).toMatchObject({ disconnected: true, result: "unauthorized", running: false });
-    expect((await events("google.refused")).map((e) => e.actorId)).toEqual([operator]);
+    expect((await events("google.refused")).slice(refusedBefore).map((e) => e.actorId)).toEqual([operator]);
     // Nothing runs, and Sync now says to reconnect.
     const runs = rc.started().length;
     await due();
@@ -1571,6 +1576,7 @@ describe("a knowledge base's sync", () => {
   });
 
   it("doesn't disconnect a sign-in the owner made while a run had the earlier one Google refused", async () => {
+    const refusedBefore = (await events("google.refused")).length;
     rc.hold = true;
     rc.answers = [{ success: false, error: "bisync aborted", lines: [tokenRefused] }];
     expect((await send("/api/knowledge/notes/sync", { action: "sync" })).status).toBe(202);
@@ -1581,7 +1587,7 @@ describe("a knowledge base's sync", () => {
     await tick();
     expect(await (await api("/api/google-drive")).json()).toMatchObject({ state: "connected", problem: null });
     expect(await status()).toMatchObject({ disconnected: false, result: "failed", detail: expect.stringContaining("replaced since") });
-    expect((await events("google.refused")).map((e) => e.actorId)).toEqual([operator]);
+    expect((await events("google.refused")).length).toBe(refusedBefore);
     rc.hold = false;
     rc.answers = [{ lines: [ok] }];
     await send("/api/knowledge/notes/sync", { action: "sync" });

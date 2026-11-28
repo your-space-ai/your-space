@@ -901,7 +901,7 @@ export class KnowledgeSync {
         throw new StepWaits();
       }
     }
-    if (this.closed) throw new StepWaits();
+    if (this.closed || !this.service?.bases.includes(row.name)) throw new StepWaits();
     const command = job.step === "ties" ? "sync/copy" : "sync/bisync";
     // A group of its own: rclone counts each job's transfers by it, as the tie copies read back.
     const group = `knowledge/${row.name}/${job.run}/${job.step}/${randomUUID().slice(0, 8)}`;
@@ -990,7 +990,7 @@ export class KnowledgeSync {
     const message = job.limited
       ? `The sync took longer than ${RUN_LIMIT_MS / 3_600_000} hours, so Your Space stopped it. The next sync carries on from there; a file that takes longer than that to copy never finishes.`
       : "The sync was interrupted, as when Your Space or its sync stopped. The next sync carries on from there, resyncing by itself if it must.";
-    await this.finish(row, job, { result: "failed", message }, [], { changed: true, listed: false, interrupted: true, requested });
+    await this.finish(row, job, { result: "failed", message }, [], { changed: true, listed: false, interrupted: true, requested: requested ?? row.requested });
   }
 
   /**
@@ -1060,7 +1060,7 @@ export class KnowledgeSync {
       case "resync_again":
         return this.finish(row, job, ended, lines, { changed: true, ties: job.ties?.replaced ?? [] });
       case "preview": {
-        if (ended.result === "failed" && job.by) {
+        if ((ended.result === "failed" || ended.result === "unauthorized") && job.by) {
           return this.finish(row, job, ended, lines, {
             changed: false, keepDeletions: true, deletions: row.deletions,
             requested: { mode: "force", by: job.by, at: new Date().toISOString(), again: true, run: job.startedAt, count: row.deletions.length },

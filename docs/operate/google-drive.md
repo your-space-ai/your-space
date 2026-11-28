@@ -70,8 +70,9 @@ time but different content, the knowledge base's copy replaces Drive's, which Dr
 file's version history, and the page lists those files. The first sync also puts Your Space's
 marker file, `.your-space-sync`, at the top of the knowledge base and of the Drive folder. Leave it
 there: a sync that can't find it on both sides stops. Only the one at the top counts: a file of that
-name in a subfolder, such as another knowledge base's marker when you connect it to a folder inside
-this one, is left out of the sync on both sides.
+name in a subfolder is left out of the sync on both sides.
+
+Give each knowledge base a separate Drive folder. When two bases share a folder or one folder contains the other, a small deletion can pass the percentage check and propagate through Drive to the other base.
 
 From then on Your Space syncs about once a minute while it runs, and at once when you choose
 **Sync now**. A change on either side arrives at the next sync: Drive can't tell a self-hosted
@@ -84,7 +85,7 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
 - It covers exactly the chosen folder and the folders in it, never the rest of your Drive.
 - Shortcuts in the folder are skipped, and stay in Drive only: a shortcut points to a file or
   folder somewhere else in your Drive, which the sync would otherwise copy, change and delete there.
-  To sync such a folder, move it into the chosen folder, or connect another knowledge base to it.
+  To sync such a folder, move it into the chosen folder, or connect another knowledge base to it if its folder is separate from every other synced folder.
 - Google Docs, Sheets and Slides are skipped: they have no file to edit locally, and stay in Drive.
   Empty folders sync too.
 - A file changed on both sides between two syncs keeps both copies: the knowledge base's keeps its

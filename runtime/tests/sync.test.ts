@@ -173,6 +173,7 @@ describe("running the sync's containers", () => {
   let volumes: Map<string, Record<string, string>>;
   let composed: { args: string[]; file?: ComposeFile }[];
   let inits: string[];
+  let existingAtCreate: string | undefined;
   let containers: engineModule.ContainerSummary[];
   /** Holds Compose's `up` until released, to catch the service being started. */
   let holdUp: Promise<void> | undefined;
@@ -193,6 +194,7 @@ describe("running the sync's containers", () => {
     ]);
     composed = [];
     inits = [];
+    existingAtCreate = undefined;
     containers = [];
     holdUp = undefined;
     composeFails = undefined;
@@ -227,8 +229,9 @@ describe("running the sync's containers", () => {
       }
       if (method === "POST" && path === "/volumes/create") {
         const b = body as { Name: string; Labels: Record<string, string> };
-        volumes.set(b.Name, b.Labels);
-        return {} as never;
+        const labels = b.Name === existingAtCreate ? { "ai.your-space.installation": "other" } : b.Labels;
+        volumes.set(b.Name, labels);
+        return { Name: b.Name, Labels: labels } as never;
       }
       if (method === "GET" && path === "/containers/runtime-id/json") return { Image: "sha256:runtime" } as never;
       if (method === "GET" && path === "/containers/server-id/json") return { HostConfig: { UsernsMode: "" } } as never;
@@ -287,7 +290,7 @@ describe("running the sync's containers", () => {
     expect(up!.args.slice(-5)).toEqual(["up", "-d", "--remove-orphans", "--pull", "never"]);
     expect(rcloneOf(up!.file!).image).toBe(RCLONE_IMAGE);
     // Only the new knowledge base's rclone is waited for.
-    expect(wait!.args.slice(-7)).toEqual(["up", "-d", "--wait", "--no-recreate", "--pull", "never", "rclone-notes"]);
+    expect(wait!.args.slice(-9)).toEqual(["up", "-d", "--wait", "--wait-timeout", "150", "--no-recreate", "--pull", "never", "rclone-notes"]);
   });
 
   it("adds or removes only the container of a knowledge base connected or disconnected, stopping it first as Ctrl+C stops rclone, and removes all with none", async () => {
@@ -321,6 +324,7 @@ describe("running the sync's containers", () => {
     await ensureSyncService(["notes"]);
     expect(inits[0]).toBe(`${state} chown 1000:1000 /knowledge && chmod 0700 /knowledge`);
     inits = [];
+    existingAtCreate = undefined;
     await ensureSyncService(["notes", "recipes"]);
     expect(inits.filter((i) => i.startsWith(state))).toEqual([]);
     expect(inits[0]).toBe(`${knowledgeStateVolume(INSTALLATION, "recipes")} chown 1000:1000 /knowledge && chmod 0700 /knowledge`);
@@ -330,6 +334,14 @@ describe("running the sync's containers", () => {
     await expect(ensureSyncService(["missing"])).rejects.toMatchObject({ status: 404 });
     volumes.set(knowledgeStateVolume(INSTALLATION, "notes"), { "ai.your-space.installation": "someone-else" });
     await expect(ensureSyncService(["notes"])).rejects.toMatchObject({ status: 409 });
+    expect(composed).toEqual([]);
+  });
+
+  it("leaves a foreign sync-state volume returned by create untouched", async () => {
+    existingAtCreate = knowledgeStateVolume(INSTALLATION, "notes");
+    await expect(ensureSyncService(["notes"])).rejects.toMatchObject({ status: 409 });
+    expect(volumes.get(existingAtCreate)).toEqual({ "ai.your-space.installation": "other" });
+    expect(inits).toEqual([]);
     expect(composed).toEqual([]);
   });
 
@@ -350,7 +362,7 @@ describe("running the sync's containers", () => {
     expect(containers).toEqual([]);
     upFails = false;
     await ensureSyncService(["notes"]);
-    expect(composed.at(-1)!.args.slice(-7)).toEqual(["up", "-d", "--wait", "--no-recreate", "--pull", "never", "rclone-notes"]);
+    expect(composed.at(-1)!.args.slice(-9)).toEqual(["up", "-d", "--wait", "--wait-timeout", "150", "--no-recreate", "--pull", "never", "rclone-notes"]);
   });
 
   it("refuses to sync when Your Space's server isn't on the engine, as with apps on another one", async () => {

@@ -280,16 +280,19 @@ async function serverUserns(): Promise<boolean> {
  */
 async function ensureVolume(volume: string, labels: Record<string, string>, mode: "2777" | "0700", usernsHost = false, again = false): Promise<void> {
   const found = await engine("GET", `/volumes/${encodeURIComponent(volume)}`);
-  if (found.status === 200) {
-    const existing = (JSON.parse(found.body) as { Labels: Record<string, string> | null }).Labels ?? {};
-    if (!Object.entries(labels).every(([key, value]) => existing[key] === value)) {
+  function checkLabels(existing: Record<string, string> | null | undefined) {
+    if (!Object.entries(labels).every(([key, value]) => existing?.[key] === value)) {
       throw new EngineError(`A volume named ${volume} exists on the engine, but Your Space didn't make it, so the sync doesn't use it.`, 409);
     }
+  }
+  if (found.status === 200) {
+    checkLabels((JSON.parse(found.body) as { Labels: Record<string, string> | null }).Labels);
     if (again) await initKnowledge(volume, mode, usernsHost);
     return;
   }
   if (found.status !== 404) throw new EngineError(`Reading ${volume} failed: ${found.body.trim().slice(0, 300)}`);
-  await engineJson("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: labels });
+  const created = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: labels });
+  checkLabels(created.Labels);
   try {
     await initKnowledge(volume, mode, usernsHost);
   } catch (error) {
@@ -406,7 +409,7 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
         // one hung, never holds up another knowledge base's.
         await compose(file, ["up", "-d", "--remove-orphans", "--pull", "never"]);
         if (isStopping()) throw new EngineError(STOPPING, 409);
-        if (added.length > 0) await compose(file, ["up", "-d", "--wait", "--no-recreate", "--pull", "never", ...added.map(rcloneService)]);
+        if (added.length > 0) await compose(file, ["up", "-d", "--wait", "--wait-timeout", "150", "--no-recreate", "--pull", "never", ...added.map(rcloneService)]);
       } catch (error) {
         // The new ones are removed, even those a first start that failed made, so the next try makes
         // them again and waits for them: one left would pass as ready.
