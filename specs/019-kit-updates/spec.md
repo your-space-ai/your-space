@@ -163,7 +163,8 @@ The server keeps, per app, when it last checked and the update it found, if any,
 and the details page can show "Update available" without checking again. A check that fails, such
 as with GitHub unreachable, counts as a check, so the page doesn't try again on each visit. A check's
 result is kept only while the app still runs the kit it was made against, so a check that finishes
-after an update was applied records nothing. Applying an update clears the result, since the app now
+after an update was applied records nothing. When checks overlap, only the result of the most
+recently started check can become the stored result, even if an older check finishes later. Applying an update clears the result, since the app now
 runs the kit it found; a rolled-back update keeps it, since the update is still there to apply.
 
 These checks are owner-started, so the no-telemetry rule holds: no GitHub request leaves the server
