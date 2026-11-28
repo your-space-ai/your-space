@@ -167,7 +167,11 @@ socket, for that knowledge base only:
   `checkFilename: .your-space-sync`, `maxDelete: 50`, `resilient`, `recover`, `maxLock: 2m`, `compare:
   size,modtime,checksum`, `conflictResolve: path2`, `createEmptySrcDirs`, and `backupDir2` set to a
   folder of the run in `:local,links:/state/<name>/backups`, which bisync wants on the same remote as
-  Path2, by the same string. A resync adds `resync` and `resyncMode: newer`. Every fs of the local
+  Path2, by the same string. `_filter: { FilterRule: ["+ /.your-space-sync", "- .your-space-sync"] }`
+  lists only the root's marker: bisync's access check compares every file of the marker's name it
+  lists, at any depth, so one below the root, as another knowledge base's in a subfolder of the Drive
+  folder, would stop every run and resync; left out, it is neither compared nor synced (checked on
+  rclone 1.75.2). A resync adds `resync` and `resyncMode: newer`. Every fs of the local
   side, in every call below too, is `:local,links:<path>` (journey 014, 2026-11-26): rclone reads a
   symbolic link as a `<name>.rclonelink` file holding its target and writes such a file as a link,
   never writing through a link that leads out of the folder, or an absolute one. The Drive remote
