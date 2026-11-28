@@ -184,7 +184,7 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     one the owner confirmed, it doesn't run and shows the new list for confirmation. The forced run
     then lists both sides again itself, so a file deleted in the seconds between that check and the
     run is deleted on the other side too. This is accepted for v1 (owner decision, 2026-11-26).
-  - Overwrites keep the replaced copy. A local file replaced by a sync is moved to a backup folder
+  - When bisync lists an existing local file as replaced, it moves the old copy to a backup folder
     of that run in Your Space's sync state, on a separate mount outside the knowledge base. Apps cannot access that
     mount. The knowledge base is bisync's Path2 and the Drive folder its Path1, so this is `--backup-dir2`, with a folder per run.
     A file replaced in several runs keeps each earlier copy. Backups are kept for 30 days. A Drive
@@ -217,8 +217,13 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     the local link, then choose **Resync** to bring the folder here. Other Drive changes may
     already have completed.
   - A real Drive folder colliding with a relative link to a directory inside the knowledge base
-    can write files into the target. A later run can upload them at the target's path in Drive.
-    A real Drive file at a local link's name can replace the link with a regular file.
+    is unsupported. On rclone 1.75.2 the incoming child can overwrite an existing file in the
+    target without a local backup. Bisync lists the incoming alias path as new. On the next run
+    the replacement can reach the target's path in Drive and the child at the alias path can be
+    deleted. The deletion limit does not protect the overwritten bytes. Keep real Drive folders
+    and local directory links at distinct paths. See **Open questions** before accepting this
+    layout for v1.
+  - A real Drive file at a local link's name can replace the link with a regular file.
 - **The sync containers.** One container for each synced knowledge base, run by the runtime
   manager for Your Space: the stock rclone image running `rclone rcd`, as root in the container
   with only `DAC_OVERRIDE` and `FOWNER` (see **Files the sync reads and writes**), every other
@@ -407,6 +412,11 @@ These are recorded, not scheduled. Each is opt-in, so a v1 kit never breaks.
 
 ## Open questions
 
+- Is documenting relative directory-link collisions as unsupported sufficient for v1, or must
+  sync stop before an unbacked overwrite? The fixture case is a synced target directory containing
+  a file, a relative link to that directory, and a new Drive child of the same name under the link.
+  Review the local bytes, the run backup and both remote paths after two normal runs. Any stronger
+  guarantee needs a separately reviewed design.
 - Which of Google's redirect addresses work for each way Your Space is reached (`localhost`, an HTTPS
   domain, a private address), and what the guide says for the ones Google refuses.
 - Per-knowledge-base size limits, and how a first sync of a large folder shows progress.
