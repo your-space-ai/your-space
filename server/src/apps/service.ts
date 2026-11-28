@@ -816,6 +816,7 @@ export class AppsService {
         installedBy: actorId,
         updatedAt: new Date(),
         removedAt: null,
+        updateCheck: null,
       };
       let id: string;
       if (p.retained) {

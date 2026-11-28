@@ -33,6 +33,7 @@ export function AppDetail({ name }: { name: string }) {
     );
   }
   const d = app.data;
+  const kitKey = JSON.stringify([d.name, d.kitSource]);
   const removed = d.state === "removed";
   const started = (title: string) => (result: { jobId: string }) => setJob({ id: result.jobId, title });
 
@@ -42,7 +43,7 @@ export function AppDetail({ name }: { name: string }) {
         <Link to="/apps">Apps</Link>
       </p>
       <h1>{d.title}</h1>
-      <Status key={JSON.stringify([d.name, d.kitSource])} detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
+      <Status key={kitKey} detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
       {job ? <JobProgress key={job.id} jobId={job.id} title={job.title} /> : null}
       {removed ? (
         <section className="card">
@@ -51,7 +52,7 @@ export function AppDetail({ name }: { name: string }) {
         </section>
       ) : (
         <>
-          <Settings detail={d} onStarted={started("Applying settings")} />
+          <Settings key={kitKey} detail={d} onStarted={started("Applying settings")} />
           {d.interface ? <Publishing detail={d} onStarted={started("Applying publishing")} /> : null}
           <Outbound detail={d} onStarted={started("Updating internet access")} />
           <Advanced detail={d} onStarted={started("Applying limits")} />
