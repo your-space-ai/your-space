@@ -122,7 +122,7 @@ A review whose file Your Space refuses can't be applied, as at install. A review
 candidate: the new kit at an exact commit, the Compose file it pins, and the image digests the
 review showed, which become the app's pins as at install. Applying it applies that candidate, never
 the branch's latest commit or an image resolved again at the time of applying, and is refused when
-the app no longer runs the kit the review was made against; the owner then checks again.
+the installed kit or stored settings have changed since the review. The owner then checks again.
 
 **Considered:** a raw text diff of the two kit files (exact, but it shows nothing about images or
 the Compose file it points at); applying without a review (the agent case can confirm with `--yes`
@@ -150,8 +150,8 @@ show); no rollback (the owner re-pastes the old pinned link).
 **Decided (2026-11-27):** when the owner uses the app, now and then, and on demand. The owner:
 "periodic check can be triggered occasionally when the user interacts with the app."
 
-- **When the owner opens the app.** Opening an app's details page checks it when its last check is
-  more than 12 hours old. The owner: "at most 12 hours automatically, i should be able to trigger a
+- **When the owner opens the app.** Opening an app's details page checks it if it has never been
+  checked or its last check is more than 12 hours old. The owner: "at most 12 hours automatically, i should be able to trigger a
   manual check somewhere in the ui at any point tho". The check runs in the background of that page; the page
   doesn't wait for it, and shows an update once it is found.
 - **On demand.** **Check for update** on that page, which is there at any time, and `your-space app
@@ -284,8 +284,8 @@ spec's migration follows it.
 - **FR-002**: A check reads the kit at the latest commit of the app's link's branch, through the
   GitHub connection when the repository is private, and reports an update when the kit's content
   differs from the installed kit; a link at a commit or a tag, or none, follows the repository's
-  default branch for the same file. A check never reads another kit or kit location. A check runs when the owner opens the app's details page and its last
-  check is over 12 hours old, or when the owner asks for one; never on a timer. The last check's time
+  default branch for the same file. A check never reads another kit or kit location. A check runs when the owner opens the app's details page and it has never been
+  checked or its last check is over 12 hours old, or when the owner asks for one; never on a timer. The last check's time
   and result are kept per app.
 - **FR-003**: An update's review lists, against the installed app: kit and Compose commits with
   links, changed images, settings added and removed, kit-set values that take the new kit's value,
@@ -296,8 +296,8 @@ spec's migration follows it.
 - **FR-005**: An update's job signs in to GHCR for the app's private images, as an install does.
 - **FR-006**: Applying applies the exact candidate the review was made of: its kit at a commit, the
   Compose file it pins and the image digests the review showed. It is refused, and the owner checks
-  again, when the app no longer runs the kit the review was made against (`kit_source`) or another
-  job is running for it. From the CLI, `--review` binds an apply to an earlier `check-update`'s
+  again, when the app no longer runs the kit the review was made against (`kit_source`), its stored
+  settings have changed since the review, or another job is running for it. From the CLI, `--review` binds an apply to an earlier `check-update`'s
   review digest, and the apply is refused when the review it makes has another.
 - **FR-007**: An update whose job fails, or whose app isn't running when it ends, is rolled back
   once to what it replaced, and the rollback is recorded and shown with its reason.
