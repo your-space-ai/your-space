@@ -110,7 +110,8 @@ key that can also write would gain those writes, and answered: "thats fine". The
 app is the limit, as decision 2 has it.
 
 - A grant keeps only the roles the owner had enabled on the app's binding; a grant that reached no
-  route through them is dropped, so no access is reactivated or created.
+  route through them is dropped. A surviving grant can reach additional routes allowed by its key,
+  including writes that previously belonged to a disabled role.
 - A grant takes the credential its roles used. A grant whose roles used more than one credential,
   such as a record role and a setup role, takes none: it is unavailable until the owner picks the app
   key that agent uses, since Your Space can't choose one for them.
@@ -188,8 +189,9 @@ grants again after every rotation.
   stored that lists them leaves its app without agent access, saying why (decision 11).
 - **FR-002**: The owner binds each credential separately, as today; a binding enables no roles.
   Replacing a bound credential keeps the grants that use it, on the new value only: a call whose
-  credential was replaced or removed after it was admitted isn't sent, pending approvals go stale,
-  and **Agents** says to revoke the old key in the app (decision 12).
+  credential has changed at the final check before sending goes stale. A call that passes that check
+  may finish. Pending approvals go stale, and **Agents** says to revoke the old key in the app
+  (decision 12).
 - **FR-003**: A grant for an agent and installation names one bound credential, and holds its routes
   that ask (decisions 6 and 7). Without a grant the agent can't reach the app.
 - **FR-004**: An agent's call names an installation, a method among `GET`, `POST`, `PATCH`, `PUT` and
@@ -234,8 +236,9 @@ grants again after every rotation.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kits and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance repeats journey 017's live run on the owner's installation through `agent
-  call`, after the upgrade carried its grant over and the app moved to its rewritten kit, through
-  journey 019's in-place update (or, before 019, a reinstall, binding and granting again).
+  call`, using the grant carried over by the upgrade. Move the app to its rewritten kit with
+  journey 019's in-place update and verify the call before reinstalling or granting again. A
+  separate reinstall, bind and grant run verifies fresh access only.
 
 ## Sources
 
