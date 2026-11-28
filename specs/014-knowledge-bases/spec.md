@@ -268,8 +268,8 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   Sometimes bisync can finish an interrupted run only with a resync. This is seen when the first run
   after connecting is killed without a graceful shutdown, or the power is cut. Then Your Space
   resyncs by itself (`--resync --resync-mode newer`, with the same checks) instead of stopping for
-  the owner (2026-11-26). The newer copy of each file wins, so nothing is lost; at worst a file
-  deleted on one side comes back from the other. Your Space does this once for each interruption.
+  the owner (2026-11-26). A file deleted on one side can return from the other. When both copies changed, the
+  newer copy can overwrite the older one. See **Sync safety** for local backups and Drive version history. Your Space does this once for each interruption.
   If its own resync fails, the next run that still needs one stops for the owner.
 - **Credentials.** The Google token is encrypted with the data key ([journey 009](../009-encrypt-stored-data/spec.md))
   and moved with app settings when the data key changes, so rotating the key doesn't break sync. The
