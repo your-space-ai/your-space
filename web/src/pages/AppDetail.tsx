@@ -38,12 +38,12 @@ export function AppDetail({ name }: { name: string }) {
   const started = (title: string) => (result: { jobId: string }) => setJob({ id: result.jobId, title });
 
   return (
-    <main className="page" data-state="app-detail" data-app={d.name} data-app-state={d.state}>
+    <main key={kitKey} className="page" data-state="app-detail" data-app={d.name} data-app-state={d.state}>
       <p>
         <Link to="/apps">Apps</Link>
       </p>
       <h1>{d.title}</h1>
-      <Status key={kitKey} detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
+      <Status detail={d} onStarted={started(`Starting ${d.title}`)} onUpdating={started(`Updating ${d.title}`)} />
       {job ? <JobProgress key={job.id} jobId={job.id} title={job.title} /> : null}
       {removed ? (
         <section className="card">
@@ -52,7 +52,7 @@ export function AppDetail({ name }: { name: string }) {
         </section>
       ) : (
         <>
-          <Settings key={kitKey} detail={d} onStarted={started("Applying settings")} />
+          <Settings detail={d} onStarted={started("Applying settings")} />
           {d.interface ? <Publishing detail={d} onStarted={started("Applying publishing")} /> : null}
           <Outbound detail={d} onStarted={started("Updating internet access")} />
           <Advanced detail={d} onStarted={started("Applying limits")} />
