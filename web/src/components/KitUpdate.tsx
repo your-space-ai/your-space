@@ -3,7 +3,7 @@
 // update shows as "Update available" on the kit's row, and Preview changes opens, in the same card,
 // what it changes in plain sentences, the settings it adds to fill in, and the diff on GitHub.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type AppDetail, type UpdateChanges, type UpdateReview } from "../apps-api.ts";
 
 type Mark = "add" | "del" | "chg";
@@ -71,7 +71,11 @@ export function useKitUpdate(d: AppDetail) {
   // Opening the page checks the app at most every 12 hours; the server says when it didn't.
   const auto = useQuery({
     queryKey: ["kit-update-check", d.name, d.kitSource],
-    queryFn: () => api<UpdateReview | { skipped: true }>("POST", `/api/apps/${d.name}/update/check`, { auto: true }),
+    queryFn: async () => {
+      const result = await api<UpdateReview | { skipped: true }>("POST", `/api/apps/${d.name}/update/check`, { auto: true });
+      if (!("skipped" in result)) await queryClient.invalidateQueries({ queryKey: ["apps", d.name], exact: true });
+      return true;
+    },
     enabled: fromGithub && d.state !== "removed",
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
@@ -80,14 +84,20 @@ export function useKitUpdate(d: AppDetail) {
   });
   const check = useMutation({
     mutationFn: () => api<UpdateReview>("POST", `/api/apps/${d.name}/update/check`, {}),
-    onSuccess: (r) => {
+    onSuccess: async (r) => {
       setReview(r);
-      void queryClient.invalidateQueries({ queryKey: ["apps", d.name], exact: true });
+      await queryClient.invalidateQueries({ queryKey: ["apps", d.name], exact: true });
     },
   });
-  const cached = review ?? (auto.data && !("skipped" in auto.data) ? auto.data : null);
-  const found = cached?.changes.kit.from === d.kitSource ? cached : null;
-  const available = d.update?.available ?? (found ? !found.upToDate : false);
+  const checked = d.update !== null;
+  useEffect(() => {
+    if (!checked) {
+      setReview(null);
+      setOpen(false);
+    }
+  }, [checked]);
+  const found = checked && review?.changes.kit.from === d.kitSource ? review : null;
+  const available = d.update?.available === true;
   return { fromGithub, found, available, open, setOpen, check, setReview, autoError: auto.error };
 }
 
@@ -110,7 +120,6 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
       setOpen(false);
       setReview(null);
       setInputs(null);
-      queryClient.setQueryData(["kit-update-check", d.name, d.kitSource], { skipped: true });
       queryClient.setQueryData<AppDetail>(["apps", d.name], (prior) => prior && { ...prior, update: null });
       onStarted(r);
       void queryClient.invalidateQueries({ queryKey: ["apps"] });
@@ -145,7 +154,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
           {errorMessage(check.error)}
         </p>
       ) : null}
-      {!check.isPending && check.data?.upToDate ? <p className="muted small">Up to date with its kit.</p> : null}
+      {!check.isPending && found?.upToDate && !available ? <p className="muted small">Up to date with its kit.</p> : null}
       {!found && d.update?.error ? <p className="muted small">The last check for an update failed: {d.update.error}</p> : null}
       {open && available && found && !found.upToDate ? (
         <div className="update-changes">
