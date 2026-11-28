@@ -1299,6 +1299,7 @@ export class AppsService {
     await this.step(jobId, `The update didn't start: ${reason} Rolling it back.`);
     await this.db.transaction(async (tx) => {
       await restoreJob(tx, jobId, appId, snapshot);
+      if (start) await tx.update(app).set({ desired: "running" }).where(eq(app.id, appId));
     });
     const message = `The update didn't start and was rolled back: ${reason}`;
     // The app's state is written before its job ends, so whoever waits on the job sees it.
