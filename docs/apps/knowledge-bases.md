@@ -14,8 +14,7 @@ machine.
 ## Create a knowledge base
 
 Open **Knowledge** in Your Space's navigation, give the knowledge base a name, such as
-`course-notes`, and choose **Create**. The name is its folder in every app, so it is lower-case
-letters, digits and dashes, and it can't change later. Its title, which Your Space shows, is
+`course-notes`, and choose **Create**. The name is its folder in every app, and can't change later. Use 1–40 lowercase letters, digits or dashes, with a letter or digit at both ends. Its title, which Your Space shows, is
 optional and you can change it with **Rename**.
 
 The list shows each knowledge base with the apps that use it.
@@ -47,7 +46,7 @@ everyone, and gives new files its group, so apps running as any user can create 
 Between apps, a file keeps the permissions the app that wrote it gave it: an app running as another
 user may not be able to change it.
 
-When two apps change the same file, the last one to write it wins. Your Space doesn't merge them.
+Apps write directly to the same file. Your Space leaves coordination to the apps. Two appends can both remain, while replacing a file can overwrite another app’s changes.
 
 ## Removing apps and deleting knowledge bases
 

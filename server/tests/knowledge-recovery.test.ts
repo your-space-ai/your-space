@@ -115,6 +115,7 @@ async function install(name: string, knowledge: string[]): Promise<void> {
   const installed = await send("/api/apps", { previewId, knowledge });
   expect(installed.status).toBe(202);
   expect((await waitForJob(((await installed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+  await settled(server.apps!, name);
 }
 
 /** Waits until an apply of the app is cut off. */

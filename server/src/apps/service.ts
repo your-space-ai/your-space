@@ -1365,7 +1365,7 @@ export class AppsService {
         release();
         return false;
       }
-      if (now.desired === "running" && !runningIn(await this.runtime.apps(), row.name)) {
+      if (!runningIn(await this.runtime.apps(), row.name)) {
         // The app stopped during the mount scan. Leave its state and any restart to the next reconcile.
         release();
         return true;
