@@ -159,10 +159,15 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     sides, at any depth, so a file of that name below the root, as another knowledge base's marker
     in a subfolder of the Drive folder or an app's copy of the knowledge base, would stop every run
     and resync. Such a file is neither compared nor synced, and a root marker missing on either
-    side, or both, stops the run (checked on rclone 1.75.2).
+    side, or both, stops the run (checked on rclone 1.75.2). Connect and the owner's **Resync**
+    copy a missing marker from the other root, or create an empty marker locally and copy it to
+    Drive when both are missing. These setup writes run outside the bisync filter. The root name
+    `.your-space-sync` is reserved for an ordinary file. A local link at that name is unsupported:
+    creating the marker can truncate its target. Remove or rename the link itself before connecting
+    or choosing **Resync**. Automatic recovery only checks for existing markers.
   - The default limit on deletions per run (`--max-delete 50`, half the files). A run over it stops
     and lists the deletions it would make: the page shows the first 500 by name and how many there
-    are on each side, and **Apply these deletions** makes them all. Over 10,000 of them are more than
+    are on each side. **Apply these deletions** authorizes a forced pass after a matching dry run. Over 10,000 of them are more than
     the owner is asked to confirm: none is listed, and only **Resync** is offered.
   - bisync's refusal to sync with an empty side outside the first run.
   - Only one run per knowledge base at a time, with a lock that expires if a run dies
@@ -183,7 +188,8 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     lists the deletions again without changing anything (`--dry-run`); if the list differs from the
     one the owner confirmed, it doesn't run and shows the new list for confirmation. The forced run
     then lists both sides again itself, so a file deleted in the seconds between that check and the
-    run is deleted on the other side too. This is accepted for v1 (owner decision, 2026-11-26).
+    run can also be deleted on the other side. An intervening edit to the surviving file can
+    instead copy it back. This confirmation window is accepted for v1 (owner decision, 2026-11-26).
   - When bisync lists an existing local file as replaced, it moves the old copy to a backup folder
     of that run in Your Space's sync state, on a separate mount outside the knowledge base. Apps cannot access that
     mount. The knowledge base is bisync's Path2 and the Drive folder its Path1, so this is `--backup-dir2`, with a folder per run.
@@ -318,7 +324,9 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
 - Sync refuses to delete: empty the volume, or remove the marker, or delete over half the files, and
   the run stops with a message and the remote is unchanged. A file named like the marker below the
   root, in the fixture remote or the knowledge base, is neither compared nor synced, and the sync
-  goes on.
+  goes on. If the root marker was replaced by a link, normal sync stops. With the link itself
+  removed before the owner chooses **Resync**, both roots end with regular markers and the former
+  link target keeps its content.
 - After a run stopped by deleting over half the files: **Resync** brings the deleted files back from
   the other side and deletes nothing; **Apply these deletions**, confirmed, deletes them on the other
   side, and the next run stops again over the limit.
