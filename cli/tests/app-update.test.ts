@@ -1,10 +1,17 @@
 // Journey 019: `your-space app check-update` and `update` word what an update changes in plain lines.
 import { describe, expect, it } from "vitest";
-import { describeChanges } from "../src/commands/app.ts";
+import { describeChanges, describeReview } from "../src/commands/app.ts";
 
 const none = { compose: null, images: [], settings: { added: [], removed: [], changed: [] }, outbound: { added: [], removed: [] }, services: { added: [], removed: [] }, interface: null, kitFields: [] };
 
 describe("what an update changes", () => {
+  it("shows the pinned kit and commit when only its title changes", () => {
+    const commit = "b".repeat(40);
+    const source = `https://github.com/acme/notes/blob/${commit}/kit.yaml`;
+    expect(describeReview({ kit: { source, commit }, changes: { ...none, kitFields: ["title"] } }))
+      .toBe(`Kit at commit ${commit.slice(0, 12)}: ${source}\nThe kit changes the app's title.`);
+  });
+
   it("says each change in plain words", () => {
     expect(
       describeChanges({

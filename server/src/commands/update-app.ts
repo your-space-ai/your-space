@@ -85,7 +85,7 @@ async function main(argv: string[]): Promise<number> {
         { ok: true, ...rest, runnable },
         review.upToDate
           ? [`${name} is up to date with its kit.`]
-          : [`An update for ${name} is available:`, ...lines.map((line) => `  ${line}`), `Apply it with: update-app ${name} --review ${review.digest}`],
+          : [`An update for ${name} is available:`, review.kit.commit ? `Kit at commit ${review.kit.commit.slice(0, 12)}: ${review.kit.source}` : `Kit: ${review.kit.source}`, ...lines.map((line) => `  ${line}`), `Apply it with: update-app ${name} --review ${review.digest}`],
       );
       return EXIT.ok;
     }
