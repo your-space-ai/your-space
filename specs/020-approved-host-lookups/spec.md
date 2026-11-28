@@ -36,7 +36,7 @@ proxy, the 2026-11-14 decisions on the
 
 | # | Question | Decision or recommendation |
 | --- | --- | --- |
-| 1 | Where does the responder run? | **Recommended:** in a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The agreed direction put it inside `ys-egress`, but that image (`ubuntu/squid`) has no DNS server, so it would mean an image Your Space builds and maintains for both processor types, against the decision to run Squid unmodified. A container sharing `ys-egress`'s network was tried and stopped answering when `ys-egress` was recreated on its own. See [section 1](#1-where-the-responder-runs). |
+| 1 | Where does the responder run? | **Recommended:** in a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The owner asked about putting it inside `ys-egress`, but that image (`ubuntu/squid`) has no DNS server, so it would mean an image Your Space builds and maintains for both processor types, against the decision to run Squid unmodified. A container sharing `ys-egress`'s network was tried and stopped answering when `ys-egress` was recreated on its own. See [section 1](#1-where-the-responder-runs). |
 | 2 | Does a refused lookup become an access request? | **Recommended:** yes, as a refused request through the proxy does. An app that looks a name up first never reaches the proxy with an unapproved host, so without this the owner would never learn which host to approve. See [section 2](#2-refused-lookups-become-access-requests). |
 
 ## What Exists Today
@@ -114,7 +114,7 @@ Each app gets a second Your Space service, `ys-dns`, beside `ys-egress`:
 - **Log.** Only refused names are logged, and the log is capped (Compose `logging`, the `local`
   driver with a small size limit), so a chatty app can't fill the disk.
 
-Rejected: an `ys-egress` image of Your Space's own with Squid and a DNS server (a second image to
+Alternatives considered: an `ys-egress` image of Your Space's own with Squid and a DNS server (a second image to
 build, sign and update for both processor types, and Squid no longer run unmodified); and a
 container sharing `ys-egress`'s network, which in the probe stopped answering when `ys-egress` was
 recreated alone.
@@ -172,16 +172,24 @@ the file sets. So Your Space sets the `app` network's range:
 - **Inside the range**, Docker hands out addresses only from its lower half (`ip_range`), and
   `ys-dns` takes the last usable address, so no container can take it first.
 
-Compose can't recreate a network while a container from outside the project is attached, and Your
-Space's own Caddy is attached to every app's network. So when the range is first added, the runtime
-disconnects its Caddy from the network, runs `up`, and connects it again, as it already does when it
-removes an app and when Caddy is recreated.
+Before disconnecting Caddy or stopping any container, count the dynamic endpoints the recreated
+network must support, including app replicas, Your Space services using dynamic addresses, and
+Caddy when it reconnects. Check that they fit in the lower half after Docker's reserved addresses
+are excluded, and that the upper half has a usable address for `ys-dns`. If either check fails,
+report the subnet and required and available capacity. Leave the network, Caddy and app untouched.
 
-The first apply after an upgrade adds the range to each existing app's network and the DNS settings
-to each of its services, so Compose recreates the network and every container of the app, once. A
-one-time service that finished, such as a migration, runs again then, because its configuration
-changed, as it does today when its settings change. Your Space already renews every app when its
-server starts after an upgrade, so this adds no second restart.
+The first apply after an upgrade adds the range to the existing network and the DNS settings to
+the services. Before replacing the network, identify successfully completed one-time services
+whose definitions change only because of the platform's DNS upgrade. Compare against the service
+definition before the DNS additions. Preserve the completion evidence across container removal,
+interrupted upgrades and retries. If completion or the definition cannot be verified for a
+potentially completed service, stop before teardown and report which service needs attention.
+
+Disconnect Caddy so Compose can replace the network, start the required services and reconnect
+Caddy. Exclude the completed services from startup, including dependency traversal. A later
+ordinary apply must still recognize their completion under the upgraded definition. A genuine
+change to a service's own settings continues to use the normal apply behavior. The existing
+post-upgrade apply performs this migration.
 
 ## 6. Approving and Removing Hosts
 
@@ -208,8 +216,8 @@ and removal.
 3. **Exfiltration refused.** A compromised app looks up `<data>.attacker.example`. It gets `NXDOMAIN`,
    and no DNS server outside the machine ever sees the name.
 4. **Service names.** The app's API reaches its database as `db`, as before.
-5. **Upgrade.** After an upgrade every app is recreated once and keeps its data; its approved
-   hosts resolve.
+5. **Upgrade.** An app's migration has already finished. Its data stays intact through the DNS
+   upgrade, its approved hosts resolve, and the migration stays completed on the next apply.
 
 ## Requirements
 
@@ -239,6 +247,14 @@ and removal.
   access requests; and an end-to-end check on CI's engine that an app service resolves an approved
   host and a service name, gets `NXDOMAIN` for an unapproved one, and still can't connect directly
   out. The same end-to-end check runs once on a Mac engine before the change is released.
+- **FR-012**: Exercise an upgrade with a completed one-time migration that increments a persistent
+  counter and a running service that depends on its completion. The counter stays at one through
+  network replacement, a retry after interruption, and the next ordinary apply. Verify separately
+  that a real change to the migration command follows the existing rerun behavior.
+- **FR-013**: Exercise an existing small subnet with too few dynamic addresses once Caddy is
+  counted. Apply reports the capacity shortfall before any interruption. The same containers and
+  network remain in place and Caddy can still reach the app. Also cover a subnet with exactly
+  enough dynamic capacity and a separate usable resolver address.
 
 ## Sources
 
