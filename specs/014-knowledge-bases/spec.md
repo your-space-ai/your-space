@@ -6,8 +6,8 @@ picks, mounted as folders in its file system, and reads and writes them as ordin
 knowledge base can also be kept in two-way sync with a folder in Google Drive, so the same files are
 on Drive, in every app that mounts them, and on the owner's other devices.
 
-**Status: draft, 2026-11-27.** This rewrite replaces the 2026-11-24 draft of views over Drive read
-through an SDK. Decisions below were made with the owner from 2026-11-25 to 2026-11-27. Open
+**Specification accepted 2026-11-28.** This rewrite replaces the 2026-11-24 draft of views over Drive read
+through an SDK. Decisions below were made with the owner from 2026-11-25 to 2026-11-28. Open
 questions are listed at the end.
 
 **Motivating use case (later, out of scope here).** A flashcard app links each card to the source
