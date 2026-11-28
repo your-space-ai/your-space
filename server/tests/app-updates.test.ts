@@ -629,6 +629,40 @@ describe("updating an installed app in place", () => {
     expect((await detail()).update).toBeNull();
   });
 
+  it("keeps a recent completion after a manual claim expires", async () => {
+    const id = await install();
+    const at = new Date(Date.now() - 4 * 3_600_000).toISOString();
+    const claimedAt = new Date(Date.now() - 3_600_000).toISOString();
+    await t.db.update(app).set({ updateCheck: { at, available: true, claim: "abandoned", claimedAt } }).where(eq(app.id, id));
+    expect((await api("/api/apps/notes/update/check", { auto: true })).json).toEqual({ skipped: true });
+    const detail = await server.request("/api/apps/notes", { headers: { cookie } }).then((r) => r.json());
+    expect(detail).toMatchObject({ update: { at, available: true } });
+  });
+
+  it("discards a successful check that finishes after removal", async () => {
+    const id = await install();
+    publish(NEXT, kit(NEXT));
+    const begin = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const check = runtime.check.bind(runtime);
+    vi.spyOn(runtime, "check").mockImplementationOnce(async (...args) => {
+      begin.resolve();
+      await release.promise;
+      return check(...args);
+    });
+    const pending = api("/api/apps/notes/update/check", {});
+    await begin.promise;
+    try {
+      // Model a completed removal while the previous check is still waiting for the runtime.
+      await t.db.update(app).set({ state: "removed" }).where(eq(app.id, id));
+    } finally {
+      release.resolve();
+    }
+    await pending;
+    const [row] = await t.db.select().from(app).where(eq(app.id, id));
+    expect(row!.updateCheck?.at).toBeNull();
+  });
+
   it("claims one automatic check and preserves a newer manual result when the first check fails", async () => {
     const id = await install();
     publish(NEXT, kit(NEXT));
@@ -642,6 +676,8 @@ describe("updating an installed app in place", () => {
     const first = api("/api/apps/notes/update/check", { auto: true });
     await entered.promise;
     try {
+      const detail = await server.request("/api/apps/notes", { headers: { cookie } }).then((r) => r.json());
+      expect(detail).toMatchObject({ update: null });
       expect((await api("/api/apps/notes/update/check", { auto: true })).json).toEqual({ skipped: true });
       const manual = await api("/api/apps/notes/update/check", {});
       expect(manual.status).toBe(200);

@@ -883,17 +883,22 @@ export class AppsService {
       if (!row) throw new AppError(404, "not_found", "There is no app with that name.");
       const prior = row.updateCheck;
       // A crashed process leaves a short lease. A completed check lasts for twelve hours.
-      if (automatic && prior && Date.now() - Date.parse(prior.at) < (prior.claim ? PREVIEW_LIFETIME_MS : AUTO_CHECK_INTERVAL_MS)) return null;
+      const claimedAt = prior?.claim ? prior.claimedAt ?? prior.at : null;
+      // In the original record format a claim replaced the completion time.
+      const completedAt = prior?.claim && !prior.claimedAt ? null : prior?.at;
+      const now = Date.now();
+      if (automatic && ((claimedAt && now - Date.parse(claimedAt) < PREVIEW_LIFETIME_MS) ||
+        (completedAt && now - Date.parse(completedAt) < AUTO_CHECK_INTERVAL_MS))) return null;
       if (row.state === "removed") throw new AppError(409, "removed", "The app has been removed.");
       const [active] = await tx.select({ id: installJob.id }).from(installJob)
         .where(and(eq(installJob.appId, row.id), or(eq(installJob.state, "running"), isNotNull(installJob.rollback)))).limit(1);
       if (this.busy.has(row.id) || active) throw new AppError(409, "busy", "The app is busy with another change.");
-      await tx.update(app).set({ updateCheck: { ...prior, at: new Date().toISOString(), available: prior?.available ?? false, claim } }).where(eq(app.id, row.id));
+      await tx.update(app).set({ updateCheck: { ...prior, at: completedAt ?? null, available: prior?.available ?? false, claim, claimedAt: new Date(now).toISOString() } }).where(eq(app.id, row.id));
       return row;
     });
     if (!row) return null;
     const sameKit = row.kitSource === null ? isNull(app.kitSource) : eq(app.kitSource, row.kitSource);
-    const ownsClaim = and(eq(app.id, row.id), sameKit, sql`${app.updateCheck}->>'claim' = ${claim}`);
+    const ownsClaim = and(eq(app.id, row.id), ne(app.state, "removed"), sameKit, sql`${app.updateCheck}->>'claim' = ${claim}`);
     let review;
     try {
       review = await this.reviewUpdate(row);
@@ -1430,7 +1435,7 @@ export class AppsService {
       if (kind === "remove") {
         await this.step(jobId, "Stopping and removing the app's containers. Its data is kept.");
         await this.runtime.down(`ys-${row.name}`);
-        await this.db.update(app).set({ state: "removed", desired: "removed", stateReason: null, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
+        await this.db.update(app).set({ state: "removed", desired: "removed", stateReason: null, updateCheck: null, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
         const spec = await this.specFor(row);
@@ -1739,7 +1744,7 @@ export class AppsService {
       source: { link: row.sourceUrl, repo: row.repo, path: row.path, ref: row.ref, commit: row.commit },
       kitSource: row.kitSource,
       // The last update check (journey 019, decision 4).
-      update: row.updateCheck ? { at: row.updateCheck.at, available: row.updateCheck.available, error: row.updateCheck.error } : null,
+      update: row.updateCheck?.at && (!row.updateCheck.claim || row.updateCheck.claimedAt) ? { at: row.updateCheck.at, available: row.updateCheck.available, error: row.updateCheck.error } : null,
       // Whether agents can reach the app through Your Space, and why not (spec 018 decision 11).
       agentAccess: agentAccessOf(row.kit, row.interface),
       provenance: row.provenance,

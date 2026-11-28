@@ -184,7 +184,7 @@ export interface JobStep {
 
 export interface Job {
   id: string;
-  kind: "install" | "apply" | "remove";
+  kind: "install" | "apply" | "remove" | "update";
   state: "running" | "succeeded" | "failed";
   steps: JobStep[];
   error: string | null;
