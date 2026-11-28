@@ -620,11 +620,38 @@ describe("updating an installed app in place", () => {
     expect(manual.json.upToDate).toBe(false);
     // An old check is checked again.
     await t.db.update(app).set({ updateCheck: { at: new Date(Date.now() - 13 * 3600_000).toISOString(), available: true } }).where(eq(app.id, id));
-    expect((await api("/api/apps/notes/update/check", { auto: true })).json.skipped).toBeUndefined();
+    const aged = await api("/api/apps/notes/update/check", { auto: true });
+    expect(aged.status, aged.text).toBe(200);
+    expect(aged.json.upToDate).toBe(false);
     const again = await api("/api/apps/notes/update/check", {});
     expect((await api("/api/apps/notes/update", { previewId: again.json.previewId })).status).toBe(202);
     await settle();
-    expect((await detail()).update).toMatchObject({ available: false });
+    expect((await detail()).update).toBeNull();
+  });
+
+  it("claims one automatic check and preserves a newer manual result when the first check fails", async () => {
+    const id = await install();
+    publish(NEXT, kit(NEXT));
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    vi.spyOn(runtime, "check").mockImplementationOnce(async () => {
+      entered.resolve();
+      await finish.promise;
+      throw new Error("interrupted test check");
+    });
+    const first = api("/api/apps/notes/update/check", { auto: true });
+    await entered.promise;
+    try {
+      expect((await api("/api/apps/notes/update/check", { auto: true })).json).toEqual({ skipped: true });
+      const manual = await api("/api/apps/notes/update/check", {});
+      expect(manual.status).toBe(200);
+      expect(manual.json.upToDate).toBe(false);
+    } finally {
+      finish.resolve();
+    }
+    expect((await first).status).toBeGreaterThanOrEqual(400);
+    const [row] = await t.db.select().from(app).where(eq(app.id, id));
+    expect(row?.updateCheck).toEqual({ at: expect.any(String), available: true });
   });
 
   it("keeps a failed check's reason, and counts it as a check", async () => {

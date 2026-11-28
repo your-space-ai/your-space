@@ -70,10 +70,12 @@ export function useKitUpdate(d: AppDetail) {
   const [open, setOpen] = useState(false);
   // Opening the page checks the app at most every 12 hours; the server says when it didn't.
   const auto = useQuery({
-    queryKey: ["apps", d.name, "update-check"],
+    queryKey: ["kit-update-check", d.name],
     queryFn: () => api<UpdateReview | { skipped: true }>("POST", `/api/apps/${d.name}/update/check`, { auto: true }),
     enabled: fromGithub && d.state !== "removed",
-    staleTime: Infinity,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
   const check = useMutation({
@@ -99,13 +101,16 @@ export function UpdateLabel({ available }: { available: boolean }) {
 export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDetail; state: ReturnType<typeof useKitUpdate>; onStarted: (r: { jobId: string }) => void }) {
   const queryClient = useQueryClient();
   const { found, available, open, setOpen, check, setReview } = state;
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [inputs, setInputs] = useState<{ previewId: string; values: Record<string, string> } | null>(null);
+  const values = inputs?.previewId === found?.previewId ? inputs?.values ?? {} : {};
   const apply = useMutation({
-    mutationFn: (r: UpdateReview) => api<{ jobId: string }>("POST", `/api/apps/${d.name}/update`, { previewId: r.previewId, digest: r.digest, settings: values }),
+    mutationFn: (r: UpdateReview) => api<{ jobId: string }>("POST", `/api/apps/${d.name}/update`, { previewId: r.previewId, digest: r.digest, settings: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "")) }),
     onSuccess: (r) => {
       setOpen(false);
       setReview(null);
-      setValues({});
+      setInputs(null);
+      queryClient.setQueryData(["kit-update-check", d.name], { skipped: true });
+      queryClient.setQueryData<AppDetail>(["apps", d.name], (prior) => prior && { ...prior, update: null });
       onStarted(r);
       void queryClient.invalidateQueries({ queryKey: ["apps"] });
     },
@@ -114,8 +119,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
 
   // Preview changes needs a review made now; the label may come from an earlier check.
   const preview = () => {
-    if (!found || found.upToDate) check.mutate(undefined, { onSuccess: () => setOpen(true) });
-    else setOpen(true);
+    check.mutate(undefined, { onSuccess: () => setOpen(true) });
   };
   const lines = found && !found.upToDate ? describeChanges(found.changes) : [];
   const asked = found ? found.settings.filter((s) => !s.derived && (s.required || !s.set)) : [];
@@ -164,7 +168,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
                 required={s.required && !s.set}
                 value={values[s.name] ?? ""}
                 placeholder={s.set ? "Set by the kit; leave as it is" : undefined}
-                onChange={(e) => setValues((v) => ({ ...v, [s.name]: e.target.value }))}
+                onChange={(e) => setInputs({ previewId: found.previewId, values: { ...values, [s.name]: e.target.value } })}
               />
             </label>
           ))}
@@ -213,7 +217,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
               Update {d.title}
             </button>
           </div>
-          <p className="muted small">Its settings, data, publishing and agent access stay. If it doesn't start, it's rolled back.</p>
+          <p className="muted small">If the update fails to start, Your Space restores the previous kit and settings. Changes the app makes to its volume data cannot be undone here.</p>
         </div>
       ) : null}
     </div>

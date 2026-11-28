@@ -8,8 +8,9 @@ import { setPassword, signIn } from "./helpers/ui.ts";
 // running with its data and settings.
 const kitLink = "https://github.com/ys-fixtures/updates/blob/main/kit.yaml";
 
-async function waitForJob(page: Page): Promise<void> {
-  const job = page.locator("section.job");
+async function waitForJob(page: Page, title?: string): Promise<void> {
+  const jobs = page.locator("section.job");
+  const job = title ? jobs.filter({ has: page.getByRole("heading", { name: title, exact: true }) }) : jobs;
   await expect(job).toHaveAttribute("data-job-state", /succeeded|failed/, { timeout: 180_000 });
   expect(await job.getAttribute("data-job-state"), (await job.textContent()) ?? "").toBe("succeeded");
 }
@@ -43,7 +44,7 @@ test("an app shows an update to its kit, previews what it changes, and updates i
   await expect(update).toBeDisabled();
   await status.getByLabel("MOTTO").fill("ship it");
   await update.click();
-  await waitForJob(page);
+  await waitForJob(page, "Updating Updating");
 
   await page.reload();
   await expect(page.getByRole("region", { name: "Status" }).locator("[data-field=update-available]")).toHaveCount(0);

@@ -868,37 +868,46 @@ export class AppsService {
    * null when the app's last check is under 12 hours old.
    */
   async autoCheckUpdate(name: string): Promise<ReturnType<AppsService["updateReviewOf"]> | null> {
-    const row = await this.rowByName(name);
-    const at = row.updateCheck ? Date.parse(row.updateCheck.at) : Number.NaN;
-    if (Number.isFinite(at) && Date.now() - at < AUTO_CHECK_INTERVAL_MS) return null;
-    return this.previewUpdate(name);
+    return this.checkAndRecord(name, true);
   }
 
-  /** Reviews an update, and records the check's time and result for the app (decision 4). */
   async previewUpdate(name: string): Promise<ReturnType<AppsService["updateReviewOf"]>> {
-    // An app that is busy or removed isn't checked, and nothing is recorded.
-    const row = await this.liveRow(name);
+    return (await this.checkAndRecord(name, false))!;
+  }
+
+  private async checkAndRecord(name: string, automatic: boolean) {
+    const claim = randomUUID();
+    const row = await this.db.transaction(async (tx) => {
+      const [row] = await tx.select().from(app).where(eq(app.name, name)).for("update");
+      if (!row) throw new AppError(404, "not_found", "There is no app with that name.");
+      const prior = row.updateCheck;
+      // A crashed process leaves a short lease. A completed check lasts for twelve hours.
+      if (automatic && prior && Date.now() - Date.parse(prior.at) < (prior.claim ? PREVIEW_LIFETIME_MS : AUTO_CHECK_INTERVAL_MS)) return null;
+      if (row.state === "removed") throw new AppError(409, "removed", "The app has been removed.");
+      const [active] = await tx.select({ id: installJob.id }).from(installJob)
+        .where(and(eq(installJob.appId, row.id), or(eq(installJob.state, "running"), isNotNull(installJob.rollback)))).limit(1);
+      if (this.busy.has(row.id) || active) throw new AppError(409, "busy", "The app is busy with another change.");
+      await tx.update(app).set({ updateCheck: { ...prior, at: new Date().toISOString(), available: prior?.available ?? false, claim } }).where(eq(app.id, row.id));
+      return row;
+    });
+    if (!row) return null;
+    const sameKit = row.kitSource === null ? isNull(app.kitSource) : eq(app.kitSource, row.kitSource);
+    const ownsClaim = and(eq(app.id, row.id), sameKit, sql`${app.updateCheck}->>'claim' = ${claim}`);
+    let review;
     try {
-      const review = await this.reviewUpdate(name);
-      await this.recordCheck(row, { at: new Date().toISOString(), available: !review.upToDate });
-      return review;
+      review = await this.reviewUpdate(row);
     } catch (error) {
-      // A failed check counts as one, so the page doesn't try again on each visit.
       const message = error instanceof AppError ? error.message : "Something went wrong on the server.";
-      await this.recordCheck(row, { at: new Date().toISOString(), available: row.updateCheck?.available ?? false, error: message });
+      await this.db.update(app).set({ updateCheck: { at: new Date().toISOString(), available: row.updateCheck?.available ?? false, error: message } })
+        .where(ownsClaim).catch((failure: unknown) => log("warn", "app.update_check_record_failed", errorFields(failure)));
       throw error;
     }
+    await this.db.update(app).set({ updateCheck: { at: new Date().toISOString(), available: !review.upToDate } }).where(ownsClaim);
+    return review;
   }
 
-  /** Kept only while the app still runs the kit the check was made against. */
-  private async recordCheck(row: AppRow, check: { at: string; available: boolean; error?: string }): Promise<void> {
-    const sameKit = row.kitSource === null ? isNull(app.kitSource) : eq(app.kitSource, row.kitSource);
-    await this.db.update(app).set({ updateCheck: check }).where(and(eq(app.id, row.id), sameKit));
-  }
-
-  private async reviewUpdate(name: string): Promise<ReturnType<AppsService["updateReviewOf"]>> {
+  private async reviewUpdate(row: AppRow): Promise<ReturnType<AppsService["updateReviewOf"]>> {
     for (const [id, p] of this.updates) if (p.expiresAt < Date.now()) this.updates.delete(id);
-    const row = await this.liveRow(name);
     // The app's own link, or, for an app installed before links were kept, its pinned kit link.
     const pinned = kitIdentity(row.kitSource ?? "");
     const own = row.kitLink ?? (pinned.repo && pinned.path ? defaultBranchLink(pinned.repo, pinned.path) : null);
@@ -1203,7 +1212,7 @@ export class AppsService {
             limits,
             // An update starts the app, as Start does.
             desired: "running",
-            updateCheck: { at: new Date().toISOString(), available: false },
+            updateCheck: null,
             updatedAt: new Date(),
           })
           .where(eq(app.id, row.id));
@@ -1729,7 +1738,7 @@ export class AppsService {
       source: { link: row.sourceUrl, repo: row.repo, path: row.path, ref: row.ref, commit: row.commit },
       kitSource: row.kitSource,
       // The last update check (journey 019, decision 4).
-      update: row.updateCheck ?? null,
+      update: row.updateCheck ? { at: row.updateCheck.at, available: row.updateCheck.available, error: row.updateCheck.error } : null,
       // Whether agents can reach the app through Your Space, and why not (spec 018 decision 11).
       agentAccess: agentAccessOf(row.kit, row.interface),
       provenance: row.provenance,
