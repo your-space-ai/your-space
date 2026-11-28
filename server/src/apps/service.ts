@@ -1456,12 +1456,12 @@ export class AppsService {
         await this.rollBack(jobId, appId, message, !stopping).catch((failure: unknown) => this.rollBackFailed(jobId, appId, failure));
         return;
       }
-      await this.db.update(installJob).set({ state: "failed", error: message, finishedAt: new Date() }).where(eq(installJob.id, jobId));
-      // A failed removal shows as failed too, so the owner sees why and can remove it again.
-      await this.db
-        .update(app)
-        .set(stopping ? { state: "stopped", stateReason: message, updatedAt: new Date() } : { state: "failed", stateReason: message, updatedAt: new Date() })
-        .where(eq(app.id, appId));
+      // A waiter that sees a terminal job can immediately read its app's failure reason.
+      await this.db.transaction(async (tx) => {
+        const now = new Date();
+        await tx.update(app).set({ state: stopping ? "stopped" : "failed", stateReason: message, updatedAt: now }).where(eq(app.id, appId));
+        await tx.update(installJob).set({ state: "failed", error: message, finishedAt: now }).where(eq(installJob.id, jobId));
+      });
     }
   }
 
