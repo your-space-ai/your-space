@@ -1143,18 +1143,20 @@ describe("a knowledge base's sync", () => {
     }
   });
 
-  it("keeps the owner's Apply these deletions, and the deletions, when its dry run can't start, and applies them at the next run", async () => {
+  it.each(["dispatch", "listing"])("keeps the confirmed deletions after a dry run %s failure and rechecks them next time", async (failure) => {
     rc.answers = [{ success: false, error: "too many deletes", lines: [deleted("a.md"), deleted("b.md"), tooMany] }];
     await send("/api/knowledge/notes/sync", { action: "sync" });
     await settled();
     const stopped = (await status())!;
     const applied = (await events("knowledge.deletions_applied")).length;
-    rc.failures.set("sync/bisync", new RcError("rclone didn't answer.", 503));
+    if (failure === "dispatch") rc.failures.set("sync/bisync", new RcError("rclone didn't answer.", 503));
+    else rc.answers = [{ success: false, error: "temporary listing error", lines: [] }];
     const runs = rc.started().length;
     expect((await send("/api/knowledge/notes/sync", { action: "apply_deletions", run: stopped.lastRunAt, count: 2 })).status).toBe(202);
     await tick();
     await tick();
-    expect(rc.started()).toHaveLength(runs);
+    const afterPreview = rc.started().length;
+    expect(afterPreview).toBe(runs + (failure === "listing" ? 1 : 0));
     // Asked for again, confirmed by the same deletions, and due a minute later.
     const row = (await syncRow())!;
     expect(row).toMatchObject({ job: null, result: "failed", requested: { mode: "force", by: owner, again: true, run: row.lastRunAt!.toISOString(), count: 2 } });
@@ -1168,7 +1170,7 @@ describe("a knowledge base's sync", () => {
       clock.mockRestore();
     }
     await settled();
-    expect(rc.started().slice(runs).map((j) => [j.params.dryRun === true, j.params.force === true])).toEqual([
+    expect(rc.started().slice(afterPreview).map((j) => [j.params.dryRun === true, j.params.force === true])).toEqual([
       [true, true],
       [false, true],
     ]);
