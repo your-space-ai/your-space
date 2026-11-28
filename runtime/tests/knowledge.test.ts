@@ -287,6 +287,22 @@ describe("a knowledge base's volume", () => {
     await expect(createKnowledge("notes")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Your Space didn't make it") });
   });
 
+  it("leaves a foreign volume returned by concurrent Docker creation untouched", async () => {
+    vi.mocked(engineModule.engineJson).mockImplementationOnce(async () => {
+      volumes.set(NOTES, { owner: "another installation" });
+      return { Name: NOTES, Labels: volumes.get(NOTES) } as never;
+    });
+    await expect(createKnowledge("notes")).rejects.toMatchObject({ status: 409 });
+    expect(created).toEqual([]);
+    expect(volumes.get(NOTES)).toEqual({ owner: "another installation" });
+  });
+
+  it("finishes a create before deleting the same volume", async () => {
+    await Promise.all([createKnowledge("notes"), deleteKnowledge("notes")]);
+    expect(volumes.has(NOTES)).toBe(false);
+    expect(calls.indexOf("POST /containers/init-id/wait")).toBeLessThan(calls.indexOf("DELETE /volumes/" + NOTES));
+  });
+
   it("isn't kept when its folder can't be set up", async () => {
     initExit = 1;
     await expect(createKnowledge("notes")).rejects.toThrow(/exit code 1/);

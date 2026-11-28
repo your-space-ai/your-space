@@ -3,7 +3,7 @@
 // app spec sent to the runtime manager.
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, ne, sql } from "drizzle-orm";
 import { operatorActorId, recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -1260,9 +1260,10 @@ export class AppsService {
       const grants = await this.db.select({
         appId: appKnowledgeBase.appId,
         baseId: appKnowledgeBase.knowledgeBaseId,
-        recorded: sql<boolean>`exists (select 1 from ${event} join ${eventKnowledgeBase} on ${eventKnowledgeBase.eventId} = ${event.id}
-          where ${event.type} = 'knowledge.granted' and ${event.subjectAppId} = ${appKnowledgeBase.appId}
-          and ${eventKnowledgeBase.knowledgeBaseId} = ${appKnowledgeBase.knowledgeBaseId} and ${event.createdAt} >= ${appKnowledgeBase.createdAt})`,
+        recorded: exists(this.db.select({ id: event.id }).from(event)
+          .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
+          .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appKnowledgeBase.appId),
+            eq(eventKnowledgeBase.knowledgeBaseId, appKnowledgeBase.knowledgeBaseId), gte(event.createdAt, appKnowledgeBase.createdAt)))),
       }).from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, running.map((row) => row.id)));
       const granted = new Map(grants.map((g) => [`${g.appId}/${g.baseId}`, g]));
       for (const base of bases) {
@@ -1285,6 +1286,8 @@ export class AppsService {
               if ((await this.runtime.knowledgeUsers(base.name)).apps.includes(row.name)) {
                 await this.db.transaction((tx) => this.recordMountedGrant(tx, row.id, base));
               }
+            } catch (error) {
+              log("warn", "apps.knowledge_grant_check_failed", { app: row.name, knowledgeBase: base.name, ...errorFields(error) });
             } finally {
               release();
             }

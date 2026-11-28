@@ -487,6 +487,17 @@ describe("giving a knowledge base when Your Space restarts during it", () => {
       { actorId: owner, knowledgeBase: "photos" },
     ]);
 
+    // If the mount finished before a crash but its grant event did not, reconcile only the audit.
+    const [caption] = await t.db.select({ id: event.id }).from(event)
+      .innerJoin(eventKnowledgeBase, eq(event.id, eventKnowledgeBase.eventId))
+      .where(and(eq(event.type, "knowledge.granted"), eq(eventKnowledgeBase.name, "captions")));
+    await t.db.delete(event).where(eq(event.id, caption!.id));
+    await apps.reconcile();
+    expect(await granted("gallery")).toEqual([
+      { actorId: owner, knowledgeBase: "captions" },
+      { actorId: owner, knowledgeBase: "photos" },
+    ]);
+
     // Done once: the next checks find nothing to do.
     await apps.reconcile();
     await apps.reconcile();
