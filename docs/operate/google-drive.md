@@ -90,7 +90,7 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
 - A file changed on both sides between two syncs keeps both copies: the knowledge base's keeps its
   name, and Drive's is saved beside it with `.conflict1` (then `.conflict2`, and so on) at the end,
   on both sides. The page lists them until you delete one.
-- A file a sync replaces or deletes in the knowledge base is kept for 30 days in the sync's own
+- A file bisync lists as replaced or deleted in the knowledge base is kept for 30 days in the sync's own
   storage, outside the knowledge base, where apps don't see it. The page lists them. A Drive file a
   sync replaces is kept in that file's version history in Drive, for as long as Drive keeps it.
 - Two apps writing the same file in the knowledge base aren't detected: the last write wins.
@@ -129,7 +129,9 @@ side until you act.
   Over 10,000 deletions are more than Your Space lists for you to confirm: then only **Resync** is
   offered, and to delete the files, delete them on the other side too.
 - **The knowledge base or the folder is empty**, or **the marker file is missing** on one side, as
-  when a folder was replaced, emptied or moved. **Resync** puts the marker back and copies both
+  when a folder was replaced, emptied or moved. Reserve the root name `.your-space-sync` for
+  the regular marker file. If it is a link, remove or rename the link itself before connecting or
+  choosing **Resync**. Recreating the marker over a link can empty its target. **Resync** puts the marker back and copies both
   ways, deleting nothing.
 - **The Drive folder has a folder where the knowledge base has a link** that leads out of the
   knowledge base or is absolute, at the link's path or under it; the page names the path. The sync
