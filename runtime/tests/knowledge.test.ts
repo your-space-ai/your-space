@@ -426,7 +426,7 @@ describe("a knowledge base's volume", () => {
     Names: [`/${INSTALLATION}_knowledge-sync-rclone-1`],
     State,
     Status: "",
-    Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-sync", "ai.your-space.knowledge-bases": "notes" },
+    Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-sync", "ai.your-space.knowledge": "notes", "com.docker.compose.project": `${INSTALLATION}_knowledge-sync`, "com.docker.compose.service": "rclone-notes" },
     volumes: [NOTES, knowledgeStateVolume(INSTALLATION, "notes")],
   });
 
@@ -434,6 +434,10 @@ describe("a knowledge base's volume", () => {
     const state = knowledgeStateVolume(INSTALLATION, "notes");
     volumes.set(NOTES, knowledgeLabels(INSTALLATION, "notes"));
     volumes.set(state, knowledgeSyncLabels(INSTALLATION, "notes"));
+    const appContainer = service("running");
+    containers.push({ ...appContainer, Labels: { ...appContainer.Labels, "ai.your-space.app": "notes-app" } });
+    expect(await knowledgeUsers("notes")).toEqual({ apps: ["notes-app"], syncing: false });
+    await expect(deleteKnowledge("notes")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("mounted by notes-app") });
     for (const State of ["running", "exited"]) {
       containers = containers.filter((c) => c.Id !== "rclone");
       containers.push(service(State));

@@ -117,7 +117,7 @@ export interface SyncStatus {
 const where = (side: SyncRow["side"], local: string, remote: string) => (side === "remote" ? remote : local);
 
 /** The owner's words for how a run ended. */
-export function summaryOf(row: Pick<SyncRow, "result" | "reason" | "side" | "message">): string | null {
+export function summaryOf(row: Pick<SyncRow, "result" | "reason" | "side" | "message" | "deletions">): string | null {
   switch (row.result) {
     case null:
       return null;
@@ -132,6 +132,7 @@ export function summaryOf(row: Pick<SyncRow, "result" | "reason" | "side" | "mes
         case "max_delete":
           return `More than half of the files were deleted ${where(row.side, "in the knowledge base", "in the Drive folder")} since the last sync, so it stopped and deleted nothing ${where(row.side, "in Drive", "here")}. Resync brings them back from the other side; Apply these deletions deletes them there too.`;
         case "changed":
+          if (row.deletions.length === 0) return "No deletions remain. Choose Sync now to continue.";
           return "The files to delete changed since you confirmed them, so nothing was deleted. Check the new list.";
         case "too_many":
           return `More than half of the files were deleted ${where(row.side, "in the knowledge base", "in the Drive folder")} since the last sync, over ${MAX_DELETIONS.toLocaleString("en-US")} of them, so it stopped and deleted nothing ${where(row.side, "in Drive", "here")}. That is more than Your Space can list for you to confirm. Resync brings them back from the other side; to delete them, delete them ${where(row.side, "in the Drive folder", "here")} too.`;
@@ -651,12 +652,16 @@ export class KnowledgeSync {
    */
   private async reconcile(): Promise<void> {
     const bases = this.bases(await this.rows());
-    if (this.service && this.service.bases.join(",") === bases.join(",")) return;
+    if (!this.serviceFailed && this.service && this.service.bases.join(",") === bases.join(",")) return;
     if (Date.now() - this.serviceFailed < SERVICE_RETRY_MS) return;
     try {
       await this.startService(bases);
     } catch (error) {
       this.serviceFailed = Date.now();
+      // Only a missing base permits partial startup. Engine, configuration and shutdown failures block dispatch.
+      const status = error instanceof RuntimeError && error.status === 404
+        ? await this.apps.runtime.syncService().catch(() => undefined) : undefined;
+      this.service = status ? { bases: status.running.filter((name) => bases.includes(name)), fixture: status.fixture } : undefined;
       log("warn", "knowledge.sync_service_failed", errorFields(error));
     }
   }
@@ -670,7 +675,8 @@ export class KnowledgeSync {
   private async startService(bases: string[]): Promise<void> {
     const names = [...new Set(bases)].sort();
     const service = await this.apps.runtime.ensureSyncService(names);
-    this.service = { bases: names, fixture: service.fixture };
+    this.service = { bases: service.running, fixture: service.fixture };
+    this.serviceFailed = 0;
   }
 
   /** What the server knows of a knowledge base's rclone, once it no longer syncs. */
@@ -698,7 +704,7 @@ export class KnowledgeSync {
     if (!connection?.token || connection.problem) return;
     // rclone is asked only when a run starts: each call it answers is kept for an hour.
     const executeId = await this.instance(row);
-    if (executeId === undefined) return;
+    if (executeId === undefined || this.closed) return;
     await this.begin(row, connection, executeId, service.fixture);
   }
 
@@ -790,8 +796,8 @@ export class KnowledgeSync {
     // Sync now before a first resync has succeeded is that resync: there are no listings to sync from.
     const asked: SyncMode = requested?.mode ?? "sync";
     const mode: SyncMode = asked === "sync" && row.resync ? "resync" : asked;
-    await this.db.update(knowledgeSync).set({ requested: null }).where(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId));
     if (mode === "force" && (!row.lastRunAt || requested?.run === undefined || Date.parse(requested.run) !== row.lastRunAt.getTime() || requested.count !== row.deletions.length)) {
+      await this.db.update(knowledgeSync).set({ requested: null }).where(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId));
       log("warn", "knowledge.deletions_outdated", { name: row.name });
       return;
     }
@@ -800,10 +806,12 @@ export class KnowledgeSync {
     const job: Omit<SyncJob, "id" | "executeId" | "step"> = { mode, startedAt: startedAt.toISOString(), run, connectedAt: connection.connectedAt?.toISOString() ?? null, ...(requested && asked !== "sync" ? { by: requested.by } : {}) };
     try {
       await this.remote(row, connection, executeId, fixture);
+      if (this.closed) return;
       if (mode === "resync") await this.markers(row.name);
       const step = mode === "resync" ? "resync" : mode === "force" ? "preview" : "sync";
-      await this.launch(row, { ...job, step }, bisyncParams(row.name, run, { resync: mode === "resync", force: mode === "force", dryRun: mode === "force" }), true);
+      await this.launch(row, { ...job, step }, bisyncParams(row.name, run, { resync: mode === "resync", force: mode === "force", dryRun: mode === "force" }), true, { requested: null });
     } catch (error) {
+      if (error instanceof StepWaits) return;
       const message = error instanceof AppError || error instanceof RcError ? error.message : "The sync couldn't start.";
       log("warn", "knowledge.sync_start_failed", { name: row.name, ...errorFields(error) });
       // The owner's Resync or Apply these deletions that couldn't start is kept for the next run, with
@@ -816,7 +824,7 @@ export class KnowledgeSync {
       await this.finish(row, { ...job, id: 0, executeId, step: "sync" }, error instanceof RcError ? outcome(false, [], message) : { result: "failed", message }, [], {
         changed: false,
         listed: false,
-        ...(again ? { requested: again } : {}),
+        requested: again,
         ...(asked === "force" ? { deletions: row.deletions, keepDeletions: true } : {}),
       });
     }
@@ -893,6 +901,7 @@ export class KnowledgeSync {
         throw new StepWaits();
       }
     }
+    if (this.closed) throw new StepWaits();
     const command = job.step === "ties" ? "sync/copy" : "sync/bisync";
     // A group of its own: rclone counts each job's transfers by it, as the tie copies read back.
     const group = `knowledge/${row.name}/${job.run}/${job.step}/${randomUUID().slice(0, 8)}`;
@@ -988,7 +997,7 @@ export class KnowledgeSync {
    * After an interruption, bisync can't carry on without a resync, as when rclone was killed during
    * the first run after connecting, before bisync kept a backup of its listings: Your Space runs that
    * resync itself, as the next step of the same run, rather than stop for the owner (2026-11-26). It copies both ways and deletes nothing, the newer copy
-   * winning, with every other check of a resync; at worst a file deleted on one side comes back.
+   * winning, with every other check of a resync; a deleted file may return, and the newer copy may replace older content.
    *
    * Once for each interruption: the row's `interrupted` is spent as the resync starts. A resync that
    * fails, as while offline, is recorded as failed; if the next run still needs one, it stops for the
@@ -1044,8 +1053,7 @@ export class KnowledgeSync {
       case "ties": {
         if (!status.success) return this.finish(row, job, ended, lines, { changed: true });
         const transferred = await this.rcFor(row.name)
-          .call<{ transferred: { name: string; what: string; error: string; checked?: boolean }[] }>("core/transferred", { group: status.group })
-          .catch(() => ({ transferred: [] }));
+          .call<{ transferred: { name: string; what: string; error: string; checked?: boolean }[] }>("core/transferred", { group: status.group });
         const replaced = [...(job.ties?.replaced ?? []), ...transferred.transferred.filter((t) => t.what === "transferring" && !t.error && !t.checked).map((t) => t.name)];
         return this.copyTies(row, { ...job, ties: { pending: job.ties?.pending ?? [], replaced } });
       }
@@ -1206,7 +1214,7 @@ export class KnowledgeSync {
           ...(synced && job.mode === "resync" ? { resync: false, ties: (extra.ties ?? []).slice(0, 500) } : {}),
           // A Sync now asked for during a run that stopped for safety goes with it: no run starts until
           // the owner chooses one for the stop.
-          ...(extra.requested ? { requested: extra.requested } : stopped && row.requested?.mode === "sync" ? { requested: null } : {}),
+          ...(extra.requested !== undefined ? { requested: extra.requested } : stopped && row.requested?.mode === "sync" ? { requested: null } : {}),
           // An interruption gives one resync of Your Space's own, until a run syncs or stops for the
           // owner; a resync of its own stopped for its time limit gives none, and one Google refused
           // never ran, so its interruption still gives it.

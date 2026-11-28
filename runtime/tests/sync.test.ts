@@ -262,7 +262,7 @@ describe("running the sync's containers", () => {
           const config = JSON.stringify(spec);
           if (was && was.Labels.config === config) return { ...was, State: "running" };
           const mounts = spec.volumes!.map((v) => ({ Type: "volume", Name: entry.file!.volumes[v.source]!.name }));
-          return { Id: `${service}-${++created}`, Names: [], State: "running", Status: "", Labels: { ...spec.labels, "com.docker.compose.service": service, config }, Mounts: mounts };
+          return { Id: `${service}-${++created}`, Names: [], State: "running", Status: "", Labels: { ...spec.labels, "com.docker.compose.project": syncProject(), "com.docker.compose.service": service, config }, Mounts: mounts };
         });
       }
       if (upFails && args.includes("up") && !args.includes("--no-recreate")) return { code: 1, stdout: "", stderr: "a container didn't start" };

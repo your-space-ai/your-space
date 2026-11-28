@@ -785,6 +785,24 @@ async function deleteKnowledgeNow(name: string): Promise<void> {
   return left.length;
 }
 
+/** A knowledge base's rclone, a service of the sync's Compose project. */
+export function rcloneService(knowledgeBase: string): string {
+  return `rclone-${knowledgeBase}`;
+}
+
+/** The sync's own Compose project, its rclone and its outbound proxy: never an app's, whose projects are `ys-<app>`. */
+export function syncProject(): string {
+  return `${INSTALLATION}_knowledge-sync`;
+}
+
+
+export function isSyncContainer(container: ContainerSummary, name: string): boolean {
+  const labels = container.Labels;
+  return !("ai.your-space.app" in labels) && labels["ai.your-space.installation"] === INSTALLATION &&
+    labels["ai.your-space.role"] === "knowledge-sync" && labels["ai.your-space.knowledge"] === name &&
+    labels["com.docker.compose.project"] === syncProject() && labels["com.docker.compose.service"] === rcloneService(name);
+}
+
 /**
  * The apps of this installation whose containers mount a knowledge base, running or not, and whether
  * it has a sync container. The server asks before deleting one, so it applies each of them again
@@ -795,7 +813,7 @@ export async function knowledgeUsers(name: string): Promise<{ apps: string[]; sy
   if (!(await knowledgeOf(name))) return { apps: [], syncing: false };
   const users = await mountedBy(knowledgeVolume(INSTALLATION, name));
   const apps = users.filter((c) => c.Labels["ai.your-space.installation"] === INSTALLATION).map((c) => c.Labels["ai.your-space.app"]);
-  const syncing = knowledgeHolds.get(name) === "sync" || users.some((c) => c.Labels["ai.your-space.role"] === "knowledge-sync");
+  const syncing = knowledgeHolds.get(name) === "sync" || users.some((c) => isSyncContainer(c, name));
   return { apps: [...new Set(apps.filter((app): app is string => !!app))].sort(), syncing };
 }
 

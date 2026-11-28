@@ -144,7 +144,13 @@ const sync = () => KnowledgeSync.for(server.apps!);
 const connection = async () => (await t.db.select().from(googleConnection))[0];
 /** The sync of the knowledge base with this name, "notes" unless said. */
 const syncRow = async (name = "notes") => (await t.db.select({ sync: knowledgeSync }).from(knowledgeSync).innerJoin(knowledgeBase, eq(knowledgeBase.id, knowledgeSync.knowledgeBaseId)).where(eq(knowledgeBase.name, name)))[0]?.sync;
-const status = async (name = "notes") => ((await (await api(`/api/knowledge/${name}`)).json()) as { sync: Record<string, unknown> | null }).sync;
+async function status(name = "notes") {
+  const response = await api(`/api/knowledge/${name}`);
+  expect(response.status).toBe(200);
+  const detail = (await response.json()) as { sync: Record<string, unknown> | null };
+  expect(detail).toHaveProperty("sync");
+  return detail.sync;
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The events of a type, oldest first, so a test can tell the new ones by their place. */
 const events = (type: string) =>
@@ -463,6 +469,14 @@ describe("a knowledge base's sync", () => {
     expect(made().length).toBe(before);
     expect(rc.started().length).toBe(runs);
     await restarted.close();
+    // A missing volume blocks the full ensure. Only the base verified running may proceed.
+    runtime.failSyncService = new RuntimeError("The recipes volume is missing.", 404, "engine_error");
+    vi.spyOn(runtime, "syncService").mockResolvedValueOnce({ knowledgeBases: ["notes", "recipes"], running: ["notes"], fixture: true });
+    const partial = new KnowledgeSync(server.apps!);
+    await partial.tick();
+    expect(rc.started().slice(runs).map((job) => job.knowledgeBase)).toEqual(["notes"]);
+    expect(made().at(-1)!.params).toMatchObject({ type: "alias" });
+    await partial.close();
     runtime.failSyncService = undefined;
     const started = new KnowledgeSync(server.apps!);
     await started.tick();
@@ -471,6 +485,29 @@ describe("a knowledge base's sync", () => {
     runtime.syncFixture = false;
     await settled();
     await settled("recipes");
+  });
+
+  it("retains the owner's request if shutdown begins while rclone reports its instance", async () => {
+    const stopping = new KnowledgeSync(server.apps!);
+    await stopping.start("notes", { action: "sync" }, owner);
+    const requested = (await syncRow())!.requested;
+    const runs = rc.started().length;
+    const calls = () => rc.calls.filter((c) => c.command === "job/list").length;
+    const before = calls();
+    let open!: () => void;
+    rc.gates.set("job/list", new Promise<void>((resolve) => (open = resolve)));
+    const inFlight = stopping.tick();
+    try {
+      await expect.poll(calls).toBeGreaterThan(before);
+      await stopping.close(0);
+    } finally {
+      rc.gates.delete("job/list");
+      open();
+      await inFlight;
+    }
+    expect(rc.started()).toHaveLength(runs);
+    expect((await syncRow())!.requested).toEqual(requested);
+    await settled();
   });
 
   it("runs one tick at a time, and a tick asked for meanwhile waits once, not once for each", async () => {
@@ -609,6 +646,12 @@ describe("a knowledge base's sync", () => {
     expect(rc.started().at(-1)!.params).toMatchObject({ dryRun: true });
     expect(await status()).toMatchObject({ result: "stopped", reason: "changed", deletionCounts: { local: 3, remote: 0 } });
     expect((await status())!.summary).toContain("changed since you confirmed them");
+    const changed = (await status())!;
+    rc.answers = [{ lines: [ok] }];
+    expect((await send("/api/knowledge/notes/sync", { action: "apply_deletions", run: changed.lastRunAt, count: 3 })).status).toBe(202);
+    await settled();
+    expect(await status()).toMatchObject({ reason: "changed", deletions: [], summary: expect.stringContaining("Sync now") });
+
   });
 
   it("keeps the owner's Apply these deletions when bisync's lock refused its dry run, and applies them once the lock is gone", async () => {
@@ -792,6 +835,7 @@ describe("a knowledge base's sync", () => {
     ];
     // Two copies, of 40 ties and of the other 5; one of the first was newer on Drive, so it was left.
     rc.copies = [{ copied: ties.slice(1, 40) }, { copied: ties.slice(40) }];
+    rc.failures.set("core/transferred", new RcError("Transfer report temporarily unavailable.", 503));
     const runs = rc.calls.length;
     expect((await send("/api/knowledge/notes/sync", { action: "resync" })).status).toBe(202);
     await settled();
@@ -1407,11 +1451,12 @@ describe("a knowledge base's sync", () => {
     let open: () => void = () => {};
     rc.gates.set("job/status", new Promise<void>((resolve) => (open = resolve)));
     let disconnecting: Promise<Response> | undefined;
+    const ticks: Promise<void>[] = [];
     try {
       const asked = () => rc.calls.filter((c) => c.knowledgeBase === "recipes" && c.command === "job/status").length;
       const before = asked();
       // Recipes' step follows its run, and waits for rclone's answer.
-      void tick();
+      ticks.push(tick());
       for (let i = 0; i < 200 && asked() === before; i++) await sleep(5);
       expect(asked()).toBe(before + 1);
       const starts = runtime.syncStarts.length;
@@ -1419,12 +1464,13 @@ describe("a knowledge base's sync", () => {
       for (let i = 0; i < 200 && !sync().isHeld(recipes); i++) await sleep(5);
       expect(sync().isHeld(recipes)).toBe(true);
       // A tick meanwhile changes no container: recipes' rclone runs on until its step ends.
-      void tick();
+      ticks.push(tick());
       await sleep(50);
       expect(runtime.syncStarts.slice(starts)).toEqual([]);
     } finally {
       rc.gates.delete("job/status");
       open();
+      await Promise.allSettled([...ticks, disconnecting]);
     }
     expect((await disconnecting!).status).toBe(204);
     expect(runtime.syncStarts.at(-1)).toEqual(["notes"]);

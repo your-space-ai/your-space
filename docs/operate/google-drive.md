@@ -61,7 +61,7 @@ with the data key too.
 
 Open the knowledge base on the **Knowledge** page. Under **Google Drive**, paste the link of the
 Drive folder, as Drive's address bar shows it or **Share**, **Copy link** gives it, and choose
-**Connect**. A knowledge base that already has files can be connected; so can an empty one, or one
+**Connect**. Folders that require a resource key in the share link are unsupported. A knowledge base that already has files can be connected; so can an empty one, or one
 whose folder already has files.
 
 The first sync copies both ways and deletes nothing: a file on one side only is copied to the other,
@@ -110,7 +110,7 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
   itself. An app can change, replace or delete such a file, but not change its mode or set its time
   to anything but now. Between apps, a file or folder keeps the modes the app that made it gave it:
   in a folder an app made `0700`, other apps reach nothing, and in one it made `0755`, they can
-  change its files but not replace or delete them.
+  edit files whose permissions allow it, but cannot replace or delete directory entries.
 
 ## When a sync stops
 
@@ -157,8 +157,7 @@ when Your Space stopped during it, is tried again a minute later, or at once aft
 and carries on from where it stopped. When the sync after an interruption can carry on only with a
 resync, as when the first sync after connecting was cut off without a graceful stop, such as by a
 power cut, Your Space runs that resync itself rather than wait for you: it copies both ways and
-deletes nothing, the newer copy winning, so at worst a file deleted on one side comes back from the
-other. It does this once for each interruption, and never without the marker file on both sides;
+deletes nothing, the newer copy winning, so a deleted file may return and an older copy may be overwritten. Look in **Replaced files** for the older local copy, or in Drive version history for the older remote copy. It does this once for each interruption, and never without the marker file on both sides;
 otherwise the sync stops and waits for **Resync**. If that resync fails, as while offline, and the
 next sync still needs one, the sync stops and waits for you to choose **Resync**. Each knowledge base syncs on its own, so a long
 first sync of one doesn't hold up the others. **Sync now** during a sync of the same knowledge base runs once

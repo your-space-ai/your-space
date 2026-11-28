@@ -11,7 +11,7 @@
 //
 // A knowledge base's container mounts only that knowledge base, at /knowledge/<name>, its sync state,
 // bisync's listings and the files syncs replaced, at /state/<name>, from a volume of Your Space's
-// outside the knowledge base, and its own socket's folder. The server has rclone sync links as links,
+// outside the knowledge base, and its own socket's folder. The server filters rclone’s link representations,
 // never following one out of the knowledge base (server/src/apps/bisync.ts); the container is defence
 // in depth besides, as whatever a run does reaches nothing of another knowledge base, its listings or
 // its socket. Connecting or disconnecting a knowledge base adds or removes its container only. Each
@@ -29,8 +29,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EGRESS_IMAGE, EGRESS_PORT, EGRESS_SERVICE, egressConfig, egressService, escapeDollars, knowledgeStateVolume, knowledgeSyncLabels, knowledgeVolume, pinnedImage } from "./adapter.ts";
-import { deleteKnowledgeState, holdKnowledgeBases, imagePresent, initKnowledge, installationContainer, INSTALLATION, isStopping, knowledgeOf, SpecError, validateKnowledgeName } from "./apps.ts";
+import { deleteKnowledgeState, holdKnowledgeBases, imagePresent, isSyncContainer, rcloneService, syncProject, initKnowledge, installationContainer, INSTALLATION, isStopping, knowledgeOf, SpecError, validateKnowledgeName } from "./apps.ts";
 import { docker, engine, engineInfo, engineJson, EngineError, inspectImage, listContainers, pullImage } from "./engine.ts";
+
+export { rcloneService, syncProject } from "./apps.ts";
 
 /** rclone 1.75.2's official image, for every processor it is published for, by its index digest. */
 export const RCLONE_IMAGE = "rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5";
@@ -62,10 +64,6 @@ export const SOCKET_DIR = "/run/ys-sync";
 export const RC_SOCKET = `${SOCKET_DIR}/rc.sock`;
 /** The socket volume's name in Your Space's own Compose file. */
 export const SOCKET_VOLUME_KEY = "ys-sync";
-/** A knowledge base's rclone, a service of the sync's Compose project. */
-export function rcloneService(knowledgeBase: string): string {
-  return `rclone-${knowledgeBase}`;
-}
 /** How long rclone keeps a finished run's result, so a server that restarts meanwhile can read it. */
 export const JOB_EXPIRY = "1h";
 /** How long a stop gives bisync's graceful shutdown: it wraps up in 30 seconds, then cancels and waits up to 60. */
@@ -112,11 +110,6 @@ export function fixtureEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 /** The browser tests' stand-in for Drive: a volume with a folder for each Drive folder ID. */
 export function fixtureVolume(): string {
   return `ys-sync-fixture.${INSTALLATION}`;
-}
-
-/** The sync's own Compose project, its rclone and its outbound proxy: never an app's, whose projects are `ys-<app>`. */
-export function syncProject(): string {
-  return `${INSTALLATION}_knowledge-sync`;
 }
 
 /** The sealed network rclone joins, whose only way out is the proxy. */
@@ -231,7 +224,7 @@ async function rcloneContainers() {
   const byName = new Map<string, (typeof found)[number]>();
   for (const c of found) {
     const name = c.Labels["ai.your-space.knowledge"];
-    if (name && c.Labels["com.docker.compose.service"] === rcloneService(name) && (!byName.has(name) || c.State === "running")) byName.set(name, c);
+    if (name && isSyncContainer(c, name) && (!byName.has(name) || c.State === "running")) byName.set(name, c);
   }
   return byName;
 }
