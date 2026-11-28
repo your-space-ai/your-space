@@ -93,6 +93,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
               {label(name, isBound)}
               <input
                 type="password"
+                disabled={action.busy}
                 autoComplete="new-password"
                 value={values[name] ?? ""}
                 maxLength={4096}

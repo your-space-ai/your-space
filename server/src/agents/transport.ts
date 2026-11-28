@@ -12,14 +12,8 @@ interface DispatchRequest {
   body?: string;
 }
 
-/** Only the platform server and edge mount this socket. App containers cannot choose an upstream. */
-/**
- * The app's status and its JSON body. `usable` is false for a 2xx whose body is larger than the
- * result limit or isn't JSON: a write it answers was still applied.
- */
-export async function dispatchAppAction(
-  call: DispatchRequest,
-): Promise<{ status: number; body: unknown; usable: boolean }> {
+/** Resolve the installation before acquiring the final credential lock. */
+export async function resolveAppTarget(call: DispatchRequest): Promise<string> {
   const { name, interfacePort } = call.installation;
   if (
     !/^[a-z][a-z0-9-]{0,29}$/.test(name) ||
@@ -39,6 +33,16 @@ export async function dispatchAppAction(
     interfacePort,
   );
   if (!isIPv4(address)) throw new Error("Invalid installed interface");
+  return `${address}:${interfacePort}`;
+}
+/**
+ * The app's status and its JSON body. `usable` is false for a 2xx whose body is larger than the
+ * result limit or isn't JSON: a write it answers was still applied.
+ */
+export function dispatchAppAction(
+  call: DispatchRequest,
+  target: string,
+): Promise<{ status: number; body: unknown; usable: boolean }> {
   const payload = call.body;
   return new Promise((resolve, reject) => {
     const signal = AbortSignal.timeout(15_000);
@@ -51,7 +55,7 @@ export async function dispatchAppAction(
         headers: {
           ...call.headers,
           ...(payload === undefined ? {} : { "content-type": "application/json" }),
-          "x-ys-target": `${address}:${interfacePort}`,
+          "x-ys-target": target,
         },
       },
       (res) => {

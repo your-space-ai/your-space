@@ -92,12 +92,13 @@ it("migrates 017's grants to per-app grants with their key and the routes that a
     agentAccess: {
       credentials: { records: { inject: bearer }, setup: { inject: bearer } },
       roles: {
-        reader: { title: "Reader", routes: ["list", "show"] },
+        reader: { title: "Reader", routes: ["legacy", "list", "show"] },
         editor: { title: "Editor", routes: ["list", "create", "edit"] },
         setup: { title: "Setup", routes: ["fields"] },
-        empty: { title: "Empty", routes: [] },
+        empty: { title: "Empty", routes: ["legacy"] },
       },
       routes: {
+        legacy: { method: "POST", path: "/legacy", effect: "write", credential: "setup" },
         list: { method: "GET", path: "/rest/items", effect: "read", credential: "records" },
         show: { method: "GET", path: "/rest/items/{id}", effect: "read", approval: "ask", credential: "records" },
         create: { method: "POST", path: "/rest/items", credential: "records" },
@@ -120,7 +121,7 @@ it("migrates 017's grants to per-app grants with their key and the routes that a
   await t.pool.query("insert into agent_credential(app_id,name,credential) values ($1,'records','sealed-records')", [id]);
   const agents: Record<string, string> = {};
   for (const [name, roles, overrides] of [
-    ["reader", "{reader}", {}],
+    ["reader", "{reader,empty}", {}],
     ["editor", "{editor}", { create: "allow" }],
     ["asker", "{editor}", {}],
     ["both", "{editor,setup}", {}],

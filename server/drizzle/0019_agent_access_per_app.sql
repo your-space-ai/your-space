@@ -23,37 +23,41 @@ $$;
 --> statement-breakpoint
 ALTER TABLE "agent_grant" ADD COLUMN "credential" text;--> statement-breakpoint
 ALTER TABLE "agent_grant" ADD COLUMN "asks" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
--- A 017 grant reached the routes of its roles the owner had enabled for the app. One that reached none
--- gives no access now either.
-UPDATE agent_grant g SET roles = array(SELECT r FROM unnest(g.roles) AS r WHERE r = ANY(b.enabled_roles))
-  FROM agent_binding b WHERE b.app_id = g.app_id;
+-- Rebuild 017's usable catalog: each grant reached only enabled roles and routes that remained
+-- after the legacy write routes were cut. Keep declaration order for the first route of each role.
+CREATE TEMP VIEW migration_019_granted_routes AS
+SELECT g.app_id, g.agent_id, role_id, route_id, position, rt
+FROM agent_grant g
+JOIN agent_binding b ON b.app_id = g.app_id
+JOIN app a ON a.id = g.app_id
+CROSS JOIN LATERAL unnest(g.roles) AS role_id
+CROSS JOIN LATERAL jsonb_array_elements_text(a.kit->'agentAccess'->'roles'->role_id->'routes')
+  WITH ORDINALITY AS listed(route_id, position)
+CROSS JOIN LATERAL (SELECT a.kit->'agentAccess'->'routes'->route_id AS rt) AS declared
+WHERE role_id = ANY(b.enabled_roles) AND (
+  (rt->>'method' = 'GET' AND rt->>'effect' = 'read')
+  OR (rt->>'method' IN ('POST', 'PATCH', 'PUT', 'DELETE') AND NOT (rt ? 'effect'))
+);
 --> statement-breakpoint
-DELETE FROM agent_grant g USING app a WHERE a.id = g.app_id AND NOT EXISTS (
-  SELECT 1 FROM unnest(g.roles) AS role_id
-  CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(a.kit->'agentAccess'->'roles'->role_id->'routes', '[]'::jsonb)) AS route_id
-  WHERE a.kit->'agentAccess'->'routes' ? route_id);
+DELETE FROM agent_grant g WHERE NOT EXISTS (
+  SELECT 1 FROM migration_019_granted_routes r WHERE r.app_id = g.app_id AND r.agent_id = g.agent_id
+);
 --> statement-breakpoint
-DELETE FROM agent_grant g WHERE NOT EXISTS (SELECT 1 FROM app a WHERE a.id = g.app_id);
---> statement-breakpoint
--- The credential its roles used; none when they used several, for the owner to pick.
 UPDATE agent_grant g SET credential = CASE
     WHEN a.kit->'agentAccess' ? 'credential' THEN a.kit->'agentAccess'->'credential'->>'binding'
     ELSE (SELECT CASE WHEN count(DISTINCT c) = 1 THEN min(c) END FROM (
-      SELECT a.kit->'agentAccess'->'routes'->(a.kit->'agentAccess'->'roles'->role_id->'routes'->>0)->>'credential' AS c
-      FROM unnest(g.roles) AS role_id) AS used)
-  END
-  FROM app a WHERE a.id = g.app_id;
---> statement-breakpoint
--- Every route that asked, by the owner's setting, the kit's recommendation or a write's default, asks.
-UPDATE agent_grant g SET asks = COALESCE((
+      SELECT DISTINCT ON (role_id) rt->>'credential' AS c FROM migration_019_granted_routes r
+      WHERE r.app_id = g.app_id AND r.agent_id = g.agent_id ORDER BY role_id, position
+    ) AS used)
+  END,
+  asks = COALESCE((
     SELECT jsonb_agg(DISTINCT jsonb_build_object('method', rt->>'method', 'path', regexp_replace(rt->>'path', '\{[^}/]*\}', '*', 'g')))
-    FROM unnest(g.roles) AS role_id
-    CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(a.kit->'agentAccess'->'roles'->role_id->'routes', '[]'::jsonb)) AS route_id
-    CROSS JOIN LATERAL (SELECT a.kit->'agentAccess'->'routes'->route_id AS rt) AS declared
-    WHERE rt IS NOT NULL AND (rt->>'effect' IS NULL OR rt->>'effect' = 'read')
+    FROM migration_019_granted_routes r WHERE r.app_id = g.app_id AND r.agent_id = g.agent_id
       AND COALESCE(g.overrides->>route_id, rt->>'approval', CASE WHEN rt->>'method' = 'GET' THEN 'allow' ELSE 'ask' END) = 'ask'
   ), '[]'::jsonb)
   FROM app a WHERE a.id = g.app_id;
+--> statement-breakpoint
+DROP VIEW migration_019_granted_routes;
 --> statement-breakpoint
 ALTER TABLE agent_request ADD COLUMN app_credential_id uuid;
 --> statement-breakpoint
