@@ -157,7 +157,8 @@ knowledge base. [Journey 014](https://github.com/your-space-ai/your-space/blob/m
   sync write into another app's knowledge base. The container
   for each stays as defence in depth: it limits what any run can reach. Connecting or disconnecting
   one knowledge base now leaves the others' runs alone.
-- **Skip links during sync (owner decision, 2026-11-28).** Keep rclone's local `links` option
+- **Skip links during sync (owner decision, 2026-11-28).** Use stock rclone configuration
+  for link handling. Keep its local `links` option
   for traversal protection. Apply `- *.rclonelink` in both directions to exclude all link
   representations and ordinary files with that suffix. This supersedes transferring link targets
   as files (2026-11-26). A colliding real Drive folder is still included. An absolute or escaping

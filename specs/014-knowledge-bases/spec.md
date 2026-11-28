@@ -75,8 +75,8 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   set the OAuth app to *In production*: an app left in *Testing* gets refresh tokens that expire
   after seven days. Other rclone remotes are accepted direction, each listed only once it passes the
   same both-sides-edit and conflict check.
-- **Skip links in both directions (2026-11-28).** Keep rclone's local traversal protection and
-  exclude its link representation. This supersedes the decision to transfer links on 2026-11-26.
+- **Skip links in both directions (2026-11-28).** Use stock rclone configuration for link handling:
+  keep its local backend’s traversal checks and exclude its link representation. This supersedes the decision to transfer links on 2026-11-26.
   See **Links** for the difference between an excluded link and a real folder at its path.
 - **Taking a knowledge base away finishes after a restart (2026-11-26).** The owner asked for a
   guarantee that it finishes when Your Space is back. Your Space compares the knowledge bases each
@@ -159,7 +159,9 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     sides, at any depth, so a file of that name below the root, as another knowledge base's marker
     in a subfolder of the Drive folder or an app's copy of the knowledge base, would stop every run
     and resync. Such a file is neither compared nor synced, and a root marker missing on either
-    side, or both, stops the run (checked on rclone 1.75.2). Connect and the owner's **Resync**
+    side, or both, stops the run (checked on rclone 1.75.2). Upstream requires the markers to be
+    provisioned before bisync, including with `--resync`. See [rclone 1.75.2 access checks](https://github.com/rclone/rclone/blob/v1.75.2/docs/content/bisync.md#--check-access).
+    Your Space uses rclone file operations for that setup. Connect and the owner's **Resync**
     copy a missing marker from the other root, or create an empty marker locally and copy it to
     Drive when both are missing. These setup writes run outside the bisync filter. The root name
     `.your-space-sync` is reserved for an ordinary file. A local link at that name is unsupported:
@@ -227,8 +229,7 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
     target without a local backup. Bisync lists the incoming alias path as new. On the next run
     the replacement can reach the target's path in Drive and the child at the alias path can be
     deleted. The deletion limit does not protect the overwritten bytes. Keep real Drive folders
-    and local directory links at distinct paths. See **Open questions** before accepting this
-    layout for v1.
+    and local directory links at distinct paths.
   - A real Drive file at a local link's name can replace the link with a regular file.
 - **The sync containers.** One container for each synced knowledge base, run by the runtime
   manager for Your Space: the stock rclone image running `rclone rcd`, as root in the container
@@ -420,11 +421,6 @@ These are recorded, not scheduled. Each is opt-in, so a v1 kit never breaks.
 
 ## Open questions
 
-- Is documenting relative directory-link collisions as unsupported sufficient for v1, or must
-  sync stop before an unbacked overwrite? The fixture case is a synced target directory containing
-  a file, a relative link to that directory, and a new Drive child of the same name under the link.
-  Review the local bytes, the run backup and both remote paths after two normal runs. Any stronger
-  guarantee needs a separately reviewed design.
 - Which of Google's redirect addresses work for each way Your Space is reached (`localhost`, an HTTPS
   domain, a private address), and what the guide says for the ones Google refuses.
 - Per-knowledge-base size limits, and how a first sync of a large folder shows progress.
