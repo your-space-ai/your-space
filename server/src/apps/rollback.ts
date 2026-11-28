@@ -47,6 +47,7 @@ export async function restore(tx: Tx, appId: string, snapshot: UpdateSnapshot): 
 export async function restoreJob(tx: Tx, jobId: string, appId: string, snapshot: UpdateSnapshot) {
   if (snapshot.restored) return;
   await restore(tx, appId, snapshot);
+  await tx.update(app).set({ updateCheck: { at: new Date().toISOString(), available: true } }).where(eq(app.id, appId));
   await tx.update(installJob).set({ rollback: { ...snapshot, restored: true, settings: [] } }).where(eq(installJob.id, jobId));
   await recordEvent(tx, "app.update_rolled_back", snapshot.actorId, null, appId);
 }
