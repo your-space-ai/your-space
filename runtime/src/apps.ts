@@ -595,11 +595,15 @@ async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record
   if (answer.status === 404) return undefined;
   if (answer.status >= 400) throw new EngineError(`Reading the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
   const found = JSON.parse(answer.body) as { Name: string; Labels: Record<string, string> | null };
+  checkKnowledgeVolume(name, found);
+  return found;
+}
+
+function checkKnowledgeVolume(name: string, found: { Labels: Record<string, string> | null }): void {
   const expected = knowledgeLabels(INSTALLATION, name);
   if (!Object.entries(expected).every(([key, value]) => found.Labels?.[key] === value)) {
-    throw new EngineError(`A volume named ${volume} exists on the engine, but Your Space didn't make it, so it can't be a knowledge base.`, 409);
+    throw new EngineError(`A volume named ${knowledgeVolume(INSTALLATION, name)} exists on the engine, but Your Space didn't make it, so it can't be a knowledge base.`, 409);
   }
-  return found;
 }
 
 /**
@@ -672,8 +676,16 @@ async function removeLeftInits(volume: string): Promise<void> {
   }
 }
 
-/** Each knowledge base being created now, by name. */
-const creating = new Map<string, Promise<{ created: boolean }>>();
+/** Serialize creation and removal of each named volume. */
+const volumeChanges = new Map<string, Promise<unknown>>();
+
+function changeVolume<T>(name: string, change: () => Promise<T>): Promise<T> {
+  const run = (volumeChanges.get(name) ?? Promise.resolve()).catch(() => {}).then(change);
+  volumeChanges.set(name, run);
+  return run.finally(() => {
+    if (volumeChanges.get(name) === run) volumeChanges.delete(name);
+  });
+}
 
 /**
  * Creates a knowledge base's volume, labelled as Your Space's and as knowledge, never as an app's or a
@@ -686,18 +698,16 @@ const creating = new Map<string, Promise<{ created: boolean }>>();
  * folder set up already stays as it is, and its files are never touched.
  */
 export function createKnowledge(name: string): Promise<{ created: boolean }> {
-  // One at a time per name, so a try that fails deletes only a volume it made itself.
-  const run = (creating.get(name) ?? Promise.resolve()).catch(() => {}).then(() => createKnowledgeNow(name));
-  creating.set(name, run);
-  return run.finally(() => {
-    if (creating.get(name) === run) creating.delete(name);
-  });
+  return changeVolume(name, () => createKnowledgeNow(name));
 }
 
 async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
   const kept = Boolean(await knowledgeOf(name));
   const volume = knowledgeVolume(INSTALLATION, name);
-  if (!kept) await engineJson("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) });
+  if (!kept) {
+    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) });
+    checkKnowledgeVolume(name, found);
+  }
   try {
     await initKnowledge(volume);
   } catch (error) {
@@ -731,7 +741,11 @@ export async function knowledgeUsers(name: string): Promise<{ apps: string[] }> 
  * Deletes a knowledge base's volume and its files. Refused while any container mounts it: the server
  * first takes it away from every app it was given to and applies them again.
  */
-export async function deleteKnowledge(name: string): Promise<void> {
+export function deleteKnowledge(name: string): Promise<void> {
+  return changeVolume(name, () => deleteKnowledgeNow(name));
+}
+
+async function deleteKnowledgeNow(name: string): Promise<void> {
   if (!(await knowledgeOf(name))) return;
   const volume = knowledgeVolume(INSTALLATION, name);
   await removeLeftInits(volume);

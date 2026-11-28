@@ -1194,7 +1194,12 @@ export class AppsService {
       const running = runningIn(reports, row.name);
       if (row.desired === "running" && !running && row.state !== "failed" && row.state !== "installing") {
         log("info", "apps.starting", { app: row.name });
-        await this.startJob(row.id, "apply").catch(() => undefined);
+        await this.startJob(row.id, "apply", { first: async (tx) => {
+          const [current] = await tx.select({ desired: app.desired, state: app.state }).from(app).where(eq(app.id, row.id));
+          if (current?.desired !== "running" || current.state === "failed" || current.state === "installing") {
+            throw new AppError(409, "changed", "The app's state changed before it could restart.");
+          }
+        } }).catch(() => undefined);
         continue;
       }
       // Its containers mount a knowledge base it isn't given, or don't mount one it is given, as after
@@ -1252,7 +1257,14 @@ export class AppsService {
     const running = rows.filter((row) => (row.desired === "running" || row.desired === "removed") && !this.busy.has(row.id) && runningIn(reports, row.name));
     const bases = running.length ? await this.db.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase) : [];
     if (bases.length) {
-      const granted = await this.db.select().from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, running.map((row) => row.id)));
+      const grants = await this.db.select({
+        appId: appKnowledgeBase.appId,
+        baseId: appKnowledgeBase.knowledgeBaseId,
+        recorded: sql<boolean>`exists (select 1 from ${event} join ${eventKnowledgeBase} on ${eventKnowledgeBase.eventId} = ${event.id}
+          where ${event.type} = 'knowledge.granted' and ${event.subjectAppId} = ${appKnowledgeBase.appId}
+          and ${eventKnowledgeBase.knowledgeBaseId} = ${appKnowledgeBase.knowledgeBaseId} and ${event.createdAt} >= ${appKnowledgeBase.createdAt})`,
+      }).from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, running.map((row) => row.id)));
+      const granted = new Map(grants.map((g) => [`${g.appId}/${g.baseId}`, g]));
       for (const base of bases) {
         let users: string[];
         try {
@@ -1263,9 +1275,20 @@ export class AppsService {
           unknown = true;
           continue;
         }
+        const mounted = new Set(users);
         for (const row of running) {
-          const mounts = users.includes(row.name);
-          const given = granted.some((g) => g.appId === row.id && g.knowledgeBaseId === base.id);
+          const mounts = mounted.has(row.name);
+          const given = granted.get(`${row.id}/${base.id}`);
+          if (mounts && given && !given.recorded && !this.busy.has(row.id)) {
+            const release = this.hold([row.id]);
+            try {
+              if ((await this.runtime.knowledgeUsers(base.name)).apps.includes(row.name)) {
+                await this.db.transaction((tx) => this.recordMountedGrant(tx, row.id, base));
+              }
+            } finally {
+              release();
+            }
+          }
           const kind = mounts && !given ? "extra" : !mounts && given && row.desired === "running" ? "missing" : undefined;
           if (!kind) continue;
           const differs = leftover.get(row.id) ?? { extra: [], missing: [] };
@@ -1278,6 +1301,21 @@ export class AppsService {
     // knowledge base's mounts are unknown, no app's wait is forgotten.
     if (!unknown) for (const id of this.unmounting.keys()) if (!leftover.has(id) && !this.busy.has(id)) this.unmounting.delete(id);
     return leftover;
+  }
+
+  private async recordMountedGrant(tx: Tx, appId: string, base: { id: string; name: string }): Promise<void> {
+    const [grant] = await tx
+      .select({ grantedBy: appKnowledgeBase.grantedBy, createdAt: appKnowledgeBase.createdAt })
+      .from(appKnowledgeBase)
+      .where(and(eq(appKnowledgeBase.appId, appId), eq(appKnowledgeBase.knowledgeBaseId, base.id)));
+    if (!grant) return;
+    const [recorded] = await tx
+      .select({ id: event.id })
+      .from(event)
+      .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
+      .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appId), eq(eventKnowledgeBase.knowledgeBaseId, base.id), gte(event.createdAt, grant.createdAt)))
+      .limit(1);
+    if (!recorded) await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, base);
   }
 
   /**
@@ -1340,18 +1378,7 @@ export class AppsService {
           }
           for (const base of absent) {
             if (!(await this.runtime.knowledgeUsers(base.name).then(({ apps }) => apps.includes(row.name), () => false))) continue;
-            const [grant] = await tx
-              .select({ grantedBy: appKnowledgeBase.grantedBy, createdAt: appKnowledgeBase.createdAt })
-              .from(appKnowledgeBase)
-              .where(and(eq(appKnowledgeBase.appId, row.id), eq(appKnowledgeBase.knowledgeBaseId, base.id)));
-            if (!grant) continue;
-            const [recorded] = await tx
-              .select({ id: event.id })
-              .from(event)
-              .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
-              .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, row.id), eq(eventKnowledgeBase.knowledgeBaseId, base.id), gte(event.createdAt, grant.createdAt)))
-              .limit(1);
-            if (!recorded) await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, row.id, base);
+            await this.recordMountedGrant(tx, row.id, base);
           }
         },
         failed: async () => {},
@@ -1702,10 +1729,15 @@ export class AppsService {
         const dropped: typeof added = [];
         for (const base of added) if ((await mounts(base)) === false) dropped.push(base);
         await this.db.transaction(async (tx) => {
-          if (back.length) await tx.insert(appKnowledgeBase).values(back).onConflictDoNothing();
+          const changed = [...added, ...removed];
+          const existing = changed.length ? await tx.select({ id: knowledgeBase.id }).from(knowledgeBase)
+            .where(inArray(knowledgeBase.id, changed.map((base) => base.id))).orderBy(knowledgeBase.id).for("key share") : [];
+          const live = new Set(existing.map((base) => base.id));
+          const restore = back.filter((grant) => live.has(grant.knowledgeBaseId));
+          if (restore.length) await tx.insert(appKnowledgeBase).values(restore).onConflictDoNothing();
           if (dropped.length) await tx.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, row.id), inArray(appKnowledgeBase.knowledgeBaseId, dropped.map((base) => base.id))));
-          for (const base of added.filter((b) => !dropped.includes(b))) await recordEvent(tx, "knowledge.granted", actorId, null, row.id, base);
-          for (const base of removed.filter((b) => !back.some((g) => g.knowledgeBaseId === b.id))) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
+          for (const base of added.filter((b) => live.has(b.id) && !dropped.includes(b))) await recordEvent(tx, "knowledge.granted", actorId, null, row.id, base);
+          for (const base of removed.filter((b) => live.has(b.id) && !back.some((g) => g.knowledgeBaseId === b.id))) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
         });
       },
     };

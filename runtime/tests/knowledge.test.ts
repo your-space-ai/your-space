@@ -201,7 +201,7 @@ beforeEach(() => {
     if (method === "POST" && path === "/volumes/create") {
       const { Name, Labels } = body as { Name: string; Labels: Record<string, string> };
       volumes.set(Name, Labels);
-      return {} as never;
+      return { Name, Labels } as never;
     }
     if (method === "POST" && path === "/containers/create") {
       created.push(body as Json);

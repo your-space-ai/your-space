@@ -317,11 +317,13 @@ describe("giving knowledge bases to apps", () => {
   });
 
   it("keeps a knowledge base taken away when the apply that would unmount it fails", async () => {
+    const notesId = await appId("notes");
     const revoked = (await events("knowledge.revoked")).length;
     runtime.failApply = "The engine stopped.";
     const taken = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
     expect(taken.status).toBe(202);
     const job = await waitForJob(((await taken.json()) as { jobId: string }).jobId);
+    await expect.poll(() => server.apps!.isBusy(notesId)).toBe(false);
     runtime.failApply = undefined;
     expect(job.state).toBe("failed");
     // Its containers still mount it, so it keeps its grant, and nothing records it as taken away.
@@ -334,6 +336,7 @@ describe("giving knowledge bases to apps", () => {
     runtime.failApply = "The engine stopped.";
     const replaced = await send("/api/apps/notes/knowledge", { bases: ["course-notes"] }, "PUT");
     expect((await waitForJob(((await replaced.json()) as { jobId: string }).jobId)).state).toBe("failed");
+    await expect.poll(() => server.apps!.isBusy(notesId)).toBe(false);
     runtime.failApply = undefined;
     const kept = (await (await api("/api/apps/notes")).json()) as { knowledge: { bases: { name: string }[] } };
     expect(kept.knowledge.bases.map((base) => base.name)).toEqual(["recipes"]);
@@ -655,7 +658,7 @@ describe("deleting a knowledge base while the owner changes its apps", () => {
     }
     // The grants are exactly one change's, never a mix of both, and they are what vault runs with.
     const saved = await grantsOf("vault");
-    expect([["second"], ["third"]]).toContainEqual(saved);
+    expect(saved).toEqual(["third"]);
     expect(lastApply("vault").knowledge!.bases).toEqual(saved);
   });
 

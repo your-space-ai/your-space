@@ -62,7 +62,8 @@ whose removal didn't finish, is removed instead of restarted. This can't be undo
 
 If an app can't restart without the knowledge base, Your Space keeps the knowledge base and its
 files, the app keeps it too, and the message names the app. Fix the app, then delete the knowledge
-base again. If Your Space stops during a deletion, the knowledge base and its files stay, and the
+base again. If Your Space stops before removing the volume, its files stay. If it stops after removing
+the volume but before clearing the database record, the base can still appear with its files gone. The
 running apps it was taken from restart without its folder once Your Space is back, or are removed if
 you asked to remove them; delete it again. A stopped app keeps the folder until it next starts, or
 until you delete the knowledge base again, which starts it without the folder.
@@ -81,15 +82,16 @@ knowledge: { path: /knowledge }   # path is optional; /knowledge is the default
 ```
 
 Your Space mounts each knowledge base the owner gives the app at `<path>/<name>` in its interface
-service. The app finds them by listing `<path>`. The path must be absolute, isn't `/`, and names no
+service. Listing `<path>` also shows directories supplied by the app image or its own volume.
+A directory name alone does not establish that the owner granted a knowledge base. The path must be absolute, isn't `/`, and names no
 `..`. It is at most 8 folders deep, each 1 to 64 letters, digits, dots, dashes and underscores,
 starting with a letter, digit or underscore. The app's own file can't mount anything at or inside it. See the
 [kit format](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/contracts/kit-format.md).
 
 `<path>` itself only holds the knowledge bases' folders: it isn't storage. Unless the image has that
 folder, Docker makes it in the container, owned by root with mode `0755`, so an app that doesn't run
-as root can't write there, and anything an app writes there beside the folders is lost whenever the
-container is recreated, as when the owner changes its knowledge bases. An app that keeps files at the
+as root can't write there, and writes beside the folders survive container recreation only if the path is under
+one of the app's persistent volumes. An app that keeps files at the
 root of the folder it opens, as Obsidian keeps a vault's `.obsidian` settings, needs a path inside one
 of its own volumes, such as `knowledge: { path: /config/vault }` with a volume at `/config`. There
 too, Docker makes the folder owned by root with mode `0755` when the volume doesn't have it, so an
