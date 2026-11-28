@@ -10,10 +10,10 @@ import { app } from "../src/db/schema.ts";
 import { activity, dashboard, hash, identity, transaction } from "../src/agents/store.ts";
 import { bind, createAgent, grant, manageKey } from "../src/agents/owner.ts";
 import { decide, discover, invoke, requestOutcome } from "../src/agents/invoke.ts";
-import { dispatchAppAction } from "../src/agents/transport.ts";
+import { dispatchAppAction, resolveAppTarget } from "../src/agents/transport.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 
-vi.mock("../src/agents/transport.ts", () => ({ dispatchAppAction: vi.fn() }));
+vi.mock("../src/agents/transport.ts", () => ({ dispatchAppAction: vi.fn(), resolveAppTarget: vi.fn() }));
 let t: TestDatabase;
 let agent: string, installation: string, owner: string, verifier: string, credentialId: string;
 const records = "synthetic-record-key";
@@ -72,6 +72,7 @@ beforeEach(async () => {
     credentialId = cred.id;
     await bind(c, installation, { revision: 0, credentials: { records, setup: admin } }, key);
   });
+  vi.mocked(resolveAppTarget).mockReset().mockResolvedValue("127.0.0.1:1234");
   vi.mocked(dispatchAppAction).mockReset().mockResolvedValue({ status: 200, body: item, usable: true });
 });
 afterEach(async () => {
@@ -122,6 +123,13 @@ it("reaches nothing without a grant, then the whole API with the grant's key, as
   expect(JSON.stringify(await transaction(t.db, (c) => activity(c, owner)))).not.toContain("limit=2");
 });
 
+it("lists an authorized stopped app as unavailable", async () => {
+  await setGrant({ credential: "records" });
+  await t.pool.query("update app set state='stopped' where id=$1", [installation]);
+  const listed = await transaction(t.db, async (c) => discover(c, await identity(c, verifier)));
+  expect(listed.apps[0]).toMatchObject({ installationId: installation, available: false, reason: "The app is not running." });
+});
+
 it("sends only the grant's key, never another bound key back, and keeps a grant across a key replacement", async () => {
   await setGrant({ credential: "setup" });
   await invoke(t.db, key, verifier, call("POST", "/rest/metadata/fields", { name: "stage" }));
@@ -150,15 +158,10 @@ it("sends only the grant's key, never another bound key back, and keeps a grant 
 
 it("never sends a call with a key replaced after the call was admitted", async () => {
   await setGrant({ credential: "records" });
-  const query = t.db.$client.query.bind(t.db.$client);
-  const spy = vi.spyOn(t.db.$client, "query").mockImplementation((async (text: unknown, values?: unknown) => {
-    // Just before sending, the owner replaces the key the call was admitted with.
-    if (typeof text === "string" && text.startsWith("select credential from agent_credential where app_id=$1 and name=$2")) {
-      spy.mockRestore();
-      await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), credentials: { records: records + "-new" } }, key));
-    }
-    return query(text as string, values as unknown[]);
-  }) as never);
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), credentials: { records: records + "-new" } }, key));
+    return "127.0.0.1:1234";
+  });
   const outcome = await invoke(t.db, key, verifier, call("POST", "/rest/items", { name: "x" }));
   expect(outcome).toEqual({ id: outcome.id, status: "stale" });
   expect(dispatchAppAction).not.toHaveBeenCalled();
@@ -324,7 +327,7 @@ it("isolates two agents and two apps through discovery, calls and request outcom
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: [{ degrees: 19 }], usable: true });
   const outcome = await invoke(t.db, key, other.verifier, { installationId: sensor, method: "GET", path: "/observations" });
   expect(outcome).toMatchObject({ status: "succeeded", result: [{ degrees: 19 }] });
-  expect(dispatchAppAction).toHaveBeenCalledWith(expect.objectContaining({ path: "/observations", headers: { Authorization: "Bearer sensor-fixture" } }));
+  expect(dispatchAppAction).toHaveBeenCalledWith(expect.objectContaining({ path: "/observations", headers: { Authorization: "Bearer sensor-fixture" } }), "127.0.0.1:1234");
   await expect(requestOutcome(t.db, verifier, outcome.id, key)).rejects.toMatchObject({ status: 403 });
   const { events } = await transaction(t.db, (c) => activity(c, owner));
   expect(events.find((event) => event.id === outcome.id)).toMatchObject({ installationId: sensor, actionId: "GET /observations", status: "succeeded" });
