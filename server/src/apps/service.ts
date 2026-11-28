@@ -1365,6 +1365,11 @@ export class AppsService {
         release();
         return false;
       }
+      if (now.desired === "running" && !runningIn(await this.runtime.apps(), row.name)) {
+        // The app stopped during the mount scan. Leave its state and any restart to the next reconcile.
+        release();
+        return true;
+      }
       const wait = retry ? Math.min(retry.wait * 2, UNMOUNT_RETRY_MAX_MS) : UNMOUNT_RETRY_MS;
       const waitFromNow = () => this.unmounting.set(row.id, { at: Date.now() + wait, wait });
       waitFromNow();

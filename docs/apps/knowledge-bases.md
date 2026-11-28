@@ -88,8 +88,8 @@ A directory name alone does not establish that the owner granted a knowledge bas
 starting with a letter, digit or underscore. The app's own file can't mount anything at or inside it. See the
 [kit format](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/contracts/kit-format.md).
 
-`<path>` itself only holds the knowledge bases' folders: it isn't storage. Unless the image has that
-folder, Docker makes it in the container, owned by root with mode `0755`, so an app that doesn't run
+`<path>` itself only holds the knowledge bases' folders: it isn't storage. With no grants, the path can be absent. Treat a missing path (ENOENT) when listing it as an empty selection.
+When mounting a base, Docker creates a missing parent folder in the container, owned by root with mode `0755`, so an app that doesn't run
 as root can't write there, and writes beside the folders survive container recreation only if the path is under
 one of the app's persistent volumes. An app that keeps files at the
 root of the folder it opens, as Obsidian keeps a vault's `.obsidian` settings, needs a path inside one

@@ -124,7 +124,7 @@ const send = (path: string, body: unknown, method = "POST") => api(path, { metho
 async function waitForJob(jobId: string): Promise<{ state: string; error: string | null }> {
   for (let i = 0; i < 100; i++) {
     const job = (await (await api(`/api/jobs/${jobId}`)).json()) as { state: string; error: string | null };
-    if (job.state !== "running") return job;
+    if (job.state === "succeeded" || job.state === "failed") return job;
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error("The job didn't finish.");
@@ -310,8 +310,12 @@ describe("giving knowledge bases to apps", () => {
     expect(added.status).toBe(202);
     expect((await waitForJob(((await added.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
     expect(lastApply("notes").knowledge).toEqual({ path: "/knowledge", bases: ["course-notes", "recipes"] });
+    const notesId = await appId("notes");
+    await expect.poll(() => server.apps!.isBusy(notesId)).toBe(false);
     const removed = await send("/api/apps/notes/knowledge", { bases: ["recipes"] }, "PUT");
-    await waitForJob(((await removed.json()) as { jobId: string }).jobId);
+    expect(removed.status).toBe(202);
+    expect((await waitForJob(((await removed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    await expect.poll(() => server.apps!.isBusy(notesId)).toBe(false);
     expect(lastApply("notes").knowledge).toEqual({ path: "/knowledge", bases: ["recipes"] });
     expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: await appId("notes"), knowledgeBase: "course-notes" }]);
   });

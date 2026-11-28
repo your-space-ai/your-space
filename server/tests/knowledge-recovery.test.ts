@@ -215,6 +215,7 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
     await untilCutOff("atlas", before);
     runtime.cutOff = false;
     // Its containers stopped with Your Space, and still mount it.
+    const beforeExit = await runtime.apps();
     runtime.running.set("ys-atlas", [
       { name: "web", role: "app", state: "exited", exitCode: 0 },
       { name: "ys-egress", role: "egress", state: "exited", exitCode: 0 },
@@ -222,6 +223,8 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
     expect((await runtime.knowledgeUsers("maps")).apps).toEqual(["atlas"]);
 
     const apps = await restart();
+    // The first scan still saw the app running. Under the hold its last container has exited.
+    vi.spyOn(runtime, "apps").mockResolvedValueOnce(beforeExit);
     await apps.reconcile();
     await settled(apps, "atlas");
     expect(applies("atlas").length).toBe(before + 1);
