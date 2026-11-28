@@ -481,6 +481,25 @@ describe("updating an installed app in place", () => {
       expect(job.error).toContain("restarted during the startup check");
     });
 
+    it("lets a one-time migration finish during the steady period", async () => {
+      await install();
+      const apps = runtime.apps.bind(runtime);
+      let polls = 0;
+      vi.spyOn(runtime, "apps").mockImplementation(async () => {
+        const report = await apps();
+        if (runtime.calls.filter((c) => c.method === "apply").at(-1)?.spec?.env.ADDED) {
+          const completed = polls++ > 0;
+          for (const app of report) app.services = [...app.services, {
+            name: "migrate", role: "app", startedAt: "one-start", state: completed ? "exited" : "running", completed,
+          }];
+        }
+        return report;
+      });
+      publish(NEXT, failing());
+      expect((await server.apps!.job((await update()).jobId)).state).toBe("succeeded");
+      expect(polls).toBeGreaterThan(1);
+    });
+
     it("retries the completion write without replacing a healthy candidate", async () => {
       const id = await install();
       await t.pool.query(`create sequence fail_once;

@@ -1217,8 +1217,11 @@ export class AppsService {
       const found = stateFromServices(services);
       if (exited && found.state === "running") return { ok: false, reason: `${exited.name} stopped.` };
       if (found.state === "running") {
-        const current = services.filter((s) => s.role === "app" && !s.completed).map((s) => `${s.name}:${s.startedAt ?? ""}`).sort();
-        if (starts && !isDeepStrictEqual(starts, current)) return { ok: false, reason: "An app service restarted during the startup check." };
+        const appServices = services.filter((s) => s.role === "app");
+        const instance = (s: ServiceState) => `${s.name}:${s.startedAt ?? ""}`;
+        const current = appServices.filter((s) => !s.completed).map(instance).sort();
+        const completed = new Set(appServices.filter((s) => s.completed).map(instance));
+        if (starts && !isDeepStrictEqual(starts.filter((previous) => !completed.has(previous)), current)) return { ok: false, reason: "An app service restarted during the startup check." };
         starts = current;
         since ??= Date.now();
         if (Date.now() - since >= steadyMs) return { ok: true, reason: "" };

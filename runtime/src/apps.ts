@@ -614,10 +614,11 @@ export async function listApps(settling?: string): Promise<{ project: string; ap
       service.startedAt = detail.State.StartedAt;
     }
     if (c.State === "exited" || c.State === "dead" || c.State === "restarting") {
-      const detail = await engineJson<{ State: { ExitCode: number; OOMKilled: boolean }; HostConfig?: { RestartPolicy?: { Name?: string } } }>(
+      const detail = await engineJson<{ State: { ExitCode: number; OOMKilled: boolean; StartedAt?: string }; HostConfig?: { RestartPolicy?: { Name?: string } } }>(
         "GET",
         `/containers/${c.Id}/json`,
       );
+      if (app === settling && detail.State.StartedAt) service.startedAt = detail.State.StartedAt;
       service.exitCode = detail.State.ExitCode;
       service.oomKilled = detail.State.OOMKilled;
       // Every other service is restarted until it is stopped, so only one that runs once can finish.
