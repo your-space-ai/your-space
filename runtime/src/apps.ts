@@ -763,26 +763,13 @@ export async function holdingKnowledge<T>(name: string, hold: "sync" | "delete",
   }
 }
 
-/**
- * Removes the sync's step containers that a runtime manager left behind: one that stopped mid-step,
- * or a step whose removal failed. Their environment holds the remote's client secret and token. With
- * a name, only that knowledge base's, and only those that don't run; without one, all of this
- * installation's, running or not, as when the runtime manager starts, except a knowledge base's that
- * this process holds, whose steps are its own.
- */
-export function deleteKnowledge(name: string): Promise<void> {
-  return changeVolume(name, () => deleteKnowledgeNow(name));
-}
-
-async function deleteKnowledgeNow(name: string): Promise<void> {
-  if (!(await knowledgeOf(name))) return;
-  const volume = knowledgeVolume(INSTALLATION, name);
-  await removeLeftInits(volume);
-  const users = await mountedBy(volume);
-  if (users.some((c) => c.Labels["ai.your-space.role"] === "knowledge-sync")) {
-    throw new EngineError(`The knowledge base ${name} is syncing, so it can't be deleted until the sync finishes.`, 409);
-  }
-  return left.length;
+/** Holds every one of the knowledge bases for the sync, or none when one is held; answers the release. */
+export function holdKnowledgeBases(names: string[]): () => void {
+  for (const name of names) refuseHeld(name);
+  for (const name of names) knowledgeHolds.set(name, "sync");
+  return () => {
+    for (const name of names) if (knowledgeHolds.get(name) === "sync") knowledgeHolds.delete(name);
+  };
 }
 
 /** A knowledge base's rclone, a service of the sync's Compose project. */
@@ -823,26 +810,28 @@ export async function knowledgeUsers(name: string): Promise<{ apps: string[]; sy
  * it was given to, and applies them again.
  */
 export function deleteKnowledge(name: string): Promise<void> {
-  return holdingKnowledge(name, "delete", async () => {
-    // A sync state volume Your Space didn't make stops the deletion before anything is deleted.
-    const state = await knowledgeStateOf(name);
-    const found = await knowledgeOf(name);
-    if (!found) return state ? removeKnowledgeState(name) : undefined;
-    const volume = knowledgeVolume(INSTALLATION, name);
-    await removeLeftInits(volume);
-    const users = await mountedBy(volume);
-    if (users.some((c) => c.Labels["ai.your-space.role"] === "knowledge-sync")) {
-      throw new EngineError(`The knowledge base ${name} is still synced, so it can't be deleted until its sync is stopped.`, 409);
-    }
-    const names = () => [...new Set(users.map((c) => c.Labels["ai.your-space.app"] ?? c.Names[0]?.replace(/^\//, "") ?? c.Id.slice(0, 12)))].join(", ");
-    if (users.length > 0) throw new EngineError(`The knowledge base ${name} is still mounted by ${names()}, so it can't be deleted yet.`, 409);
-    // Its sync state first: a deletion that fails after it keeps the knowledge base with its files,
-    // whose next sync asks for a resync, rather than a knowledge base whose files are gone.
-    if (state) await removeKnowledgeState(name);
-    const answer = await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`);
-    if (answer.status === 409) throw new EngineError(`The knowledge base ${name} is still in use, so it can't be deleted yet.`, 409);
-    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
-  });
+  return holdingKnowledge(name, "delete", () => changeVolume(name, () => deleteKnowledgeNow(name)));
+}
+
+async function deleteKnowledgeNow(name: string): Promise<void> {
+  // A sync state volume Your Space didn't make stops the deletion before anything is deleted.
+  const state = await knowledgeStateOf(name);
+  const found = await knowledgeOf(name);
+  if (!found) return state ? removeKnowledgeState(name) : undefined;
+  const volume = knowledgeVolume(INSTALLATION, name);
+  await removeLeftInits(volume);
+  const users = await mountedBy(volume);
+  if (users.some((c) => isSyncContainer(c, name))) {
+    throw new EngineError(`The knowledge base ${name} is still synced, so it can't be deleted until its sync is stopped.`, 409);
+  }
+  const names = () => [...new Set(users.map((c) => c.Labels["ai.your-space.app"] ?? c.Names[0]?.replace(/^\//, "") ?? c.Id.slice(0, 12)))].join(", ");
+  if (users.length > 0) throw new EngineError(`The knowledge base ${name} is still mounted by ${names()}, so it can't be deleted yet.`, 409);
+  // Its sync state first: a deletion that fails after it keeps the knowledge base with its files,
+  // whose next sync asks for a resync, rather than a knowledge base whose files are gone.
+  if (state) await removeKnowledgeState(name);
+  const answer = await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`);
+  if (answer.status === 409) throw new EngineError(`The knowledge base ${name} is still in use, so it can't be deleted yet.`, 409);
+  if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
 }
 
 /** Whether a knowledge base has sync state (journey 014); a volume of its name Your Space didn't make is refused. */

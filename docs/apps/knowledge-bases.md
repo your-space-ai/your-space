@@ -145,5 +145,7 @@ too, Docker makes the folder owned by root with mode `0755` when the volume does
 app that doesn't run as root needs the folder in the volume already, owned by its user, as when its
 image has the folder and Docker copies it into the new volume.
 
-Keeping a knowledge base in sync with a Google Drive folder is
-[planned](../roadmap.md#knowledge-bases).
+An app can run as any user, with any umask: Your Space owns the files in a knowledge base and lends
+them to the app, and the sync with Google Drive reads and changes whatever the app writes there,
+and writes files the app can change. Other apps given the same knowledge base can change the app's
+files only as their permissions allow.
