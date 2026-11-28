@@ -61,8 +61,15 @@ export function describeChanges(changes: Changes): string[] {
   return lines;
 }
 
-async function check(compose: Compose, app: string): Promise<Record<string, unknown>> {
-  return expectOk(await serverCommand(compose, "update-app", [app, "--check"]));
+type Review = Record<string, unknown> & { kit: { source: string; commit?: string }; changes: Changes };
+
+export function describeReview({ kit, changes }: Pick<Review, "kit" | "changes">): string {
+  const source = kit.commit ? `Kit at commit ${kit.commit.slice(0, 12)}: ${kit.source}` : `Kit: ${kit.source}`;
+  return [source, ...describeChanges(changes)].join("\n");
+}
+
+async function check(compose: Compose, app: string): Promise<Review> {
+  return expectOk(await serverCommand(compose, "update-app", [app, "--check"])) as Review;
 }
 
 export async function appCheckUpdate(ui: Ui, workdir: string, app: string): Promise<void> {
@@ -73,7 +80,7 @@ export async function appCheckUpdate(ui: Ui, workdir: string, app: string): Prom
       ui.success(`${app} is up to date with its kit.`);
       return;
     }
-    ui.note(describeChanges(review.changes as Changes).join("\n"), `An update for ${app} is available`);
+    ui.note(describeReview(review), `An update for ${app} is available`);
     ui.info(`Apply it with: your-space app update ${app} --review ${String(review.digest)}`);
   });
 }
@@ -88,7 +95,7 @@ export async function appUpdate(ui: Ui, workdir: string, app: string, flags: { r
       ui.result({ name: app, upToDate: true }, () => ui.success(`${app} is up to date with its kit.`));
       return;
     }
-    if (!ui.json) ui.note(describeChanges(review.changes as Changes).join("\n"), `An update for ${app}`);
+    if (!ui.json) ui.note(describeReview(review), `An update for ${app}`);
     const go = await ui.confirm({
       message: `Apply the displayed changes to ${app}?`,
       flag: "--yes",
