@@ -210,8 +210,9 @@ app is up to date. `update` makes the review, prints it and asks before applying
 applies it with `--yes`; it waits for the job and reports the result or the rollback.
 
 Each review has a digest of everything it shows: the installed kit it was made against, the link
-the app will be checked at from then on, the candidate's kit and Compose commits, and its image
-digests. `check-update` prints it. An agent that
+the app will be checked at from then on, the candidate's kit and Compose commits, the image
+digests, the reported changes, the stored settings and the publishing choice at review time.
+`check-update` prints the digest alongside the review and never reveals stored secrets. An agent that
 applies what it read later passes it as `--review`; `update` makes the review again and is refused,
 so the agent checks again, when its digest differs, as when another update was applied, the branch
 moved or an image tag now names another digest. The review shows the link the update stores as the
