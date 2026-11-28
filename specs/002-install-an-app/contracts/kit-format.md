@@ -19,12 +19,8 @@ exactly `source.commit`, never at a branch's latest commit, and records it. A ki
 the kit's commit when the owner reviews the install, even a link to a branch such as
 `blob/main/kit.yaml`, and the review and the install use exactly that kit. A kit in the same
 repository as its Compose file names an earlier commit than its own, since a file can't contain the
-commit it is in: commit the Compose file, then the kit that names that commit. A newer kit, or a kit
-that pins a newer Compose commit, reaches an installed app only when the owner chooses to install it;
-nothing follows a branch by itself. Your Space doesn't yet show that a newer kit exists: offering it
-as an update the owner chooses to install is on the [roadmap](../../../docs/roadmap.md). (The
-exception for **Update installed app** in a repository the owner manages, journey 011, left with
-managed repositories on 2026-11-23.)
+commit it is in: commit the Compose file, then the kit that names that commit. An installed app stays on its pinned kit until the owner reviews and applies a newer kit
+at the same location ([journey 019](../../019-kit-updates/spec.md)).
 Only a kit given with a Compose file on this machine leaves out `source`, since that file is the
 app's Compose file.
 
