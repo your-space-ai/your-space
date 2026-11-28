@@ -75,12 +75,9 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   set the OAuth app to *In production*: an app left in *Testing* gets refresh tokens that expire
   after seven days. Other rclone remotes are accepted direction, each listed only once it passes the
   same both-sides-edit and conflict check.
-- **Links sync as links (2026-11-26).** rclone's `links` option is set on the knowledge base's side
-  of every sync, so a symbolic link is never followed out of the knowledge base: it is kept in Drive
-  as a small `<name>.rclonelink` file holding the link's target, and such a file from Drive becomes
-  a link here. A Drive folder at the path of a link out of the knowledge base stops it, naming the
-  path, until the owner removes the folder or the link (see **Links**). The owner adopted this once
-  it was checked against the pinned stock rclone.
+- **Skip links in both directions (2026-11-28).** Keep rclone's local traversal protection and
+  exclude its link representation. This supersedes the decision to transfer links on 2026-11-26.
+  See **Links** for the difference between an excluded link and a real folder at its path.
 - **Taking a knowledge base away finishes after a restart (2026-11-26).** The owner asked for a
   guarantee that it finishes when Your Space is back. Your Space compares the knowledge bases each
   running app's containers mount, as the runtime manager reports them, with the app's grants, and
@@ -207,41 +204,22 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   are in the Drive, so following it would copy files from outside the chosen folder into the
   knowledge base. The OAuth scope is `drive`, because with `drive.file` rclone sees only the files it
   created itself, not those already in the folder. Empty folders sync too.
-- **Links.** Every fs rclone is given on the knowledge base's side, the knowledge base itself and
-  its backup folders, is `:local,links:<path>` (2026-11-26). A symbolic link an app makes in the
-  knowledge base syncs to Drive as a `<name>.rclonelink` file holding the link's target, and a
-  `.rclonelink` file in the Drive folder becomes a link here, with whatever target it holds. rclone
-  never writes through a link that leads out of the knowledge base, or through any absolute link:
-  - A Drive folder at such a link's path, or under it, stops the knowledge base with its own reason
-    (`link`), naming the path. Nothing is written where the link leads, such as the knowledge base's
-    own sync state. bisync then needs a resync, and Your Space doesn't run one by itself for it.
-  - An empty Drive folder there stops it the same way. rclone reports that run as successful and
-    logs no error, keeping it only in the job's stats, so for a run that succeeded the server reads
-    those too: when rclone's last error says the path escapes from its parent, the knowledge base
-    stops with `link`, naming the path, whatever bisync reported (default picked 2026-11-26).
-  - It stays stopped until the owner removes the Drive folder, or removes the link here and its
-    `.rclonelink` file in Drive, which would otherwise bring the link back, then chooses
-    **Resync**. A resync while the folder and the link are both there stops the same way.
-  - A Drive file at a link's path never writes into the link's target. It replaces the link here, as
-    when the link's `.rclonelink` file in Drive is replaced by a file of the link's own name. rclone
-    then can't keep the replaced link in the run's backups, so that run fails and stops (`resync`),
-    with the Drive file on both sides; **Resync** syncs again (checked on rclone 1.75.2). This holds
-    because the backups are on a mount of their own: with them on the knowledge base's own mount,
-    rclone moves the new file into the backups instead, reports success, and the next run deletes it
-    in Drive.
-  - The one link rclone follows is a link written relative to where it is, to a folder in the
-    knowledge base itself (default picked 2026-11-26). A Drive folder at its path is written into
-    the folder it leads to, still inside the knowledge base, and later runs move those files to that
-    folder in Drive too. No link is ever followed out of the knowledge base.
-  - A file, not a link, whose name ends in `.rclonelink` is read as a link of the name without the
-    suffix, so it stops the sync until it is renamed (checked on rclone 1.75.2, open question
-    below): by the app that made it, by another app that can write in its folder, or by the owner on
-    the machine Your Space runs on. Nothing is deleted or overwritten on either side. A normal run
-    fails while listing, before anything changes, and the next run tries again a minute later;
-    the page shows rclone's error, which names the file's path without the suffix. A resync, as the
-    first run after connecting is, copies the other files and then stops (`resync`), and **Resync**
-    stops the same way. When a link of the name without the suffix is there too, the file is skipped
-    and the link syncs as above, until that link is gone.
+- **Links.** Use `:local,links:<path>` for the knowledge base and its backups. Every bisync run
+  includes the standard filter `- *.rclonelink` alongside the marker rules. This skips local links
+  (including internal and dangling links), Drive link representations and ordinary files with that
+  suffix. Existing excluded entries stay on their respective sides. Apps sharing the volume can
+  still use links created locally.
+  - A previously synced regular file renamed to an excluded name or replaced by a link disappears
+    from the listing under its old name. A normal run can delete the old Drive file under the
+    usual deletion limit. Filtering does not preserve the old name.
+  - A real Drive folder has its own path in the listing. If it collides with an absolute local
+    link or one leading outside the knowledge base, the run stops with `link`, naming the path.
+    This includes an empty folder whose error rclone reports only in job stats. Remove or rename
+    the local link, then choose **Resync** to bring the folder here. Other Drive changes may
+    already have completed.
+  - A real Drive folder colliding with a relative link to a directory inside the knowledge base
+    can write files into the target. A later run can upload them at the target's path in Drive.
+    A real Drive file at a local link's name can replace the link with a regular file.
 - **The sync containers.** One container for each synced knowledge base, run by the runtime
   manager for Your Space: the stock rclone image running `rclone rcd`, as root in the container
   with only `DAC_OVERRIDE` and `FOWNER` (see **Files the sync reads and writes**), every other
@@ -353,15 +331,10 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
   start finishes it, resyncing by itself if bisync needs that.
 - Two synced knowledge bases sync through containers of their own, each mounting only its own
   knowledge base, sync state and socket's folder.
-- A link an app makes in a synced knowledge base is in the fixture remote as a `.rclonelink` file,
-  and a `.rclonelink` file added there becomes a link. A link out of the knowledge base is never
-  followed: an app links to the knowledge base's own sync state and the fixture remote has a folder
-  at the link's path; the run stops with reason `link`, naming the path, nothing is written into the
-  sync state, and Your Space runs no resync of its own. With the link and its `.rclonelink` file
-  removed, **Resync** syncs again. An empty folder at the link's path stops the run the same way.
-- A link's `.rclonelink` file in the fixture remote replaced by a file of the link's name: that run
-  doesn't read as synced, the file is in the knowledge base and the remote, and **Resync** syncs
-  again.
+- Internal and external links and ordinary files ending in `.rclonelink` stay on their original
+  side across resync and repeated normal runs. Ordinary files flow both ways. A real fixture folder
+  colliding with an absolute link stops with `link` even when empty. Its target stays untouched.
+  After the local link is removed, **Resync** brings down the real folder.
 - The token is in no file in the sync containers' volumes, and in no container's environment or
   configuration (`docker inspect`). Restart a knowledge base's sync container: it syncs again once
   the server has created its remote again.
@@ -405,7 +378,7 @@ order.
   link to a folder, so an app given one knowledge base could link to where another was mounted in
   the shared container and have a sync write into it, or over its sync state. And connecting or
   disconnecting any knowledge base changed the container's mounts, so it was recreated and every run
-  under way was stopped. Links now sync as links, and the container for each stays as defence in
+  under way was stopped. The local backend retains its traversal checks, and the container for each stays as defence in
   depth.
 - **rclone's default for links, or refusing a run while the knowledge base has a link to a folder**
   (2026-11-26). Not chosen, at the owner's decision. By default rclone skips a link when it reads the
@@ -437,11 +410,6 @@ These are recorded, not scheduled. Each is opt-in, so a v1 kit never breaks.
 - Which of Google's redirect addresses work for each way Your Space is reached (`localhost`, an HTTPS
   domain, a private address), and what the guide says for the ones Google refuses.
 - Per-knowledge-base size limits, and how a first sync of a large folder shows progress.
-- A file, not a link, named with `.rclonelink` at the end stops the sync until it is renamed (see
-  **Links**). An app can make one whatever its permissions, but only an app that can write in its
-  folder, or the owner on the machine Your Space runs on, can rename it. Whether Your Space should
-  sync such a file, skip it, or stop with a reason of its own that names it, is the owner's to
-  decide; no fixture-remote acceptance case is added for it until then.
 - The Obsidian kit's Compose file: a kit pins a public Compose file, and the image's maintainers
   publish none. [Journey 015](../015-private-sources/spec.md) lets a kit pin a Compose file in a
   private repository; until it lands, the Obsidian demo waits.

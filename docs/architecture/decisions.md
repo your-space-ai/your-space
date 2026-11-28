@@ -154,20 +154,15 @@ knowledge base. [Journey 014](https://github.com/your-space-ai/your-space/blob/m
   only its own knowledge base, its sync state and its own socket's folder. This supersedes one
   container for all synced knowledge bases (2026-11-25): without `links`, rclone wrote through a
   symbolic link to a folder, so in a shared container an app given one knowledge base could have a
-  sync write into another app's knowledge base. Since links sync as links (below), the container
+  sync write into another app's knowledge base. The container
   for each stays as defence in depth: it limits what any run can reach. Connecting or disconnecting
   one knowledge base now leaves the others' runs alone.
-- **Links sync as links (owner decision, 2026-11-26).** rclone's `links` option is set on the
-  knowledge base's side of every sync (`:local,links:<path>`), so a symbolic link is never followed
-  out of the knowledge base: Drive keeps it as a small `<name>.rclonelink` file holding its target,
-  and such a file from Drive becomes a link. A Drive folder at the path of a link out of the
-  knowledge base, or of any absolute link, stops that knowledge base with its own reason naming the
-  path, and nothing is written where the link leads; it waits for the owner to remove the folder, or
-  the link and its `.rclonelink` file, and choose Resync. This supersedes rclone's default, which
-  wrote through a link to a folder, so an app could have a sync write into its knowledge base's own
-  sync state; refusing every run while a knowledge base has a link to a folder was not chosen. A
-  relative link to a folder inside the knowledge base is still followed, and what it leads to stays
-  in the knowledge base. Checked against the pinned rclone 1.75.2.
+- **Skip links during sync (owner decision, 2026-11-28).** Keep rclone's local `links` option
+  for traversal protection. Apply `- *.rclonelink` in both directions to exclude all link
+  representations and ordinary files with that suffix. This supersedes transferring link targets
+  as files (2026-11-26). A colliding real Drive folder is still included. An absolute or escaping
+  local link at its path stops sync for the owner. A relative directory link within the knowledge
+  base can redirect the write there. See journey 014 for recovery and deletion semantics.
 - **Stopping and recovery (owner decisions, 2026-11-26).** Stopping Your Space stops each sync
   container with SIGINT, bisync's graceful shutdown, so a run under way saves its state and the next
   run carries on from it. An interrupted run is recorded as failed, as it may have changed files;
@@ -223,14 +218,7 @@ knowledge base. [Journey 014](https://github.com/your-space-ai/your-space/blob/m
   between them is deleted on the other side too (v1). Kept: creating a knowledge base fails when the
   container that set up its folder can't be removed, and connecting one is refused with `503` when
   apps run on another engine than Your Space's server (`YS_ENGINE_SOCKET`), since the server and the
-  sync containers share the sockets' volume. Defaults picked under the owner's "pick sensible
-  defaults": a relative link to a folder inside the knowledge base is followed, so a Drive folder at
-  its path lands in that folder, and no link is followed out of it; an empty Drive folder at a
-  link's path stops the knowledge base with `link` too, though rclone reports that run as
-  successful; and a Drive file that replaces a link's `.rclonelink` file replaces the link here, and
-  that run stops rather than read as synced. That last case relies on the backups being on a mount
-  of their own: on the knowledge base's own mount, rclone moves the new file into the backups,
-  reports success, and the next run deletes it in Drive.
+  sync containers share the sockets' volume.
 - **Google Drive first, with the operator's own OAuth client.** rclone's shared client ID stops
   working during 2026 ([rclone Drive docs](https://rclone.org/drive/)). The token is encrypted with
   the data key and moved when the data key changes, as
