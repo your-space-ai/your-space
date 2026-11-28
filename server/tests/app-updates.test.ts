@@ -312,6 +312,20 @@ describe("updating an installed app in place", () => {
     await settle();
   });
 
+  it("publishes for the first time with one available database connection", async () => {
+    const id = await install();
+    const [row] = await t.db.select().from(app).where(eq(app.id, id));
+    const held = await Promise.all(Array.from({ length: 9 }, () => t.pool.connect()));
+    try {
+      const { jobId } = await server.apps!.updatePublish("notes", { port: 8123 }, row!.installedBy);
+      expect(jobId).toBeTruthy();
+    } finally {
+      for (const client of held) client.release();
+    }
+    await settle();
+    expect((await t.db.select().from(app).where(eq(app.id, id)))[0]?.publish?.port).toBe(8123);
+  });
+
   it("checks the update with the published link's address, as the app runs with it", async () => {
     const id = await install();
     await t.db.update(app).set({ publish: { port: 8123, bind: "127.0.0.1", link: "https://notes.example.test" } }).where(eq(app.id, id));
