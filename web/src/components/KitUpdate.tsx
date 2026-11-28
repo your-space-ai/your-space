@@ -87,7 +87,7 @@ export function useKitUpdate(d: AppDetail) {
   });
   const cached = review ?? (auto.data && !("skipped" in auto.data) ? auto.data : null);
   const found = cached?.changes.kit.from === d.kitSource ? cached : null;
-  const available = found ? !found.upToDate : d.update?.available === true;
+  const available = d.update?.available ?? (found ? !found.upToDate : false);
   return { fromGithub, found, available, open, setOpen, check, setReview, autoError: auto.error };
 }
 
@@ -147,7 +147,7 @@ export function KitUpdatePanel({ detail: d, state, onStarted }: { detail: AppDet
       ) : null}
       {!check.isPending && check.data?.upToDate ? <p className="muted small">Up to date with its kit.</p> : null}
       {!found && d.update?.error ? <p className="muted small">The last check for an update failed: {d.update.error}</p> : null}
-      {open && found && !found.upToDate ? (
+      {open && available && found && !found.upToDate ? (
         <div className="update-changes">
           <p>
             <strong>This update changes:</strong>
