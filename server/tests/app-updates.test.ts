@@ -32,6 +32,7 @@ describe("updating an installed app in place", () => {
   let answerExtra: (at: string) => Response | undefined;
   /** Repositories GitHub shows only to the connection's token. */
   let hidden: Record<string, string[]>;
+  let revoked: Set<string>;
   let calls: { url: string; authorization: string | null }[];
 
   beforeEach(async () => {
@@ -39,6 +40,7 @@ describe("updating an installed app in place", () => {
     head = COMMIT;
     answerExtra = () => undefined;
     hidden = {};
+    revoked = new Set();
     calls = [];
     files = {
       [`ys-fixtures/notes@${COMMIT}/compose.yaml`]: COMPOSE,
@@ -51,6 +53,7 @@ describe("updating an installed app in place", () => {
       if (String(input).endsWith("/user")) return accounts.fetch(input, init);
       return fakeGithub(files, {
         private: hidden,
+        refused: revoked,
         calls: calls as never,
         answer: (url, token) => {
           if (hidden["ys-fixtures/catalog"] && token !== TOKEN && url.pathname.startsWith("/repos/ys-fixtures/catalog/")) return undefined;
@@ -396,6 +399,17 @@ describe("updating an installed app in place", () => {
     expect((await api("/api/apps/notes/update", { previewId: check.json.previewId })).status).toBe(202);
     await settle();
     expect((await t.db.select({ commit: app.commit }).from(app).where(eq(app.id, id)))[0]!.commit).toBe(NEXT);
+  });
+
+  it("reports a revoked connection when following a previously public branch", async () => {
+    await install();
+    expect((await api("/api/github", { token: TOKEN }, "PUT")).status).toBe(200);
+    hidden = { "ys-fixtures/catalog": [TOKEN] };
+    revoked.add(TOKEN);
+    const check = await api("/api/apps/notes/update/check", {});
+    expect(check.status).toBe(409);
+    expect(check.json.error).toBe("token_refused");
+    expect(check.text).not.toContain(TOKEN);
   });
 
   it("lets only the signed-in owner check for and apply an update, never an agent's key", async () => {

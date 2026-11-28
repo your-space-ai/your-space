@@ -562,7 +562,7 @@ export class AppsService {
    * accepts, which is marked so the GitHub page shows Reconnect (decision 5). Each error's details
    * say which file it was, the kit or its Compose file.
    */
-  private async throughConnection(miss: SourceError, file: "kit" | "compose", read: (credential: SourceCredential) => Promise<SourceFile>): Promise<SourceFile> {
+  private async throughConnection<T>(miss: SourceError, file: "kit" | "compose", read: (credential: SourceCredential) => Promise<T>): Promise<T> {
     const reading = (await this.config.credentials?.reading()) ?? { state: "none" as const };
     if (reading.state === "none") {
       throw new AppError(404, "not_connected", `${miss.message} If the repository is private, connect GitHub with a token that can read it, then try again.`, { file });
@@ -575,7 +575,7 @@ export class AppsService {
         { file },
       );
     }
-    let found: SourceFile;
+    let found: T;
     try {
       found = await read(reading.credential);
     } catch (failure) {
@@ -1036,9 +1036,9 @@ export class AppsService {
     if (ref === "HEAD" || /^[0-9a-f]{40}$/.test(ref)) return head;
     const branch = await isBranch(pinned.repo, ref, github, fetcher);
     if (branch !== null) return branch ? own : head;
-    const reading = await this.config.credentials?.reading();
-    if (reading?.state === "ready" && await isBranch(pinned.repo, ref, github, fetcher, reading.credential)) return own;
-    return head;
+    const hidden = new SourceError(`GitHub does not show ${pinned.repo} without a connection.`, "not_found");
+    const connected = await this.throughConnection(hidden, "kit", (credential) => isBranch(pinned.repo!, ref, github, fetcher, credential));
+    return connected ? own : head;
   }
 
   private updateReviewOf(p: UpdatePreview) {

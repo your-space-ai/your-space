@@ -225,9 +225,9 @@ export async function isBranch(repo: string, ref: string, endpoints: GithubEndpo
   const res = await get(fetcher, `${endpoints.api}/repos/${repo}/branches/${encodeURIComponent(ref)}`, "application/vnd.github+json", credential);
   if (res.ok) return true;
   if (res.status === 404) {
-    if (credential) return false;
-    const visible = await get(fetcher, `${endpoints.api}/repos/${repo}/commits?per_page=1`, "application/vnd.github+json");
+    const visible = await get(fetcher, `${endpoints.api}/repos/${repo}/commits?per_page=1`, "application/vnd.github+json", credential);
     if (visible.ok || visible.status === 409) return false;
+    if (credential) throw refusal(visible, repo, credential);
     if (visible.status === 404) return null;
     if (rateLimited(visible)) throw new SourceError("GitHub is limiting requests from this machine. Try again in a few minutes.");
     throw new SourceError(`GitHub answered ${visible.status}. Try again later.`);
