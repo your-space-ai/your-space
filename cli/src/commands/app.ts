@@ -74,7 +74,7 @@ export async function appCheckUpdate(ui: Ui, workdir: string, app: string): Prom
       return;
     }
     ui.note(describeChanges(review.changes as Changes).join("\n"), `An update for ${app} is available`);
-    ui.info(`Apply it with: your-space app update ${app}`);
+    ui.info(`Apply it with: your-space app update ${app} --review ${String(review.digest)}`);
   });
 }
 
