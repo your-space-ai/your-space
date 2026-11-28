@@ -99,8 +99,9 @@ your-space app update <app>
 Compose file, images, settings and the internet hosts it may reach. `update` shows the same, asks,
 and applies it in place. The app keeps its volumes, publishing and agent access. Owner-set values stay for settings the kit keeps. The review lists removed settings and defaults that follow the new kit. The update
 waits up to 5 minutes for the app to run, and then for 10 seconds of running without a break. If it
-doesn't start, or stops within that time, the update is rolled back and the app starts again on the
-kit it ran before. After that, the update stays: an app that stops later isn't rolled back. What the
+doesn't start, or stops within that time, Your Space restores the previous kit and tries to start
+it. If that kit also fails to start, the app stays stopped and shows as failed. Once the updated
+app passes the startup check, the update stays even if the app stops later. What the
 new version did to the app's own data, such as a database migration, isn't undone. An update that
 adds a setting you must give isn't applied from the command line.
 
