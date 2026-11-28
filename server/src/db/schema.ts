@@ -345,6 +345,7 @@ export const agentRequest = pgTable(
     // Unset since 2026-11-23: Your Space keeps no operation ID (spec 017).
     operationId: text("operation_id"),
     fingerprint: text("fingerprint"),
+    appCredentialId: uuid("app_credential_id"),
     input: text("input"),
     result: text("result"),
     status: text("status").notNull(),

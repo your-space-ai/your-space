@@ -30,6 +30,7 @@ export function AgentAccessProblem({ app }: { app: { problem: AgentInstallation[
         Agent access is unavailable: this app's kit names no interface for Your Space to reach its API through.
       </p>
     );
+  if (app.problem === "no_access") return <p className="notice warning">This kit declares no agent access.</p>;
   if (app.problem !== "old_format") return null;
   return (
     <p className="notice warning">
@@ -46,7 +47,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const filled = Object.fromEntries(Object.entries(values).filter(([, value]) => value));
   const path = agentPath + "/installations/" + encodeURIComponent(app.id);
-  const bound = app.credentials.some((credential) => credential.bound);
+  const bound = app.hasBoundKeys;
   const label = (name: string, isBound: boolean) =>
     app.named
       ? isBound
@@ -106,29 +107,27 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
           </p>
           <div className="actions">
             <button disabled={action.busy || !Object.keys(filled).length}>Save keys</button>
-            {bound && (
-              <button
-                className="danger-outline"
-                type="button"
-                disabled={action.busy}
-                onClick={() => {
-                  if (window.confirm("Disconnect this app's keys for all agents? Revoke them in the app too."))
-                    void action.run(async () => {
-                      await api("PUT", path, {
-                        revision: app.revision,
-                        ...(app.named
-                          ? { credentials: Object.fromEntries(app.credentials.map(({ name }) => [name, null])) }
-                          : { credential: null }),
-                      });
-                      setValues({});
-                    }, "Keys disconnected.");
-                }}
-              >
-                Disconnect
-              </button>
-            )}
           </div>
         </form>
+      )}
+      {bound && (
+        <button
+          className="danger-outline"
+          type="button"
+          disabled={action.busy}
+          onClick={() => {
+            if (window.confirm("Disconnect this app's keys for all agents? Revoke them in the app too."))
+              void action.run(async () => {
+                await api("PUT", path, {
+                  revision: app.revision,
+                  disconnect: true,
+                });
+                setValues({});
+              }, "Keys disconnected.");
+          }}
+        >
+          Disconnect
+        </button>
       )}
       <ActionFeedback action={action} />
     </details>
@@ -171,7 +170,7 @@ export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentIns
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void save(credential || null);
+            if (!askPath) void save(credential || null);
           }}
         >
           {choices.length ? (
@@ -245,7 +244,8 @@ export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentIns
             </div>
           </fieldset>
           <div className="actions">
-            <button disabled={action.busy || !credential}>Save agent access</button>
+            {askPath && <p>Add the route or clear the path before saving access.</p>}
+            <button disabled={action.busy || !credential || !!askPath}>Save agent access</button>
             {grant && (
               <button type="button" className="danger-outline" disabled={action.busy} onClick={() => void save(null)}>
                 Remove access

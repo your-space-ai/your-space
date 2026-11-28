@@ -38,9 +38,9 @@ app installed from one shows that its agent access is unavailable until it runs 
 
 ## Bind the app's keys
 
-Open **Agents**, then **App connections**, choose the app and paste each key. Replacing a key keeps
-the agents that use it, with the same access, on the new key, and Your Space never uses the old one
-again: a call admitted with it and not yet sent isn't sent, and pending approvals go stale. Your
+Open **Agents**, then **App connections**, choose the app and paste each key. Replacing a key preserves its
+grants. The replacement key's role in the app determines what those agents can do. Pending approvals
+go stale. A call that passes the final key check before replacement may finish. Your
 Space can't revoke a key inside the app, so revoke the old key there too. **Disconnect** forgets the
 keys here; revoke them in the app as well.
 

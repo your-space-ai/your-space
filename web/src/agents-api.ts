@@ -15,7 +15,8 @@ export interface AgentInstallation {
   title?: string;
   source: string | null;
   /** Why agents can't reach the app: its stored kit is in the format before agent access per app. */
-  problem: "old_format" | null;
+  problem: "old_format" | "no_access" | "no_interface" | null;
+  hasBoundKeys: boolean;
   /** The path the app's API lives under. */
   api: string | null;
   /** The kit names its credentials. */

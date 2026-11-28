@@ -55,5 +55,7 @@ UPDATE agent_grant g SET asks = COALESCE((
   ), '[]'::jsonb)
   FROM app a WHERE a.id = g.app_id;
 --> statement-breakpoint
+ALTER TABLE agent_request ADD COLUMN app_credential_id uuid;
+--> statement-breakpoint
 -- A request pending under 017 names a route ID; it can't be approved as a call.
 UPDATE agent_request SET status='stale', input=NULL, revision=revision+1 WHERE status='pending';

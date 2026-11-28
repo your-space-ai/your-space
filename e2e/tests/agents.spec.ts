@@ -86,6 +86,7 @@ test("an agent granted an app reads and writes its API with the owner's key, ask
   await access.getByLabel("App key this agent uses").selectOption("service");
   await access.getByLabel("Method that asks").selectOption("DELETE");
   await access.getByLabel("Path that asks").fill("/items/*");
+  await expect(access.getByRole("button", { name: "Save agent access" })).toBeDisabled();
   await access.getByRole("button", { name: "Add" }).click();
   await access.getByRole("button", { name: "Save agent access" }).click();
   await expect(access.locator("summary")).toContainText("Uses the service key");

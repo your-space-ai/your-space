@@ -112,6 +112,7 @@ it("reaches nothing without a grant, then the whole API with the grant's key, as
   const decisions = await Promise.allSettled([approval(), approval()]);
   expect(decisions.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(dispatchAppAction).toHaveBeenCalledTimes(3);
+  await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), credentials: { setup: admin + "-2" } }, key));
   expect(await requestOutcome(t.db, verifier, pending.id, key)).toEqual({ id: pending.id, status: "succeeded", result: item });
 
   // Outside the API, or a path an app could read as another, is refused before anything is sent.
@@ -129,8 +130,11 @@ it("sends only the grant's key, never another bound key back, and keeps a grant 
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: { leaked: records }, usable: true });
   const read = await invoke(t.db, key, verifier, call("GET", "/rest/metadata/objects"));
   expect(read).toEqual({ id: read.id, status: "unknown" });
+  await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), credentials: { records: records + "-2" } }, key));
+  expect(await requestOutcome(t.db, verifier, read.id, key)).toEqual(read);
   // Replacing the key keeps the grant, on the new key.
   await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), credentials: { setup: admin + "-2" } }, key));
+  await expect(requestOutcome(t.db, verifier, read.id, key)).rejects.toMatchObject({ status: 403 });
   await invoke(t.db, key, verifier, call("GET", "/rest/metadata/objects"));
   expect(vi.mocked(dispatchAppAction).mock.calls.at(-1)?.[0]).toMatchObject({ headers: { Authorization: "Bearer " + admin + "-2" } });
   // Without its key bound, the grant is unavailable, and nothing falls back to the other key.
@@ -286,6 +290,18 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
   } finally {
     await server.close();
   }
+});
+
+it("can remove retained access and disconnect every stored key when the kit declares no access", async () => {
+  await setGrant({ credential: "records" });
+  await t.pool.query("update app set kit=kit-'agentAccess' where id=$1", [installation]);
+  const view = await transaction(t.db, (c) => dashboard(c, owner, key));
+  expect(view.installations[0]).toMatchObject({ id: installation, problem: "no_access", hasBoundKeys: true });
+  await setGrant({ credential: null });
+  await transaction(t.db, async (c) => bind(c, installation, { revision: await revisionOf(), disconnect: true }, key));
+  await t.pool.query("update app set kit=$2 where id=$1", [installation, JSON.stringify({ kit: 2, agentAccess: access })]);
+  expect((await t.pool.query("select name from agent_credential where app_id=$1", [installation])).rows).toEqual([]);
+  expect((await transaction(t.db, (c) => dashboard(c, owner, key))).agents[0].grants).toEqual([]);
 });
 
 it("isolates two agents and two apps through discovery, calls and request outcomes", async () => {

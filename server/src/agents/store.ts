@@ -76,20 +76,25 @@ export async function transaction<T>(db: Db, work: (client: pg.PoolClient) => Pr
  * name. Bound credentials and grants outlive a kit change (spec 018 decision 5), so nothing here
  * depends on the kit they were bound under. A kit stored before spec 018 gives no access (decision 11).
  */
-export async function catalog(client: pg.PoolClient, id: string) {
+export async function catalog(client: pg.PoolClient, id: string, includeUnavailable = false) {
   const row = (
     await client.query(
       `select a.id,a.name,a.title,a.kit,a.kit_source,a.commit,a.interface,a.state,a.desired,b.revision,b.credential_revision,
-    (select json_object_agg(c.name,c.credential) from agent_credential c where c.app_id=a.id) as credentials
+    (select json_object_agg(c.name,c.credential) from agent_credential c where c.app_id=a.id) as credentials,
+    (select json_object_agg(c.name,c.id) from agent_credential c where c.app_id=a.id) as credential_ids
     from app a left join agent_binding b on b.app_id=a.id where a.id=$1 and a.desired<>'removed' for share of a`,
       [id],
     )
   ).rows[0];
   const stored = storedAgentAccess(row?.kit);
-  if (!row || !stored || !row.interface) forbidden();
-  const access: AgentAccess | undefined = "access" in stored ? stored.access : undefined;
+  if (!row || (!includeUnavailable && (!stored || !row.interface))) forbidden();
+  const access: AgentAccess | undefined = row.interface && stored && "access" in stored ? stored.access : undefined;
   const bound: Record<string, string> = row.credentials ?? {};
-  return { row, access, problem: "problem" in stored ? stored.problem : undefined, bound };
+  let problem;
+  if (!row.interface) problem = "no_interface";
+  else if (!stored) problem = "no_access";
+  else if ("problem" in stored) problem = stored.problem;
+  return { row, access, problem, bound };
 }
 export async function owned(client: pg.PoolClient, id: string, owner: string, active = true) {
   const row = (await client.query("select * from external_agent where id=$1 and owner_id=$2", [id, owner])).rows[0];
@@ -132,12 +137,15 @@ export async function dashboard(client: pg.PoolClient, owner: string, dataKey: s
   ).rows;
   const apps = (
     await client.query(
-      "select id from app where desired<>'removed' and kit->'agentAccess' is not null and interface is not null order by name",
+      `select id from app a where desired<>'removed' and
+       ((kit->'agentAccess' is not null and interface is not null)
+        or exists (select 1 from agent_credential where app_id=a.id)
+        or exists (select 1 from agent_grant where app_id=a.id)) order by name`,
     )
   ).rows;
   const installations = [];
   for (const { id } of apps) {
-    const { row, access, problem, bound } = await catalog(client, id);
+    const { row, access, problem, bound } = await catalog(client, id, true);
     installations.push({
       id,
       name: row.name,
@@ -147,6 +155,7 @@ export async function dashboard(client: pg.PoolClient, owner: string, dataKey: s
       problem: problem ?? null,
       api: access?.api ?? null,
       named: !!access?.credentials,
+      hasBoundKeys: Object.keys(bound).length > 0,
       credentials: access
         ? credentialNames(access).map((name) => ({ name, bound: Object.hasOwn(bound, name) }))
         : Object.keys(bound).sort().map((name) => ({ name, bound: true })),

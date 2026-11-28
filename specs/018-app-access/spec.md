@@ -4,8 +4,8 @@
 
 **Created**: 2026-11-27
 
-**Status**: Proposed. The owner set the model on 2026-11-27 (decisions 1 to 5) and settled
-decisions 6 to 12, all on 2026-11-27. Nothing is built.
+**Status**: Implementation in review ([#147](https://github.com/your-space-ai/your-space/pull/147)). The owner set the model on 2026-11-27 (decisions 1 to 5) and settled
+decisions 6 to 12, all on 2026-11-27. The implementation covers FR-001 through FR-012. FR-013’s live upgrade and call remain pending.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per

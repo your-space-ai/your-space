@@ -59,18 +59,24 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
  * credential they use and stay when it is replaced (spec 018); pending approvals go stale.
  */
 export async function bind(client: pg.PoolClient, id: string, body: Record<string, unknown>, dataKey: string) {
-  const { row, access, problem } = await catalog(client, id);
-  if (!access) invalid(problem === "old_format" ? OLD_FORMAT : "This app gives agents no access.");
+  const disconnect = body.disconnect === true;
+  const { row, access, problem, bound } = await catalog(client, id, disconnect);
   if (body.revision !== (row.revision ?? 0)) conflict();
-  const names = credentialNames(access);
   let supplied: Record<string, unknown> = {};
-  if (access.credentials) {
-    if (Object.hasOwn(body, "credential")) invalid("This kit names its credentials: supply credentials.");
-    if (body.credentials !== undefined) supplied = object(body.credentials);
-    if (Object.keys(supplied).some((name) => !names.includes(name))) invalid("Supply only the credentials this kit names.");
+  if (disconnect) {
+    if (Object.hasOwn(body, "credentials") || Object.hasOwn(body, "credential")) invalid();
+    supplied = Object.fromEntries(Object.keys(bound).map((name) => [name, null]));
   } else {
-    if (Object.hasOwn(body, "credentials")) invalid("This kit has one credential: supply credential.");
-    if (Object.hasOwn(body, "credential")) supplied = { [names[0]!]: body.credential };
+    if (!access) invalid(problem === "old_format" ? OLD_FORMAT : "This app gives agents no access.");
+    const names = credentialNames(access);
+    if (access.credentials) {
+      if (Object.hasOwn(body, "credential")) invalid("This kit names its credentials: supply credentials.");
+      if (body.credentials !== undefined) supplied = object(body.credentials);
+      if (Object.keys(supplied).some((name) => !names.includes(name))) invalid("Supply only the credentials this kit names.");
+    } else {
+      if (Object.hasOwn(body, "credentials")) invalid("This kit has one credential: supply credential.");
+      if (Object.hasOwn(body, "credential")) supplied = { [names[0]!]: body.credential };
+    }
   }
   for (const value of Object.values(supplied))
     if (value !== null && (typeof value !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(value)))
@@ -88,7 +94,7 @@ export async function bind(client: pg.PoolClient, id: string, body: Record<strin
     else
       await client.query(
         `insert into agent_credential(app_id,name,credential) values ($1,$2,$3)
-        on conflict(app_id,name) do update set credential=excluded.credential`,
+        on conflict(app_id,name) do update set credential=excluded.credential,id=excluded.id`,
         [id, name, encrypt(dataKey, value as string)],
       );
   }
@@ -110,7 +116,7 @@ export async function grant(
   body: Record<string, unknown>,
 ) {
   await owned(client, id, owner);
-  const { row, access, problem, bound } = await catalog(client, appId);
+  const { row, access, problem, bound } = await catalog(client, appId, body.credential === null);
   if (body.bindingRevision !== (row.revision ?? 0)) conflict();
   const prior = (await client.query("select revision from agent_grant where agent_id=$1 and app_id=$2", [id, appId]))
     .rows[0];

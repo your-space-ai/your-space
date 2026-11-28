@@ -105,7 +105,11 @@ export async function requestOutcome(db: Db, verifier: string, id: string, dataK
       .rows[0];
     if (!row) forbidden();
     const install = await permissions(client, who, row.app_id);
-    if (unavailable(install) || row.binding_revision < install.row.credential_revision) forbidden();
+    if (unavailable(install)) forbidden();
+    // Pre-018 requests only recorded the installation-wide revision.
+    if (row.app_credential_id
+      ? row.app_credential_id !== install.row.credential_ids[install.grant.credential]
+      : row.binding_revision < install.row.credential_revision) forbidden();
     return summary(row, dataKey);
   });
 }
@@ -175,9 +179,9 @@ async function admit(
   } else {
     const input = status === "pending" ? encrypt(dataKey, JSON.stringify(v)) : null;
     const result = await client.query(
-      `insert into agent_request(agent_id,key_id,app_id,route,fingerprint,status,input,binding_revision,grant_revision,expires_at)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+case when $6='pending' then interval '15 minutes' else interval '1 minute' end) returning id`,
-      [who.agent, who.key, row.id, call.label, fingerprint, status, input, row.revision, grant.revision],
+      `insert into agent_request(agent_id,key_id,app_id,route,fingerprint,status,input,binding_revision,grant_revision,app_credential_id,expires_at)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()+case when $6='pending' then interval '15 minutes' else interval '1 minute' end) returning id`,
+      [who.agent, who.key, row.id, call.label, fingerprint, status, input, row.revision, grant.revision, row.credential_ids[grant.credential]],
     );
     id = result.rows[0].id;
   }
