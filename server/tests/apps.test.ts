@@ -579,6 +579,7 @@ describe("apps API", () => {
   });
 
   it("removes an app but keeps its data, offers to reuse it, and deletes it only when confirmed", async () => {
+    await t.db.update(app).set({ updateCheck: { at: new Date().toISOString(), available: true } }).where(eq(app.name, "whoami"));
     expect((await post("/api/apps/whoami/remove", {})).status).toBe(202);
     await settled();
     expect(runtime.calls.at(-1)).toEqual({ method: "down", project: "ys-whoami" });
@@ -594,6 +595,7 @@ describe("apps API", () => {
     const reused = await post("/api/apps", { previewId: review.previewId, reuseData: true });
     expect(reused.status).toBe(202);
     await settled();
+    expect((await (await api("/api/apps/whoami")).json() as { update: unknown }).update).toBeNull();
     const token = runtime.calls.filter((c) => c.method === "apply").at(-1)!.spec!.env.API_TOKEN;
     expect(token).toBe(decrypt(TEST_DATA_KEY, kept!.value!));
 
