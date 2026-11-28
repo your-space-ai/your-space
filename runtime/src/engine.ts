@@ -1,4 +1,5 @@
 // The Docker engine: its API over the socket for data, and the Docker CLI for Compose.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 
@@ -21,6 +22,13 @@ interface Answer {
   body: string;
 }
 
+const requestSignal = new AsyncLocalStorage<AbortSignal>();
+
+/** Cancels engine requests within one operation without interrupting unrelated callers. */
+export function withEngineSignal<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  return requestSignal.run(signal, work);
+}
+
 /** One engine API call. `onData` streams the body instead of collecting it. */
 export function engine(method: string, path: string, body?: unknown, onData?: (chunk: string) => void, headers: Record<string, string> = {}): Promise<Answer> {
   return new Promise((resolve, reject) => {
@@ -28,6 +36,7 @@ export function engine(method: string, path: string, body?: unknown, onData?: (c
     const req = request(
       {
         socketPath: ENGINE_SOCKET,
+        signal: requestSignal.getStore(),
         method,
         path,
         headers: { ...headers, ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}) },

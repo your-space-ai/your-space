@@ -479,8 +479,11 @@ describe("a knowledge base's sync", () => {
     await partial.close();
     runtime.failSyncService = undefined;
     const started = new KnowledgeSync(server.apps!);
+    const madeBefore = made().length;
+    const jobsBefore = rc.started().length;
     await started.tick();
-    expect(made().at(-1)!.params).toMatchObject({ type: "alias" });
+    expect(made().slice(madeBefore).map((c) => c.params)).toContainEqual(expect.objectContaining({ name: "kb-recipes", type: "alias" }));
+    expect(rc.started().slice(jobsBefore).map((j) => j.knowledgeBase)).toContain("recipes");
     await started.close();
     runtime.syncFixture = false;
     await settled();
@@ -543,9 +546,11 @@ describe("a knowledge base's sync", () => {
 
   it("forgets every remote in rclone when the OAuth client changes, and makes them again after the next sign-in", async () => {
     await settled();
+    const before = rc.calls.length;
     expect(rc.remotes.has("kb-notes")).toBe(true);
     expect((await send("/api/google-drive", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }, "PUT")).status).toBe(200);
     expect(rc.remotes.size).toBe(0);
+    expect(rc.calls.slice(before).filter((c) => c.command === "fscache/clear").map((c) => c.knowledgeBase).sort()).toEqual(["notes", "recipes"]);
     expect(await signInWithGoogle()).toBe(`${server.publicUrl}/knowledge?google=connected`);
     await due();
     await settled();
@@ -916,6 +921,12 @@ describe("a knowledge base's sync", () => {
   });
 
   it("records a run its rclone forgot, as after it restarted, as failed, and makes the remote again in the new rclone", async () => {
+    if (!(await syncRow())) {
+      expect((await send("/api/google-drive", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }, "PUT")).status).toBe(200);
+      expect(await signInWithGoogle()).toBe(`${server.publicUrl}/knowledge?google=connected`);
+      expect((await send("/api/knowledge/notes/sync", { folder: FOLDER }, "PUT")).status).toBe(202);
+      await settled();
+    }
     rc.hold = true;
     await due("notes");
     await tick();

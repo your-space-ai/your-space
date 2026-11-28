@@ -158,6 +158,7 @@ class FakeRc implements Rc {
         const lastError = job?.answer.lastError;
         return answer({ errors: lastError ? 1 : 0, ...(lastError ? { lastError } : {}) });
       }
+      case "fscache/clear":
       case "core/stats-delete":
         return answer({});
       default:

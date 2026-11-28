@@ -108,8 +108,7 @@ The knowledge base's page shows when it last synced, and what to do when a sync 
   can change what the sync writes. A folder an app made for itself, or a file only it can read,
   syncs both ways like any other. What the sync writes from Drive is readable and writable by
   everyone, a file that changed in Drive included, even one the app had made readable only by
-  itself. An app can change, replace or delete such a file, but not change its mode or set its time
-  to anything but now. Between apps, a file or folder keeps the modes the app that made it gave it:
+  itself. An app can edit the file if it can traverse the parent directories. Replacing or deleting it also requires write permission on the parent directory. An app that does not own the file cannot change its mode or set its time to anything but now. Between apps, a file or folder keeps the modes the app that made it gave it:
   in a folder an app made `0700`, other apps reach nothing, and in one it made `0755`, they can
   edit files whose permissions allow it, but cannot replace or delete directory entries.
 

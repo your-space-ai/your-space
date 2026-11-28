@@ -19,7 +19,7 @@
 // each interruption. Connecting, disconnecting, resyncing and applying deletions are the owner's; each
 // run, and that resync, is Your Space's own.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { operatorActorId, recordEvent } from "../actors.ts";
 import { googleConnection, knowledgeBase, knowledgeSync, type SyncDeletion, type SyncJob, type SyncRequested } from "../db/schema.ts";
 import { errorFields, log } from "../log.ts";
@@ -805,13 +805,14 @@ export class KnowledgeSync {
     const run = runFolder(startedAt);
     const job: Omit<SyncJob, "id" | "executeId" | "step"> = { mode, startedAt: startedAt.toISOString(), run, connectedAt: connection.connectedAt?.toISOString() ?? null, ...(requested && asked !== "sync" ? { by: requested.by } : {}) };
     try {
-      await this.remote(row, connection, executeId, fixture);
-      if (this.closed) return;
-      if (mode === "resync") await this.markers(row.name);
       const step = mode === "resync" ? "resync" : mode === "force" ? "preview" : "sync";
-      await this.launch(row, { ...job, step }, bisyncParams(row.name, run, { resync: mode === "resync", force: mode === "force", dryRun: mode === "force" }), true, { requested: null });
+      await this.launch(row, { ...job, step }, bisyncParams(row.name, run, { resync: mode === "resync", force: mode === "force", dryRun: mode === "force" }), { requested: null }, async () => {
+        await this.remote(row, connection, executeId, fixture);
+        if (this.closed) throw new StepWaits();
+        if (mode === "resync") await this.markers(row.name);
+      });
     } catch (error) {
-      if (error instanceof StepWaits) return;
+      if (error instanceof StepWaits || error instanceof SignInChanged) return;
       const message = error instanceof AppError || error instanceof RcError ? error.message : "The sync couldn't start.";
       log("warn", "knowledge.sync_start_failed", { name: row.name, ...errorFields(error) });
       // The owner's Resync or Apply these deletions that couldn't start is kept for the next run, with
@@ -853,6 +854,7 @@ export class KnowledgeSync {
     // tests a stand-in rclone. So this call, renewing the token and moving files through the sync's
     // proxy, which lets through only oauth2.googleapis.com and www.googleapis.com, and Google's refusal
     // of a revoked grant are checked only by the run against real Google Drive (the 014 spec's acceptance).
+    await this.rcFor(row.name).call("fscache/clear");
     await this.rcFor(row.name).call("config/create", { name: remoteName(row.name), type, parameters, opt: { nonInteractive: true } });
     this.remotes.set(row.knowledgeBaseId, { executeId, version, connectedAt: connection.connectedAt?.toISOString() ?? null });
   }
@@ -865,6 +867,7 @@ export class KnowledgeSync {
           await this.rcFor(row.name)
             .call("config/delete", { name: remoteName(row.name) })
             .catch((error: unknown) => log("warn", "knowledge.remote_delete_failed", { name: row.name, ...errorFields(error) }));
+          await this.rcFor(row.name).call("fscache/clear").catch((error: unknown) => log("warn", "knowledge.remote_cache_clear_failed", { name: row.name, ...errorFields(error) }));
           this.remotes.delete(row.knowledgeBaseId);
         }),
       ),
@@ -890,10 +893,10 @@ export class KnowledgeSync {
    * Starts a job in the knowledge base's rclone, in the background, and keeps it on its row. A run's
    * next step waits while rclone runs a job of a run that the row doesn't name, as one rclone started
    * when keeping it on the row failed: that step is taken again once it ends, so no two overlap.
-   * `checked` when the caller has just seen none; `set` is saved on the row with the job.
+   * An initial run just checked for other jobs. It prepares its remote under the same connection lock.
    */
-  private async launch(row: Row, job: Omit<SyncJob, "id" | "executeId">, params: Record<string, unknown>, checked = false, set: Partial<SyncRow> = {}): Promise<void> {
-    if (!checked) {
+  private async launch(row: Row, job: Omit<SyncJob, "id" | "executeId">, params: Record<string, unknown>, set: Partial<SyncRow> = {}, prepare?: () => Promise<void>): Promise<void> {
+    if (!prepare) {
       const { running, startTime } = await this.jobsOf(row.name);
       if (running !== undefined) {
         log("warn", "knowledge.sync_untracked", { name: row.name, job: running, step: job.step });
@@ -905,11 +908,20 @@ export class KnowledgeSync {
     const command = job.step === "ties" ? "sync/copy" : "sync/bisync";
     // A group of its own: rclone counts each job's transfers by it, as the tie copies read back.
     const group = `knowledge/${row.name}/${job.run}/${job.step}/${randomUUID().slice(0, 8)}`;
-    const started = await this.rcFor(row.name).call<{ jobid: number; executeId: string }>(command, { ...params, _async: true, _group: group });
-    await this.db
-      .update(knowledgeSync)
-      .set({ ...set, job: { ...job, id: started.jobid, executeId: started.executeId } })
-      .where(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId));
+    await this.db.transaction(async (tx) => {
+      // Serialize dispatch with a replaced client or sign-in. Accepted jobs can finish on their own.
+      const [connection] = await tx.select({ connectedAt: googleConnection.connectedAt }).from(googleConnection)
+        .where(and(eq(googleConnection.id, 1), isNotNull(googleConnection.token), isNull(googleConnection.problem))).for("share");
+      if (!connection?.connectedAt || connection.connectedAt.toISOString() !== job.connectedAt) throw new SignInChanged();
+      if (this.closed || !this.service?.bases.includes(row.name)) throw new StepWaits();
+      if (prepare) {
+        await prepare();
+        if (this.closed || !this.service?.bases.includes(row.name)) throw new StepWaits();
+      }
+      const started = await this.rcFor(row.name).call<{ jobid: number; executeId: string }>(command, { ...params, _async: true, _group: group });
+      await tx.update(knowledgeSync).set({ ...set, job: { ...job, id: started.jobid, executeId: started.executeId } })
+        .where(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId));
+    });
   }
 
   /**
@@ -966,6 +978,16 @@ export class KnowledgeSync {
     } catch (error) {
       // Taken again next tick, from this job's result, which rclone keeps with its counts.
       if (error instanceof StepWaits) return;
+      if (error instanceof SignInChanged) {
+        if (job.step === "preview" && job.by && row.lastRunAt) {
+          // This comparison used the old remote. Compare the original list again after reconnect.
+          const requested: SyncRequested = { mode: "force", by: job.by, at: new Date().toISOString(), run: row.lastRunAt.toISOString(), count: row.deletions.length };
+          await this.db.update(knowledgeSync).set({ job: null, requested }).where(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId));
+        } else {
+          await this.interrupted(row, job);
+        }
+        return;
+      }
       throw error;
     }
     // rclone keeps each job's counts until it has a thousand: a run a minute adds up.
@@ -1030,7 +1052,7 @@ export class KnowledgeSync {
       const message = `Your Space didn't resync by itself to finish the interrupted sync: its marker file, ${SYNC_MARKER}, is missing ${side === "local" ? "in the knowledge base" : "in the Drive folder"}.`;
       return this.finish(row, job, { result: "stopped", reason: "marker", side, message }, [], { changed: false });
     }
-    await this.launch(row, { ...job, mode: "resync", step: "resync", auto: true }, bisyncParams(row.name, job.run, { resync: true }), false, { interrupted: false });
+    await this.launch(row, { ...job, mode: "resync", step: "resync", auto: true }, bisyncParams(row.name, job.run, { resync: true }), { interrupted: false });
     await recordEvent(this.db, "knowledge.resync_requested", await operatorActorId(this.db), null, null, { id: row.knowledgeBaseId, name: row.name });
     log("warn", "knowledge.sync_resyncing", { name: row.name });
   }
@@ -1241,6 +1263,7 @@ export class KnowledgeSync {
 
 /** A run's next step that waits for a job its rclone runs, which the server doesn't follow. */
 class StepWaits extends Error {}
+class SignInChanged extends Error {}
 
 /** A failure to start the sync's containers, for the owner. */
 function serviceError(error: unknown): AppError {

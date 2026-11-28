@@ -115,8 +115,7 @@ path, as user `0:0` with `CapDrop: ALL` and `CapAdd: [DAC_OVERRIDE, FOWNER]` onl
 `SIGINT` and 100 seconds' grace. Root, as Docker makes the capabilities it adds effective only for a
 container's root user, with exactly these two, so no owner or mode an app gives its files stops a
 sync (decision 2026-11-27): it reads and writes every file and folder of its knowledge base and
-sets their times. What it writes there is `0666` and `0777`, for apps of any user to change; it
-never changes the owner or mode of a file an app made, though a file changed in Drive is replaced by
+sets their times. It creates files with mode `0666` and directories with mode `0777`. Apps need search permission on every parent directory to reach them and write permission on the parent to replace or delete an entry. The sync never changes the owner or mode of a file an app made, though a file changed in Drive is replaced by
 its own copy. Each rclone runs in the server's user name space, as root's capabilities reach only
 files of users its own name space maps: with `userns_mode: host` when the server runs in the
 engine's own on an engine that remaps containers' users, and remapped like the apps when the

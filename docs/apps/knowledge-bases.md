@@ -49,8 +49,7 @@ user may not be able to change it.
 Nothing an app sets stops the sync with Google Drive: whatever user the app runs as, and whatever
 modes it gives its files and folders, the sync reads and changes them, a folder the app made for
 itself and a file only it can read included. What the sync writes is readable and writable by
-everyone, so the app can still change it, replace it or delete it, though it can't change its mode
-or set its time to anything but now. A file that changed in Drive comes back that way too, even one
+everyone who can traverse its parent directories. Replacing or deleting an entry also requires write permission on its parent. An app that does not own the file cannot change its mode or set its time to anything but now. A file that changed in Drive comes back that way too, even one
 the app had made readable only by itself.
 
 Apps write directly to the same file. Your Space leaves coordination to the apps. Two appends can both remain, while replacing a file can overwrite another app’s changes.

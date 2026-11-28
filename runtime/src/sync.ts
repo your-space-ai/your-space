@@ -30,7 +30,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EGRESS_IMAGE, EGRESS_PORT, EGRESS_SERVICE, egressConfig, egressService, escapeDollars, knowledgeStateVolume, knowledgeSyncLabels, knowledgeVolume, pinnedImage } from "./adapter.ts";
 import { deleteKnowledgeState, holdKnowledgeBases, imagePresent, isSyncContainer, rcloneService, syncProject, initKnowledge, installationContainer, INSTALLATION, isStopping, knowledgeOf, SpecError, validateKnowledgeName } from "./apps.ts";
-import { docker, engine, engineInfo, engineJson, EngineError, inspectImage, listContainers, pullImage } from "./engine.ts";
+import { docker, engine, engineInfo, engineJson, EngineError, inspectImage, listContainers, pullImage, withEngineSignal } from "./engine.ts";
 
 export { rcloneService, syncProject } from "./apps.ts";
 
@@ -254,6 +254,8 @@ function queued<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+let preparingImages: AbortController | undefined;
+
 async function ensureImage(image: string): Promise<void> {
   if (!(await imagePresent(image))) await pullImage(image, () => {});
 }
@@ -383,9 +385,20 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
     try {
       for (const name of names) if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine.`, 404);
       const rclone = rcloneImage();
-      const proxy = await squidImage();
-      await ensureImage(rclone);
-      await ensureImage(proxy);
+      if (isStopping()) throw new EngineError(STOPPING, 409);
+      preparingImages = new AbortController();
+      let proxy: string;
+      try {
+        proxy = await withEngineSignal(preparingImages.signal, async () => {
+          const image = await squidImage();
+          await ensureImage(rclone);
+          await ensureImage(image);
+          return image;
+        });
+      } finally {
+        preparingImages = undefined;
+      }
+      if (isStopping()) throw new EngineError(STOPPING, 409);
       const usernsHost = await serverUserns();
       // A knowledge base without a container yet has its state set up, even one kept from before; the
       // others' containers run with theirs.
@@ -447,6 +460,7 @@ export function restartSyncService(name: string): Promise<SyncService> {
  */
 export async function stopSyncs(): Promise<void> {
   if (!isStopping()) throw new Error("The syncs stop only once Your Space is stopping.");
+  preparingImages?.abort();
   await queued(async () => {
     // Only a project the engine says isn't there is left alone: when it can't tell, the stops are tried.
     if (!(await projectExists().catch(() => true))) return;
