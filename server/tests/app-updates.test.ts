@@ -445,13 +445,14 @@ describe("updating an installed app in place", () => {
       return { row: row!, job: job! };
     }
 
-    it("puts the app back and starts it again when the update's start fails", async () => {
+    it("starts even a previously stopped app on its restored kit when the update fails", async () => {
       const id = await install();
+      await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, id));
       runtime.failApplyWhen = (spec) => (spec.env.ADDED ? "web exited with code 1" : undefined);
       publish(NEXT, failing());
       const { jobId } = await update();
       const { row } = await expectRolledBack(id, jobId);
-      expect(row.state).toBe("running");
+      expect(row).toMatchObject({ state: "running", desired: "running" });
       expect(row.stateReason).toContain("web exited with code 1");
       expect(runtime.calls.filter((c) => c.method === "apply").at(-1)!.spec!.env.ADDED).toBeUndefined();
     });
