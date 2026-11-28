@@ -257,6 +257,8 @@ export interface JobStep {
  * update that doesn't start, or is interrupted, is put back.
  */
 export interface UpdateSnapshot {
+  /** Previous configuration is durable; its containers still need to be applied and checked. */
+  restored?: boolean;
   actorId: string;
   app: Pick<
     typeof app.$inferSelect,

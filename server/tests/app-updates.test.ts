@@ -522,7 +522,9 @@ describe("updating an installed app in place", () => {
       const [row] = await t.db.select().from(app).where(eq(app.id, id));
       expect(row).toMatchObject({ commit: COMMIT, state: "starting" });
       expect(await settings(id)).toEqual({ GREETING: "hello", OLD: "kept" });
-      expect((await t.db.select().from(installJob).where(eq(installJob.id, job!.id)))[0]).toMatchObject({ state: "failed", rollback: null });
+      expect((await t.db.select().from(installJob).where(eq(installJob.id, job!.id)))[0]).toMatchObject({ state: "failed", rollback: { restored: true } });
+      const blocked = await api("/api/apps/notes/settings", { values: { GREETING: "later" } }, "PUT");
+      expect(blocked.json.error).toBe("busy");
       // The server's start then applies the kit it put back, replacing the update's containers.
       await server.apps!.recoverJobs(restored);
       await settle();

@@ -3,6 +3,7 @@
 // restart interrupts, is put back from it. The app's own data isn't: Your Space keeps no copy of an
 // app's volumes.
 import { and, eq, isNotNull } from "drizzle-orm";
+import { recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import { app, appOutbound, appSetting, installJob, type UpdateSnapshot } from "../db/schema.ts";
 
@@ -42,6 +43,14 @@ export async function restore(tx: Tx, appId: string, snapshot: UpdateSnapshot): 
   }
 }
 
+/** Move the database back only once, including across a data-key rotation at startup. */
+export async function restoreJob(tx: Tx, jobId: string, appId: string, snapshot: UpdateSnapshot) {
+  if (snapshot.restored) return;
+  await restore(tx, appId, snapshot);
+  await tx.update(installJob).set({ rollback: { ...snapshot, restored: true, settings: [] } }).where(eq(installJob.id, jobId));
+  await recordEvent(tx, "app.update_rolled_back", snapshot.actorId, null, appId);
+}
+
 /**
  * At start, before stored settings move to a new data key: each update a restart interrupted is put
  * back, so the app never starts on a kit whose update didn't finish. Its job ends as failed, and the
@@ -55,10 +64,10 @@ export async function restoreInterruptedUpdates(db: Db): Promise<string[]> {
       .where(and(eq(installJob.kind, "update"), isNotNull(installJob.rollback)))
       .for("update");
     for (const job of jobs) {
-      await restore(tx, job.appId, job.rollback!);
+      await restoreJob(tx, job.id, job.appId, job.rollback!);
       await tx
         .update(installJob)
-        .set({ state: "failed", error: "Interrupted by a restart of Your Space, and rolled back.", rollback: null, finishedAt: new Date() })
+        .set({ state: "failed", error: "Interrupted by a restart of Your Space, and rolled back.", finishedAt: new Date() })
         .where(eq(installJob.id, job.id));
       // The server starts the app again with the kit it ran before, which replaces the update's
       // containers, before anything records their state as the app's.

@@ -5,7 +5,7 @@ import { storedAgentAccess } from "./agent-kit.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, ne, notInArray, sql } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -40,7 +40,7 @@ import {
 } from "./github.ts";
 import { composeOf, kitFromFile, kitFromLink, kitFromSource, KitError, kitIdentity, NotAKitError, type FoundKit } from "./kits.ts";
 import { localSource, type LocalCompose } from "./local.ts";
-import { restore, restoreInterruptedUpdates, snapshotOf } from "./rollback.ts";
+import { restoreJob, restoreInterruptedUpdates, snapshotOf } from "./rollback.ts";
 import { RuntimeError, type AppSpec, type CheckAnswer, type RegistryCredential, type Runtime, type ServiceState } from "./runtime-client.ts";
 import {
   buildSettings,
@@ -1139,7 +1139,7 @@ export class AppsService {
         ) {
           throw new AppError(409, "update_changed", "The app changed while you were reviewing the update. Check for the update again.");
         }
-        const [running] = await tx.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, row.id), eq(installJob.state, "running"))).limit(1);
+        const [running] = await tx.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, row.id), or(eq(installJob.state, "running"), isNotNull(installJob.rollback)))).limit(1);
         if (running) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
         const rollback = await snapshotOf(tx, row, actorId);
         const limits: Record<string, { memory: number; cpus: number }> = {};
@@ -1240,9 +1240,7 @@ export class AppsService {
     if (!snapshot) return;
     await this.step(jobId, `The update didn't start: ${reason} Rolling it back.`);
     await this.db.transaction(async (tx) => {
-      await restore(tx, appId, snapshot);
-      await tx.update(installJob).set({ rollback: null }).where(eq(installJob.id, jobId));
-      await recordEvent(tx, "app.update_rolled_back", snapshot.actorId, null, appId);
+      await restoreJob(tx, jobId, appId, snapshot);
     });
     const message = `The update didn't start and was rolled back: ${reason}`;
     // The app's state is written before its job ends, so whoever waits on the job sees it.
@@ -1252,29 +1250,29 @@ export class AppsService {
       return;
     }
     const row = (await this.db.select().from(app).where(eq(app.id, appId)))[0]!;
-    let why: string;
+    let why: string | undefined;
     try {
       const spec = await this.specFor(row);
       spec.registryCredentials = await this.signInToPull(row);
       await this.runtime.apply(spec, () => undefined);
       const settled = await this.settle(row.name);
-      if (settled.ok) {
-        await this.refreshState(row.name);
-        await this.db.update(app).set({ stateReason: message, updatedAt: new Date() }).where(eq(app.id, appId));
-        await this.step(jobId, "Rolled back: the app runs the kit it ran before.");
-        await this.db.update(installJob).set({ state: "failed", error: message, finishedAt: new Date() }).where(eq(installJob.id, jobId));
-        return;
-      }
-      why = settled.reason;
+      if (!settled.ok) why = settled.reason;
     } catch (error) {
       why = error instanceof AppError || error instanceof RuntimeError ? error.message : "Something went wrong on the server.";
       if (!(error instanceof AppError || error instanceof RuntimeError)) log("error", "app.rollback_failed", errorFields(error));
     }
+    if (why === undefined) {
+      await this.refreshState(row.name);
+      await this.db.update(app).set({ stateReason: message, updatedAt: new Date() }).where(eq(app.id, appId));
+      await this.step(jobId, "Rolled back: the app runs the kit it ran before.");
+      await this.db.update(installJob).set({ state: "failed", rollback: null, error: message, finishedAt: new Date() }).where(eq(installJob.id, jobId));
+      return;
+    }
     // A start that failed before Compose ran may leave the update's own services running.
-    await this.runtime.down(`ys-${row.name}`).catch((error: unknown) => log("warn", "app.rollback_stop_failed", errorFields(error)));
+    await this.runtime.down(`ys-${row.name}`);
     const failed = `${message} Starting it again with the kit it ran before failed too: ${why} The app is stopped; start it again once the problem is fixed.`;
     await this.db.update(app).set({ state: "failed", stateReason: failed, updatedAt: new Date() }).where(eq(app.id, appId));
-    await this.db.update(installJob).set({ state: "failed", error: failed, finishedAt: new Date() }).where(eq(installJob.id, jobId));
+    await this.db.update(installJob).set({ state: "failed", rollback: null, error: failed, finishedAt: new Date() }).where(eq(installJob.id, jobId));
   }
 
   /**
@@ -1358,7 +1356,7 @@ export class AppsService {
       const inserted = await this.db.transaction(async (tx) => {
         const [row] = await tx.select().from(app).where(eq(app.id, appId)).for("update");
         if (!row || row.state === "removed") throw new AppError(409, "removed", "The app has been removed.");
-        const [running] = await tx.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, appId), eq(installJob.state, "running"))).limit(1);
+        const [running] = await tx.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, appId), or(eq(installJob.state, "running"), isNotNull(installJob.rollback)))).limit(1);
         if (running) throw new AppError(409, "busy", "The app is busy with another change.");
         await mutate?.(tx, row);
         return tx.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
@@ -1463,11 +1461,11 @@ export class AppsService {
   async recoverJobs(restoredAtStart: string[] = []): Promise<void> {
     // An interrupted update is put back first (decision 3); the server's start does this before it
     // moves stored settings to a new data key, and passes the apps it put back.
-    const restored = [...restoredAtStart, ...(await restoreInterruptedUpdates(this.db))];
+    const restored = new Set([...restoredAtStart, ...(await restoreInterruptedUpdates(this.db))]);
     const interrupted = await this.db
       .update(installJob)
       .set({ state: "failed", error: "Interrupted by a restart of Your Space. Start the app again.", finishedAt: new Date() })
-      .where(eq(installJob.state, "running"))
+      .where(and(eq(installJob.state, "running"), isNull(installJob.rollback)))
       .returning({ appId: installJob.appId });
     for (const { appId } of interrupted) {
       await this.db
@@ -1477,7 +1475,11 @@ export class AppsService {
     }
     // An app whose update was put back starts again with the kit it ran before, which replaces the
     // update's containers before their state is recorded as the app's.
-    for (const appId of restored) await this.startJob(appId, "apply").catch((error) => log("warn", "apps.restore_start_failed", errorFields(error)));
+    for (const appId of restored) {
+      const [job] = await this.db.select({ id: installJob.id }).from(installJob).where(and(eq(installJob.appId, appId), isNotNull(installJob.rollback)));
+      if (job) await this.rollBack(job.id, appId, "Your Space restarted during the update.", true)
+        .catch((failure: unknown) => this.rollBackFailed(job.id, appId, failure));
+    }
   }
 
   private async refreshState(name: string): Promise<void> {
