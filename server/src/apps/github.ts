@@ -220,11 +220,18 @@ async function resolveRef(fetcher: Fetch, endpoints: GithubEndpoints, link: File
  * kit installed from a commit or a tag follows the default branch for an update. Read anonymously, or
  * with the credential the kit was read with.
  */
-export async function isBranch(repo: string, ref: string, endpoints: GithubEndpoints = githubEndpoints(), fetcher: Fetch = fetch, credential?: SourceCredential): Promise<boolean> {
+export async function isBranch(repo: string, ref: string, endpoints: GithubEndpoints = githubEndpoints(), fetcher: Fetch = fetch, credential?: SourceCredential): Promise<boolean | null> {
   if (/^[0-9a-f]{40}$/.test(ref)) return false;
   const res = await get(fetcher, `${endpoints.api}/repos/${repo}/branches/${encodeURIComponent(ref)}`, "application/vnd.github+json", credential);
   if (res.ok) return true;
-  if (res.status === 404) return false;
+  if (res.status === 404) {
+    if (credential) return false;
+    const visible = await get(fetcher, `${endpoints.api}/repos/${repo}/commits?per_page=1`, "application/vnd.github+json");
+    if (visible.ok || visible.status === 409) return false;
+    if (visible.status === 404) return null;
+    if (rateLimited(visible)) throw new SourceError("GitHub is limiting requests from this machine. Try again in a few minutes.");
+    throw new SourceError(`GitHub answered ${visible.status}. Try again later.`);
+  }
   if (credential) throw refusal(res, repo, credential);
   if (rateLimited(res)) throw new SourceError("GitHub is limiting requests from this machine. Try again in a few minutes.");
   throw new SourceError(`GitHub answered ${res.status}. Try again later.`);

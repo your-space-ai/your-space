@@ -277,11 +277,35 @@ describe("updating an installed app in place", () => {
 
     const first = await api("/api/apps/notes/update/check", {});
     const second = await api("/api/apps/notes/update/check", {});
-    const [a, b] = await Promise.all([
-      api("/api/apps/notes/update", { previewId: first.json.previewId }),
-      api("/api/apps/notes/update", { previewId: second.json.previewId }),
-    ]);
-    expect([a.status, b.status].sort()).toEqual([202, 409]);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const apply = runtime.apply.bind(runtime);
+    vi.spyOn(runtime, "apply").mockImplementationOnce(async (...args) => {
+      entered.resolve();
+      await release.promise;
+      await apply(...args);
+    });
+    expect((await api("/api/apps/notes/update", { previewId: first.json.previewId })).status).toBe(202);
+    try {
+      await entered.promise;
+      const busy = await api("/api/apps/notes/update", { previewId: second.json.previewId });
+      expect(busy.status).toBe(409);
+      expect(busy.json.error).toBe("busy");
+    } finally {
+      release.resolve();
+    }
+    await settle();
+  });
+
+  it("lets the same review be retried after another process's job ends", async () => {
+    const id = await install();
+    publish(NEXT, kit(NEXT));
+    const review = await api("/api/apps/notes/update/check", {});
+    const [other] = await t.db.insert(installJob).values({ appId: id, kind: "apply" }).returning();
+    const apply = () => api("/api/apps/notes/update", { previewId: review.json.previewId });
+    expect((await apply()).json.error).toBe("busy");
+    await t.db.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, other!.id));
+    expect((await apply()).status).toBe(202);
     await settle();
   });
 
@@ -315,12 +339,24 @@ describe("updating an installed app in place", () => {
     const review = await api("/api/apps/notes/update/check", {});
     expect(review.status, review.text).toBe(200);
     expect(review.text).not.toContain(token);
+    expect((await api("/api/apps/notes/update", { previewId: review.json.previewId, settings: { TOKEN: "" } })).json.error).toBe("secret_required");
     const checked = runtime.calls.filter((c) => c.method === "check").at(-1)!.spec!;
     expect(JSON.stringify(checked)).not.toContain(token);
     expect((await api("/api/apps/notes/update", { previewId: review.json.previewId })).status).toBe(202);
     await settle();
     expect((await settings(id)).COPY).toBe(`prefix-${token}`);
     expect((await t.db.select().from(appSetting).where(eq(appSetting.appId, id))).every((s) => s.secret)).toBe(true);
+  });
+
+  it("leaves an optional secret absent during review and requires a kept setting that is newly mandatory", async () => {
+    files[`ys-fixtures/catalog@${COMMIT}/apps/notes.yaml`] = kit(COMMIT, "env:\n  TOKEN: { ask: optional, secret: true }\n");
+    await install();
+    publish(NEXT, kit(NEXT, "env:\n  TOKEN: { ask: true, secret: true }\n"));
+    const review = await api("/api/apps/notes/update/check", {});
+    expect(review.json.settings).toContainEqual(expect.objectContaining({ name: "TOKEN", required: true, set: false }));
+    expect(review.json.changes.settings.added).toEqual([]);
+    expect(runtime.calls.filter((c) => c.method === "check").at(-1)!.spec!.env).not.toHaveProperty("TOKEN");
+    expect((await api("/api/apps/notes/update", { previewId: review.json.previewId })).json.error).toBe("settings_required");
   });
 
   it("refuses changed resolved images and a host revoked since review", async () => {
@@ -332,6 +368,18 @@ describe("updating an installed app in place", () => {
     await t.db.delete(appOutbound).where(eq(appOutbound.appId, id));
     expect((await api("/api/apps/notes/update", { previewId: review.json.previewId })).json.error).toBe("update_changed");
     expect(await hosts(id)).toEqual([]);
+  });
+
+  it("follows the default branch for a deleted raw tag without using a saved connection", async () => {
+    const id = await install();
+    await t.db.update(app).set({ kitLink: "https://raw.githubusercontent.com/ys-fixtures/catalog/old-release/apps/notes.yaml" }).where(eq(app.id, id));
+    expect((await api("/api/github", { token: TOKEN }, "PUT")).status).toBe(200);
+    calls.length = 0;
+    publish(NEXT, kit(NEXT));
+    const review = await api("/api/apps/notes/update/check", {});
+    expect(review.status, review.text).toBe(200);
+    expect(review.json.kit.commit).toBe(NEXT);
+    expect(calls.every((c) => c.authorization === null)).toBe(true);
   });
 
   it("updates a kit in a private repository through the GitHub connection", async () => {

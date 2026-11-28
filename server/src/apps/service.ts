@@ -999,11 +999,15 @@ export class AppsService {
     // Only the eventual app receives secret values. Candidate Compose interpolation and registry
     // requests use a disposable stand-in, including for templates derived from a secret.
     const marker = "ys-secret-" + randomUUID();
-    const safe = settings.map((s) => s.secret ? { ...s, value: marker } : s);
+    const safe = settings.map((s) => s.secret && s.value ? { ...s, value: marker } : s);
     const env = this.runEnv(kit, safe, row);
-    for (const s of safe) if (s.secret) env[s.name] = marker;
+    for (const s of safe) {
+      if (!s.secret) continue;
+      if (s.value) env[s.name] = marker;
+      else delete env[s.name];
+    }
     const check = await this.checkSigningIn({ project: `ys-${row.name}`, app: row.name, compose: source.text, env, interface: kit.interface ?? null, placeholders });
-    if (check.images.some((image) => image.ref.includes(marker))) {
+    if (check.images.some((image) => image.ref.includes(marker)) || check.services.some((service) => service.image.includes(marker))) {
       throw new AppError(400, "refused", "An image reference cannot use a secret setting.");
     }
     return check;
@@ -1030,7 +1034,8 @@ export class AppsService {
     }
     const ref = parsed.rest.slice(0, -parts.length).join("/");
     if (ref === "HEAD" || /^[0-9a-f]{40}$/.test(ref)) return head;
-    if (await isBranch(pinned.repo, ref, github, fetcher)) return own;
+    const branch = await isBranch(pinned.repo, ref, github, fetcher);
+    if (branch !== null) return branch ? own : head;
     const reading = await this.config.credentials?.reading();
     if (reading?.state === "ready" && await isBranch(pinned.repo, ref, github, fetcher, reading.credential)) return own;
     return head;
@@ -1071,6 +1076,9 @@ export class AppsService {
     for (const [name, value] of Object.entries(values ?? {})) {
       const setting = settings.find((s) => s.name === name);
       if (!setting || setting.derived) throw new AppError(400, "unknown_setting", `${name} isn't a setting of this app.`);
+      if (setting.secret && setting.value && value === "" && !p.changes.settings.added.includes(name)) {
+        throw new AppError(400, "secret_required", `${name} is a secret. Replace it with a new value instead of clearing it.`);
+      }
       setting.value = value === "" ? null : value;
       setting.generated = false;
     }
@@ -1111,7 +1119,6 @@ export class AppsService {
     // as the change, so no other change, here or in a server command's process, runs in between.
     if (this.busy.has(p.appId)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
     this.busy.add(p.appId);
-    this.updates.delete(previewId);
     let jobId: string;
     try {
       jobId = await this.db.transaction(async (tx) => {
@@ -1179,6 +1186,7 @@ export class AppsService {
       this.busy.delete(p.appId);
       throw error;
     }
+    this.updates.delete(previewId);
     const done = this.runJob(jobId, p.appId, "update").finally(() => this.busy.delete(p.appId));
     log("info", "app.update_started", { app: p.name });
     return { name: p.name, jobId, done };
