@@ -1388,6 +1388,12 @@ each slice's dependencies so that a reviewer can assess its working outcome. Thi
 Journey 002's ten slices are listed in its
 [spec](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/spec.md#slices-and-their-dependencies).
 
+**Decision update (2026-11-28):** The owner-requested 2026-11-14 procedure to build a journey on
+one branch before splitting its PRs is retired. [PR #153](https://github.com/your-space-ai/your-space/pull/153)
+removes that personal workflow requirement from contributor guidance. The
+[original decision](https://github.com/your-space-ai/your-space/blob/d7134018bda4622bf8bf5478cde5ce28d36551be/docs/architecture/decisions.md#L1392)
+remains in history; the visible-slice and first-use requirements above remain unchanged.
+
 **Decision update (2026-11-14):** Journey 002 ends with an existing open-source personal finance app
 working inside Your Space: installed from its own Compose file, opened in a pane on its own origin
 behind the access gate, with a second app, a CRM, beside it. It covers running apps' containers,
