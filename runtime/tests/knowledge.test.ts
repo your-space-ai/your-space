@@ -205,12 +205,13 @@ beforeEach(() => {
     if (method === "POST" && path === "/containers/create") {
       const helper = body as ReturnType<typeof knowledgeInit>;
       const config = helper.HostConfig as { Mounts: { Source: string }[] };
-      containers.push({ Id: "init-id", Names: [], State: "created", Status: "Created", Labels: helper.Labels as Record<string, string>, volumes: config.Mounts.map(m => m.Source) });
+      const id = `init-id-${created.length + 1}`;
+      containers.push({ Id: id, Names: [], State: "created", Status: "Created", Labels: helper.Labels as Record<string, string>, volumes: config.Mounts.map(m => m.Source) });
       created.push(body as Json);
-      return { Id: "init-id" } as never;
+      return { Id: id } as never;
     }
-    if (method === "POST" && path === "/containers/init-id/start") return {} as never;
-    if (method === "POST" && path === "/containers/init-id/wait") return { StatusCode: initExits.shift() ?? initExit } as never;
+    if (method === "POST" && /^\/containers\/init-id-\d+\/start$/.test(path)) return {} as never;
+    if (method === "POST" && /^\/containers\/init-id-\d+\/wait$/.test(path)) return { StatusCode: initExits.shift() ?? initExit } as never;
     if (method === "GET" && path.startsWith("/volumes?")) {
       const filters = JSON.parse(decodeURIComponent(path.split("filters=")[1]!)) as { label: string[] };
       return { Volumes: [...volumes].filter(([, labels]) => matches(labels, filters.label)).map(([Name, Labels]) => ({ Name, Labels })) } as never;
@@ -275,7 +276,7 @@ describe("a knowledge base's volume", () => {
       SecurityOpt: ["no-new-privileges:true"],
       Mounts: [{ Type: "volume", Source: NOTES, Target: "/knowledge", VolumeOptions: { NoCopy: true } }],
     });
-    expect(calls).toContain("DELETE /containers/init-id");
+    expect(calls).toContain("DELETE /containers/init-id-1");
   });
 
   it("is kept, with its files, when it is this installation's already, and refused when it isn't", async () => {
@@ -344,7 +345,7 @@ describe("a knowledge base's volume", () => {
     });
     try {
       await expect(createKnowledge("notes")).rejects.toMatchObject({ name: "TimeoutError" });
-      expect(containers.some(c => c.Id === "init-id")).toBe(false);
+      expect(containers.some(c => c.Id === "init-id-1")).toBe(false);
       expect(volumes.has(NOTES)).toBe(false);
     } finally {
       deadline.mockRestore();
@@ -365,11 +366,17 @@ describe("a knowledge base's volume", () => {
     initDeleteFails = true;
     await expect(createKnowledge("notes")).rejects.toThrow(/couldn't be removed/);
     expect(volumes.has(NOTES)).toBe(true);
-    expect(containers.find(c => c.Id === "init-id")?.volumes).toEqual([NOTES]);
+    expect(containers.find(c => c.Id === "init-id-1")?.volumes).toEqual([NOTES]);
     containers.push({ Id: "theirs-id", Names: [], State: "exited", Status: "", Labels: { "ai.your-space.installation": "someone-else", "ai.your-space.role": "knowledge-init" }, volumes: [NOTES] });
     initDeleteFails = false;
+    const retryStart = calls.length;
     await createKnowledge("notes");
-    expect(containers.some(c => c.Id === "init-id")).toBe(false);
+    const retryCalls = calls.slice(retryStart);
+    const removedOriginal = retryCalls.indexOf("DELETE /containers/init-id-1");
+    expect(removedOriginal).toBeGreaterThanOrEqual(0);
+    expect(retryCalls.indexOf("POST /containers/create")).toBeGreaterThan(removedOriginal);
+    expect(retryCalls).toContain("DELETE /containers/init-id-2");
+    expect(containers.some(c => c.Id === "init-id-1")).toBe(false);
     expect(calls).not.toContain("DELETE /containers/theirs-id");
     expect(volumes.has(NOTES)).toBe(true);
   });

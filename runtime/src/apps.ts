@@ -647,7 +647,7 @@ async function ownImage(): Promise<string> {
  * still mounts the volume, so the setup fails: retrying creation removes it first.
  */
 async function initKnowledge(volume: string): Promise<void> {
-  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume));
+  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume), AbortSignal.timeout(30_000));
   let failed: unknown;
   try {
     await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(30_000));

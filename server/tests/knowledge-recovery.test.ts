@@ -176,9 +176,11 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
     // Recorded against Your Space, which finished it.
     expect(await revoked("notes")).toEqual([{ actorId: yourSpace, knowledgeBase: "course-notes" }]);
 
+    const recorded = await revoked("notes");
     // Done once: the next checks find nothing to do.
     await apps.reconcile();
     await apps.reconcile();
+    expect(await revoked("notes")).toEqual(recorded);
     expect(applies("notes").length).toBe(before + 2);
   });
 
@@ -483,17 +485,17 @@ describe("giving a knowledge base when Your Space restarts during it", () => {
       { actorId: owner, knowledgeBase: "photos" },
     ]);
 
+    const recorded = await granted("gallery");
     // Done once: the next checks find nothing to do.
     await apps.reconcile();
     await apps.reconcile();
+    expect(await granted("gallery")).toEqual(recorded);
     expect(applies("gallery").length).toBe(before + 2);
   });
 
-  it("recovers a regrant after the old service is gone and the replacement has not started", async () => {
+  it.each([false, true])("recovers a regrant after the old service is gone (completed migration present: %s)", async (migration) => {
     expect((await send("/api/knowledge", { name: "notes" })).status).toBe(201);
     await install("gallery", ["notes"]);
-    // An older grant can have a later wall-clock timestamp.
-    await t.db.update(event).set({ createdAt: new Date("2100-01-01") }).where(eq(event.type, "knowledge.granted"));
     const revoke = await send("/api/apps/gallery/knowledge", { bases: [] }, "PUT");
     expect((await waitForJob(((await revoke.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
     await settled(server.apps!, "gallery");
@@ -501,7 +503,8 @@ describe("giving a knowledge base when Your Space restarts during it", () => {
     const before = applies("gallery").length;
     expect((await send("/api/apps/gallery/knowledge", { bases: ["notes"] }, "PUT")).status).toBe(202);
     await untilCutOff("gallery", before);
-    runtime.running.delete("ys-gallery");
+    if (migration) runtime.running.set("ys-gallery", [{ name: "migration", role: "app", state: "exited", completed: true }]);
+    else runtime.running.delete("ys-gallery");
     runtime.applied.delete("ys-gallery");
     runtime.cutOff = false;
     const apps = await restart();

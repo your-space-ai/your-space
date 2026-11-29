@@ -343,6 +343,33 @@ describe("giving knowledge bases to apps", () => {
 });
 
 describe("removing an app and deleting its data", () => {
+  it("rolls back removal and its grant activity if completing the job fails", async () => {
+    await createBases("recipes");
+    await install("notes", ["recipes"]);
+    const notes = await appId("notes");
+    const removed = () => t.db.select({ state: app.state, removedAt: app.removedAt }).from(app).where(eq(app.id, notes));
+    const revocations = async () => (await events("knowledge.revoked")).filter(e => e.subjectAppId === notes);
+    const remove = async () => {
+      const response = await send("/api/apps/notes/remove", {});
+      expect(response.status).toBe(202);
+      const { jobId } = await response.json() as { jobId: string };
+      const job = await waitForJob(jobId);
+      await expect.poll(() => server.apps!.isBusy(notes)).toBe(false);
+      return job.state;
+    };
+    await t.pool.query("create function fail_completion() returns trigger language plpgsql as $$ begin raise exception 'completion unavailable'; end $$");
+    await t.pool.query("create trigger fail_completion before update on install_job for each row when (new.kind = 'remove' and new.state = 'succeeded') execute function fail_completion()");
+    expect(await remove()).toBe("failed");
+    expect(await removed()).toEqual([{ state: "failed", removedAt: null }]);
+    expect(await grantsOf("notes")).toEqual(["recipes"]);
+    expect(await revocations()).toEqual([]);
+    await t.pool.query("drop trigger fail_completion on install_job");
+    expect(await remove()).toBe("succeeded");
+    expect((await removed())[0]?.state).toBe("removed");
+    expect(await grantsOf("notes")).toEqual([]);
+    expect(await revocations()).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "recipes" }]);
+  });
+
   it("never deletes a knowledge base", async () => {
     await createBases("course-notes", "recipes");
     await install("notes", ["recipes"]);

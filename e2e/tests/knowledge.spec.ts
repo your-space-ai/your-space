@@ -222,14 +222,24 @@ for (const give of [false, true]) {
     expect(await sql("select count(*) from app_knowledge_base g join app a on a.id = g.app_id where a.name = 'notes-one'")).toEqual([give ? "1" : "0"]);
     expect(await containerId(ONE)).toBe(before);
     const mounts = (await docker(["inspect", ONE, "--format", "{{range .Mounts}}{{.Name}} {{end}}"], false)).stdout;
-    expect(mounts.includes(volume)).toBe(!give);
+    expect(mounts.trim().split(/\s+/).includes(volume)).toBe(!give);
     await up();
     await expect.poll(async () => {
       const answer = (await docker(["inspect", ONE, "--format", "{{.State.Running}} {{range .Mounts}}{{.Name}} {{end}}"])).stdout.trim();
-      return /^true\b/.test(answer) && answer.includes(volume) === give;
+      const [running, ...names] = answer.split(/\s+/);
+      return running === "true" && names.includes(volume) === give;
     }, { timeout: 120_000 }).toBe(true);
     expect(await containerId(ONE)).not.toBe(before);
-    await expect.poll(eventActors).toEqual([...previous, give ? "human" : "operator"]);
+    const expectedEvents = [...previous, give ? "human" : "operator"];
+    await expect.poll(eventActors).toEqual(expectedEvents);
+    const recovered = await containerId(ONE);
+    await docker(["stop", `${PROJECT}-server-1`], false);
+    // Give startup reconciliation a stale observed state to correct while keeping running intent.
+    await sql("update app set state = 'stopped' where name = 'notes-one'");
+    await up();
+    await expect.poll(() => sql("select state from app where name = 'notes-one'")).toEqual(["running"]);
+    expect(await containerId(ONE)).toBe(recovered);
+    expect(await eventActors()).toEqual(expectedEvents);
     await page.goto("/apps/notes-one");
     await expect(page.getByRole("region", { name: "Knowledge", exact: true }).getByLabel("Course notes")).toBeChecked({ checked: give });
   });

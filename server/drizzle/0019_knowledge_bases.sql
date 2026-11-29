@@ -2,9 +2,8 @@ CREATE TABLE "app_knowledge_base" (
 	"app_id" uuid NOT NULL,
 	"knowledge_base_id" uuid NOT NULL,
 	"granted_by" uuid NOT NULL,
-	"event_id" uuid DEFAULT gen_random_uuid() NOT NULL,
-	CONSTRAINT "app_knowledge_base_app_id_knowledge_base_id_pk" PRIMARY KEY("app_id","knowledge_base_id"),
-	CONSTRAINT "app_knowledge_base_event_id_unique" UNIQUE("event_id")
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_knowledge_base_app_id_knowledge_base_id_pk" PRIMARY KEY("app_id","knowledge_base_id")
 );
 --> statement-breakpoint
 CREATE TABLE "event_knowledge_base" (

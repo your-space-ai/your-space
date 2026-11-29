@@ -3,7 +3,7 @@
 // app spec sent to the runtime manager.
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, exists, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, ne, sql } from "drizzle-orm";
 import { operatorActorId, recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -13,6 +13,7 @@ import {
   appOutbound,
   appSetting,
   event,
+  eventKnowledgeBase,
   installJob,
   knowledgeBase,
   type AppState,
@@ -177,6 +178,10 @@ const UNMOUNT_RETRY_MAX_MS = 60 * 60_000;
 function runningIn(reports: { app: string; services: ServiceState[] }[], name: string): boolean {
   const services = reports.find((r) => r.app === name)?.services ?? [];
   return services.some((s) => s.role === "app" && (s.state === "running" || s.state === "restarting"));
+}
+
+function hasStoppedService(services: ServiceState[]): boolean {
+  return services.some(s => s.role === "app" && s.state === "exited" && !s.completed);
 }
 
 export type AppRow = typeof app.$inferSelect;
@@ -1032,26 +1037,21 @@ export class AppsService {
         if (kind === "install") spec.registryCredentials = await this.signInToPull(row);
         let lastImage = "";
         let lastPercent = -1;
-        // Attach a rejection handler immediately and settle all progress writes before the job ends.
         const pending: Promise<void>[] = [];
-        let progressError: unknown;
-        const step = (message: string) => {
-          pending.push(this.step(jobId, message).catch((error: unknown) => { progressError = error; }));
-        };
         await this.runtime.apply(spec, (event) => {
-          if (event.step === "check") step("Checking the app's file against Your Space's rules.");
+          if (event.step === "check") pending.push(this.step(jobId, "Checking the app's file against Your Space's rules."));
           if (event.step === "pull" && event.image) {
             const percent = Math.floor((event.progress ?? 0) * 10) * 10;
             if (event.image !== lastImage || percent !== lastPercent) {
               lastImage = event.image;
               lastPercent = percent;
-              step(`Downloading ${event.image.split("@")[0]}: ${percent}%`);
+              pending.push(this.step(jobId, `Downloading ${event.image.split("@")[0]}: ${percent}%`));
             }
           }
-          if (event.step === "start") step("Starting the app's services.");
-          if (event.step === "started") step("Started.");
-        }).finally(() => Promise.all(pending));
-        if (progressError) throw progressError;
+          if (event.step === "start") pending.push(this.step(jobId, "Starting the app's services."));
+          if (event.step === "started") pending.push(this.step(jobId, "Started."));
+        });
+        await Promise.all(pending);
         await this.db.update(app).set({ state: "starting", updatedAt: new Date() }).where(eq(app.id, appId));
         await this.refreshState(row.name);
       }
@@ -1199,14 +1199,17 @@ export class AppsService {
     let unknown = false;
     const deadlines = new Map(this.unmounting);
     const active = new Set(reports.filter(r => runningIn([r], r.app)).map(r => r.app));
-    const stopped = new Set(reports.filter(r => r.services.some(s => s.role === "app" && s.state === "exited")).map(r => r.app));
+    const stopped = new Set(reports.filter(r => hasStoppedService(r.services)).map(r => r.app));
     const candidates = rows.filter(row => !this.busy.has(row.id) && row.desired !== "stopped");
     const bases = candidates.length ? await this.db.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase) : [];
     if (bases.length) {
       const grants = await this.db.select({
         appId: appKnowledgeBase.appId,
         baseId: appKnowledgeBase.knowledgeBaseId,
-        recorded: exists(this.db.select({ id: event.id }).from(event).where(eq(event.id, appKnowledgeBase.eventId))),
+        recorded: exists(this.db.select({ id: event.id }).from(event)
+          .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
+          .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appKnowledgeBase.appId),
+            eq(eventKnowledgeBase.knowledgeBaseId, appKnowledgeBase.knowledgeBaseId), gte(event.createdAt, appKnowledgeBase.createdAt)))),
       }).from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, candidates.map((row) => row.id)));
       const granted = new Map(grants.map((g) => [`${g.appId}/${g.baseId}`, g]));
       for (const base of bases) {
@@ -1260,11 +1263,17 @@ export class AppsService {
 
   private async recordMountedGrant(tx: Tx, appId: string, base: { id: string; name: string }): Promise<void> {
     const [grant] = await tx
-      .select({ grantedBy: appKnowledgeBase.grantedBy, eventId: appKnowledgeBase.eventId })
+      .select({ grantedBy: appKnowledgeBase.grantedBy, createdAt: appKnowledgeBase.createdAt })
       .from(appKnowledgeBase)
       .where(and(eq(appKnowledgeBase.appId, appId), eq(appKnowledgeBase.knowledgeBaseId, base.id)));
     if (!grant) return;
-    await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, base, grant.eventId);
+    const [recorded] = await tx
+      .select({ id: event.id })
+      .from(event)
+      .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
+      .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appId), eq(eventKnowledgeBase.knowledgeBaseId, base.id), gte(event.createdAt, grant.createdAt)))
+      .limit(1);
+    if (!recorded) await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, base);
   }
 
   /**
@@ -1311,10 +1320,14 @@ export class AppsService {
         release();
         return false;
       }
-      if (now.desired !== "removed" && !absent.length && !runningIn(await this.runtime.apps(), row.name)) {
-        // The app stopped during the mount scan. Leave its state and any restart to the next reconcile.
-        release();
-        return true;
+      if (now.desired !== "removed") {
+        const reports = await this.runtime.apps();
+        const services = reports.find(r => r.app === row.name)?.services ?? [];
+        if (!runningIn(reports, row.name) && (!absent.length || hasStoppedService(services))) {
+          // The app stopped during the mount scan.
+          release();
+          return true;
+        }
       }
       const wait = retry ? Math.min(retry.wait * 2, UNMOUNT_RETRY_MAX_MS) : UNMOUNT_RETRY_MS;
       const waitFromNow = () => this.unmounting.set(row.id, { at: Date.now() + wait, wait });

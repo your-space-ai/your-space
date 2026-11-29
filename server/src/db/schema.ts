@@ -242,8 +242,7 @@ export const appKnowledgeBase = pgTable(
     grantedBy: uuid("granted_by")
       .notNull()
       .references(() => actor.id, { onDelete: "restrict" }),
-    /** Stable identity of this grant occurrence and its activity event. */
-    eventId: uuid("event_id").notNull().defaultRandom().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.appId, t.knowledgeBaseId] })],
 );
