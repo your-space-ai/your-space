@@ -54,7 +54,7 @@ Use the agent key in the Authorization header with the Bearer scheme. The agent'
 
 | Status | Meaning |
 | --- | --- |
-| `succeeded` | The app answered 2xx other than `202 Accepted` with JSON of at most 256 KiB that contains no app key saved for that installation, by any agent, including one saved while the app was answering. |
+| `succeeded` | The app answered 2xx other than `202 Accepted` with JSON of at most 256 KiB that contains no app key saved for that installation, by any agent, when the call was admitted or when the response arrives. A key that is both saved and cleared while the app is answering is in neither set: Your Space keeps no copy of a cleared key. |
 | `refused` | The app answered 4xx other than 408. Its response isn't passed on. |
 | `unknown` | Anything else: no answer in 15 seconds, another status, a response that isn't JSON, is too large or contains an app key. Nothing is saved. |
 | `stale` | At the handoff, the app key was no longer the one admitted, or the agent or its agent key was no longer active. Nothing was sent. |
