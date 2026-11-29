@@ -74,7 +74,7 @@ test("kit grants and exact approvals route real reads to the installed app", asy
   await app.locator("summary").click();
   // There is no Ask for all writes: each route asks or runs as the owner sets it (spec 017).
   await expect(app).not.toContainText("No verified review");
-  await app.getByLabel("App credential", { exact: true }).fill("local-fixture-key");
+  await app.getByLabel("App credential", { exact: true }).fill("retired-fixture-key");
   await app.getByRole("checkbox", { name: /Inspector/ }).check();
   await app.getByRole("checkbox", { name: /Reader/ }).check();
   await app.getByRole("button", { name: "Save connection" }).click();
@@ -102,6 +102,16 @@ test("kit grants and exact approvals route real reads to the installed app", asy
   const assignee = { firstName: "Sam" };
   const walk = { id: "3f8a2c1e-5b7d-4e9f-a1c3-6d2b8e4f7a90", revision: 1, title: "Morning walk", assignee };
   const plants = { id: "9c4e7b2a-1d3f-4a6e-b8c5-2f7a9d1e3b64", revision: 3, title: "Water the plants", assignee };
+
+  // The fixture refuses the retired key. Replace it and use the same agent and grant.
+  const retired = await cli.run(["--json", "agent", "invoke", installationId, "list", "--input-stdin"], { input: "{}" });
+  expect(retired.json).toMatchObject({ error: "agent_request_failed", status: "refused" });
+  await app.locator("summary").click();
+  await app.getByLabel("Replacement app credential (optional)").fill("local-fixture-key");
+  await expect(app.getByText(/Revoke the old credential in the app/)).toBeVisible();
+  await app.getByRole("button", { name: "Save connection" }).click();
+  await expect(app.locator("details")).not.toHaveAttribute("open", "");
+  expect((await run(["actions"])).actions).toEqual(discovered.actions);
 
   // A read the kit allows runs directly, and the app's response comes back unchanged.
   const listed = await invoke("list", {});

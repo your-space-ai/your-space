@@ -14,10 +14,10 @@ import { MIGRATIONS_FOLDER, runMigrations } from "../src/migrate.ts";
 import { app } from "../src/db/schema.ts";
 import { dashboard, hash, identity, transaction } from "../src/agents/store.ts";
 import { bind, createAgent, grant, manageKey } from "../src/agents/owner.ts";
-import { discover, invoke } from "../src/agents/invoke.ts";
-import { dispatchAppAction } from "../src/agents/transport.ts";
+import { decide, discover, invoke } from "../src/agents/invoke.ts";
+import { dispatchAppAction, resolveAppTarget } from "../src/agents/transport.ts";
 
-vi.mock("../src/agents/transport.ts", () => ({ dispatchAppAction: vi.fn() }));
+vi.mock("../src/agents/transport.ts", () => ({ resolveAppTarget: vi.fn().mockResolvedValue("127.0.0.1:1234"), dispatchAppAction: vi.fn() }));
 let t: TestDatabase;
 let agent: string, installation: string, owner: string, verifier: string;
 const bearer = { location: "header", name: "Authorization", scheme: "Bearer" };
@@ -60,8 +60,8 @@ async function install(agentAccess: AgentAccess) {
   return row!.id;
 }
 const binding = (body: Record<string, unknown>) => transaction(t.db, (c) => bind(c, installation, body, key));
-const allow = (roles: string[], revision: number, bindingRevision: number) =>
-  transaction(t.db, (c) => grant(c, owner, agent, installation, { revision, bindingRevision, roles, overrides: {} }));
+const allow = (roles: string[], revision: number, bindingRevision: number, overrides = {}) =>
+  transaction(t.db, (c) => grant(c, owner, agent, installation, { revision, bindingRevision, roles, overrides }));
 const actions = async () =>
   (await transaction(t.db, async (c) => discover(c, await identity(c, verifier)))).actions.map((a) => a.actionId).sort();
 
@@ -159,23 +159,27 @@ it("sends each route with only its own credential, and never a route whose crede
   expect((await invoke(t.db, key, verifier, { installationId: installation, actionId: "list" })).status).toBe("refused");
   await t.pool.query("update agent_credential set credential=$2 where app_id=$1 and name='setup'", [installation, encrypt(key, admin)]);
 
-  // Replacing the admin credential withdraws only the setup role from the grant.
+  // Replacing the admin credential keeps both roles. Disconnecting it withdraws only setup.
   const third = await binding({ revision: second.revision, enabledRoles: ["editor", "setup"], credentials: { setup: admin + "-2" } });
-  expect((await t.pool.query("select roles from agent_grant")).rows[0].roles).toEqual(["editor"]);
-  expect(await actions()).toEqual(["create", "list"]);
+  expect(await actions()).toEqual(["add-field", "create", "fields", "list"]);
+  await invoke(t.db, key, verifier, { installationId: installation, actionId: "fields" });
+  expect(vi.mocked(dispatchAppAction).mock.lastCall?.[0].headers).toEqual({ Authorization: "Bearer " + admin + "-2" });
   // Removing it leaves the setup role unbindable until it is supplied again.
   await expect(
     binding({ revision: third.revision, enabledRoles: ["editor", "setup"], credentials: { setup: null } }),
   ).rejects.toThrow(/Supply the setup credential/);
-  await binding({ revision: third.revision, enabledRoles: ["editor"], credentials: { setup: null } });
+  const disconnected = await binding({ revision: third.revision, enabledRoles: ["editor"], credentials: { setup: null } });
+  expect(await actions()).toEqual(["create", "list"]);
   expect((await t.pool.query("select name from agent_credential")).rows).toEqual([{ name: "records" }]);
+  await binding({ revision: disconnected.revision, enabledRoles: ["editor", "setup"], credentials: { setup: admin } });
+  expect(await actions()).toEqual(["create", "list"]);
 });
 
-it("keeps a kit with one credential working as before, and moves named credentials with the data key", async () => {
+it("keeps single-key grants and approval overrides on replacement and stales pending requests", async () => {
   const single = parseAgentAccess({
     credential: { binding: "service", inject: { location: "header", name: "X-API-Key" } },
     routes: { list: { method: "GET", path: "/items", effect: "read" } },
-    // A role with no routes uses no credential, and its grant still goes with the others.
+    // A role with no routes uses no credential.
     roles: { reader: { title: "Reader", routes: ["list"] }, empty: { title: "Empty", routes: [] } },
   });
   installation = await install(single);
@@ -183,10 +187,24 @@ it("keeps a kit with one credential working as before, and moves named credentia
     /supply credential/,
   );
   const bound = await binding({ revision: 0, enabledRoles: ["reader", "empty"], credential: records });
-  await allow(["reader", "empty"], 0, bound.revision);
-  // Replacing a kit's only credential still clears its grants.
+  await allow(["reader", "empty"], 0, bound.revision, { list: "ask" });
+  const list = () => invoke(t.db, key, verifier, { installationId: installation, actionId: "list" });
+  const pending = await list();
+  expect(pending.status).toBe("pending");
   await binding({ revision: bound.revision, enabledRoles: ["reader", "empty"], credential: records + "-2" });
-  expect((await t.pool.query("select count(*) from agent_grant")).rows[0].count).toBe("0");
+  expect((await t.pool.query("select roles, overrides, revision from agent_grant")).rows).toEqual([
+    { roles: ["reader", "empty"], overrides: { list: "ask" }, revision: 1 },
+  ]);
+  expect(await actions()).toEqual(["list"]);
+  expect((await t.pool.query("select status, input from agent_request where id=$1", [pending.id])).rows)
+    .toEqual([{ status: "stale", input: null }]);
+  const approve = (id: string) => decide(t.db, key, owner, id, { approve: true, revision: 1 });
+  await expect(approve(pending.id)).rejects.toMatchObject({ status: 409 });
+  const fresh = await list();
+  expect(fresh.status).toBe("pending");
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+  expect((await approve(fresh.id)).status).toBe("succeeded");
+  expect(vi.mocked(dispatchAppAction).mock.lastCall?.[0].headers).toEqual({ "X-API-Key": records + "-2" });
   const next = key + "-next";
   await moveSettingsToDataKey(t.db, { dataKey: next, previousDataKey: key });
   const { credential } = (await t.pool.query("select credential from agent_credential")).rows[0];
@@ -194,6 +212,43 @@ it("keeps a kit with one credential working as before, and moves named credentia
   // A kit change retires its credentials with its grants.
   await t.pool.query("update app set commit=$2 where id=$1", [installation, "e".repeat(40)]);
   expect((await t.pool.query("select count(*) from agent_credential")).rows[0].count).toBe("0");
+});
+
+it.each(["replace", "disconnect"] as const)("stops an admitted call when its key changes before delivery (%s)", async (change) => {
+  installation = await install(access);
+  await binding({ revision: 0, enabledRoles: ["editor"], credentials: { records } });
+  await allow(["editor"], 0, 1);
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    // Admission committed. The runtime is resolving the interface and has yet to hand the call to the socket.
+    const replace = change === "replace";
+    await binding({ revision: 1, enabledRoles: replace ? ["editor"] : [], credentials: { records: replace ? records + "-2" : null } });
+    return "127.0.0.1:1234";
+  });
+  const call = await invoke(t.db, key, verifier, { installationId: installation, actionId: "create", input: { body: {} } });
+  expect(call.status).toBe("stale");
+  expect((await t.pool.query("select status from agent_request where id=$1", [call.id])).rows).toEqual([{ status: "stale" }]);
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+});
+
+it("allows an unchanged route key at handoff and lets an in-flight call finish through rotation", async () => {
+  installation = await install(access);
+  await binding({ revision: 0, enabledRoles: ["editor", "setup"], credentials: { records, setup: admin } });
+  await allow(["editor"], 0, 1);
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await binding({ revision: 1, enabledRoles: ["editor", "setup"], credentials: { setup: admin + "-2" } });
+    return "127.0.0.1:1234";
+  });
+  vi.mocked(dispatchAppAction).mockImplementationOnce(async () => {
+    // The app has the request. Rotation must be able to finish before its response arrives.
+    await binding({ revision: 2, enabledRoles: ["editor", "setup"], credentials: { records: records + "-2" } });
+    return { status: 200, body: { ok: true }, usable: true };
+  });
+  const list = () => invoke(t.db, key, verifier, { installationId: installation, actionId: "list" });
+  expect(await list()).toMatchObject({ status: "succeeded", result: { ok: true } });
+  expect((await list()).status).toBe("succeeded");
+  expect(vi.mocked(dispatchAppAction).mock.calls.map(([call]) => call.headers.Authorization))
+    .toEqual(["Bearer " + records, "Bearer " + records + "-2"]);
+  expect(await actions()).toEqual(["create", "list"]);
 });
 
 it("moves a credential bound before 0018 to a row named by its kit's binding", async () => {

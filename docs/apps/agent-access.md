@@ -45,8 +45,13 @@ agentAccess:
 A role's routes all name one credential, and **Agents** shows which one beside each role. Bind each
 credential separately, each with the narrowest role in the app its routes need. A route whose
 credential isn't bound is unavailable, a request carries only its route's credential, and Your Space
-refuses a response that contains any credential bound to the app. Replacing a credential withdraws
-the roles that use it from existing grants.
+refuses a response that contains any credential bound to the app.
+
+To rotate a bound credential, enter its replacement in **App connections** and save. Agents keep
+their granted roles and approval settings. Later calls use the replacement. Pending approvals
+become stale, and Your Space stops calls using the old value before handing them off for
+delivery. A call already handed off can finish. Revoke the old credential in the app after
+replacing or disconnecting it in Your Space.
 
 Create a named agent. Grant it roles for this installation and choose when each route asks you
 first. A route set to Ask or Allow here overrides the kit's recommendation; otherwise the kit's

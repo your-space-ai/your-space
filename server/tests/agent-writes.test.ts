@@ -12,7 +12,7 @@ import { bind, createAgent, grant, manageKey } from "../src/agents/owner.ts";
 import { decide, discover, invoke, requestOutcome } from "../src/agents/invoke.ts";
 import { dispatchAppAction } from "../src/agents/transport.ts";
 
-vi.mock("../src/agents/transport.ts", () => ({ dispatchAppAction: vi.fn() }));
+vi.mock("../src/agents/transport.ts", () => ({ resolveAppTarget: vi.fn().mockResolvedValue("127.0.0.1:1234"), dispatchAppAction: vi.fn() }));
 let t: TestDatabase;
 let agent: string, installation: string, owner: string, verifier: string;
 const secret = "synthetic-app-key-2";

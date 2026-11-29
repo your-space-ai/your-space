@@ -56,7 +56,7 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
 /**
  * Binds an installation's app credentials and the roles it delegates. A kit with one `credential`
  * takes `credential`; a kit with named `credentials` takes `credentials`, a value or null for each name
- * it changes (spec 017). Changing a credential withdraws the grants of the roles that use it.
+ * it changes. Replacing a bound value keeps the grants that use it (spec 018, decision 12).
  */
 export async function bind(client: pg.PoolClient, id: string, body: Record<string, unknown>, dataKey: string) {
   const { row, access, digest, current, bound } = await catalog(client, id);
@@ -102,10 +102,10 @@ export async function bind(client: pg.PoolClient, id: string, body: Record<strin
       [id, name, next[name]],
     );
   }
-  // A replacement credential or kit could represent broader upstream authority. Regrant explicitly:
-  // the roles that use a changed credential, or every grant for a new kit or a kit's only credential.
-  const affected = Object.keys(access.roles).filter((role) => changed.includes(roleCredential(access, role) ?? ""));
-  if (!current || (changed.length && (!access.credentials || affected.length === Object.keys(access.roles).length)))
+  // A replacement keeps the grant. A disconnected credential or a disabled role still withdraws access.
+  const disconnected = changed.filter((name) => supplied[name] === null);
+  const affected = Object.keys(access.roles).filter((role) => disconnected.includes(roleCredential(access, role) ?? ""));
+  if (!current || (disconnected.length && (!access.credentials || affected.length === Object.keys(access.roles).length)))
     await client.query("delete from agent_grant where app_id=$1", [id]);
   else
     await client.query(

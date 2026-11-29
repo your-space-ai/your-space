@@ -130,14 +130,10 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
             />
           </label>
         )}
-        {app.named && app.credentials.some(({ name, bound }) => bound && filled[name]) && (
+        {(app.named ? app.credentials.some(({ name, bound }) => bound && filled[name]) : app.bound && credential) && (
           <p className="notice warning">
-            Replacing a credential withdraws the roles that use it from existing agent grants. Grant them again after saving.
-          </p>
-        )}
-        {!app.named && app.bound && credential && (
-          <p className="notice warning">
-            Replacing this credential clears existing agent grants. Review and grant access again after saving.
+            Agents keep their granted roles and approval settings with the replacement credential.
+            Revoke the old credential in the app after saving.
           </p>
         )}
         <fieldset>
@@ -152,7 +148,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
               type="button"
               disabled={action.busy}
               onClick={() => {
-                if (window.confirm("Disconnect this app credential for all agents?"))
+                if (window.confirm("Disconnect this app’s credentials for all agents? Revoke the disconnected credentials in the app too."))
                   void action.run(async () => {
                     await api("PUT", path, {
                       enabledRoles: [],
