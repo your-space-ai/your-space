@@ -22,20 +22,27 @@ async function cli(url: string, args: string[], input?: string) {
 it("uses agent credentials without an installation folder and passes exact input", async () => {
   let sent: unknown;
   let authorization: string | undefined;
+  const apps = { apps: [{ installationId: "installation-id", appName: "Example" }] };
   const server = createServer(async (req, res) => {
     authorization = req.headers.authorization;
+    res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && req.url === "/api/agent/apps") {
+      res.end(JSON.stringify(apps));
+      return;
+    }
     if (req.url === "/api/agent/invoke") {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       sent = JSON.parse(Buffer.concat(chunks).toString());
     }
-    res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(req.url === "/api/agent/actions" ? { actions: [] } : { id: "request", status: "pending" }));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   try {
+    expect((await cli(url, ["apps"])).json).toEqual({ ok: true, ...apps });
+    expect(authorization).toBe("Bearer " + credential);
     expect((await cli(url, ["actions"])).json.actions).toEqual([]);
     expect((await cli(url, ["invoke", "install", "show", "--input-stdin"], '{"path":{"id":"7"}}')).json.status).toBe("pending");
     expect(authorization).toBe("Bearer " + credential);

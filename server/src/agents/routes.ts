@@ -17,7 +17,7 @@ import {
   uuid,
 } from "./store.ts";
 import { bind, createAgent, editAgent, grant, manageKey } from "./owner.ts";
-import { decide, discover, invoke, requestOutcome } from "./invoke.ts";
+import { decide, discover, discoverApps, invoke, requestOutcome } from "./invoke.ts";
 
 function verifier(req: Request) {
   const value = req.get("Authorization");
@@ -96,6 +96,13 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     "/agents/requests/:id/decision",
     route(async (r, res) => {
       res.json(await decide(db, dataKey, await owner(r), uuid(r.params.id), r.body));
+    }),
+  );
+  router.get(
+    "/agent/apps",
+    route(async (r, res) => {
+      const key = verifier(r);
+      res.json(await transaction(db, async (c) => discoverApps(c, await identity(c, key))));
     }),
   );
   router.get(
