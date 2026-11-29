@@ -13,7 +13,7 @@ The gateway contract defines owner controls, agent access and the results return
 | Agent key | Call | Submit an installation ID, `GET` and a path under the API path. Return the app's bounded JSON response unchanged. The agent can read its own request's outcome again. |
 | Gateway to integration | Authorize and execute | Check the path against the pinned kit's API path, then add the app key saved for this agent and installation, server-side. The app enforces its native authority for that key. Preserve agent attribution in Your Space. |
 
-CLI commands are `your-space agent apps --json`, `your-space agent call <installation-id> GET <path> --json` and `your-space agent request <id> --json`. Resolve the workspace URL and agent key from the externally supplied environment (`YOUR_SPACE_URL`, `YOUR_SPACE_AGENT_KEY`). They must work without Docker or operator access on the agent machine. Machine-readable failures distinguish invalid credential, no access, an invalid path, app refusal, app unavailability, a call made stale and no usable answer. Denials disclose no resources outside the caller's scope. Key values never appear in argv, output, help examples, discovery or logs.
+CLI commands are `your-space agent apps --json`, `your-space agent call <installation-id> GET <path> --json` and `your-space agent request <id> --json`. Resolve the workspace URL and agent key from the externally supplied environment (`YOUR_SPACE_URL`, `YOUR_SPACE_AGENT_KEY`). They must work without Docker or operator access on the agent machine. Machine-readable failures distinguish invalid credential, no access, an invalid path, app refusal, app unavailability, a call made stale and no usable answer. Denials disclose no resources outside the caller's scope. Your Space puts no key value in argv, help examples, discovery, logs or any output it composes, and passes on an app's response only after the check under [Outcomes](#outcomes).
 
 ## Calls
 
@@ -54,7 +54,7 @@ Use the agent key in the Authorization header with the Bearer scheme. The agent'
 
 | Status | Meaning |
 | --- | --- |
-| `succeeded` | The app answered 2xx other than `202 Accepted` with JSON of at most 256 KiB that contains no app key saved for that installation, by any agent, when the call was admitted or when the response arrives. A key that is both saved and cleared while the app is answering is in neither set: Your Space keeps no copy of a cleared key. |
+| `succeeded` | The app answered 2xx other than `202 Accepted` with JSON of at most 256 KiB that contains no app key saved for that installation, by any agent, when the call was admitted or when the response arrives. The check covers saved keys only: Your Space keeps no copy of a key once it is cleared or replaced, so one cleared before the call, or both saved and cleared while the app is answering, isn't recognized. |
 | `refused` | The app answered 4xx other than 408. Its response isn't passed on. |
 | `unknown` | Anything else: no answer in 15 seconds, another status, a response that isn't JSON, is too large or contains an app key. Nothing is saved. |
 | `stale` | At the handoff, the app key was no longer the one admitted, or the agent or its agent key was no longer active. Nothing was sent. |

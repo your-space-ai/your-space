@@ -190,6 +190,18 @@ it("saves no result when the app echoes a key, answers too much or answers with 
   const results = (await t.pool.query("select result from agent_request where status='unknown'")).rows;
   expect(results).toHaveLength(8);
   expect(results.every((row) => row.result === null)).toBe(true);
+  // The check covers saved keys only. Your Space keeps no copy of a cleared key, so one cleared before
+  // the call, or saved and cleared while the app answers, isn't recognized.
+  for (const value of ["late-app-key", "brief-app-key"]) {
+    vi.mocked(dispatchAppAction).mockImplementationOnce(async () => {
+      if (value === "brief-app-key") {
+        await save(value, other.id);
+        await save(null, other.id);
+      }
+      return { status: 200, body: { echoed: value }, usable: true };
+    });
+    expect(await read()).toMatchObject({ status: "succeeded", result: { echoed: value } });
+  }
   // The app's own refusal is reported as one, with nothing passed on.
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 401, body: null, usable: false });
   expect(await read()).toEqual({ id: expect.any(String), status: "refused" });
