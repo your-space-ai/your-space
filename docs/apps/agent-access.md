@@ -55,10 +55,14 @@ recommendation applies. A write without one asks you first, and a read without o
 Issue a key and store it in the external agent’s secret environment as `YOUR_SPACE_AGENT_KEY`. Set `YOUR_SPACE_URL` to the workspace HTTPS origin (or HTTP on localhost for a local test). Run these commands on the agent machine:
 
 ```sh
+your-space agent apps --json
 your-space agent actions --json
 your-space agent invoke <installation-id> <action-id> --input-stdin --json < input.json
 your-space agent request <request-id> --json
 ```
+
+`agent apps` lists each installation where the agent has a granted action. Use its
+`installationId` with `agent invoke`. Stopped apps remain listed while their grants apply.
 
 Use the fields declared by the action under `path` and `query` in the input file, and put a write's
 body under `body`, as JSON of at most 32 KiB; Your Space sends it to the app as it is. A request that

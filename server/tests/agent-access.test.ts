@@ -7,7 +7,7 @@ import { parseAgentAccess } from "../src/apps/agent-kit.ts";
 import { app } from "../src/db/schema.ts";
 import { activity, dashboard, hash, identity, transaction } from "../src/agents/store.ts";
 import { bind, createAgent, grant, manageKey } from "../src/agents/owner.ts";
-import { decide, discover, invoke, requestOutcome } from "../src/agents/invoke.ts";
+import { decide, discover, discoverApps, invoke, requestOutcome } from "../src/agents/invoke.ts";
 import { dispatchAppAction } from "../src/agents/transport.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 
@@ -166,6 +166,7 @@ it("keeps owner cookies and agent credentials on separate authority paths", asyn
     expect(issue.status).toBe(200);
     const token = ((await issue.json()) as { key: string }).key;
     expect((await server.request("/api/agent/actions", { headers: { cookie } })).status).toBe(401);
+    expect((await server.request("/api/agent/apps", { headers: { cookie } })).status).toBe(401);
     expect((await server.request("/api/agent/actions", { headers: { authorization: "Bearer " + token } })).status).toBe(
       200,
     );
@@ -176,6 +177,28 @@ it("keeps owner cookies and agent credentials on separate authority paths", asyn
     const overview = await (await server.request("/api/agents/dashboard", { headers: { cookie } })).text();
     expect(overview).not.toContain(token);
     expect(overview).not.toContain(secret);
+  } finally {
+    await server.close();
+  }
+});
+
+it("lists an installation once while its agent has a usable grant, including when stopped", async () => {
+  const server = await startServer(t.db);
+  try {
+    const token = await transaction(t.db, (c) => manageKey(c, owner, agent));
+    const apps = () => server.request("/api/agent/apps", { headers: { authorization: "Bearer " + token.key } });
+    expect(await (await apps()).json()).toEqual({ apps: [] });
+    await setGrant(0);
+    await t.pool.query("update app set state='stopped' where id=$1", [installation]);
+    const response = await apps();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ apps: [{ installationId: installation, appName: "Example" }] });
+    await t.pool.query("delete from agent_credential where app_id=$1", [installation]);
+    expect(await (await apps()).json()).toEqual({ apps: [] });
+    await transaction(t.db, (c) => manageKey(c, owner, agent, token.id, true));
+    expect((await apps()).status).toBe(401);
+    expect(dispatchAppAction).not.toHaveBeenCalled();
   } finally {
     await server.close();
   }
@@ -254,6 +277,9 @@ it("isolates two actors and unrelated installation catalogs through discovery, i
   expect((await actionsFor(secondVerifier)).actions).toMatchObject([
     { installationId: sensorId, actionId: "temperature" },
   ]);
+  const appsFor = (token: string) => transaction(t.db, async (c) => discoverApps(c, await identity(c, token)));
+  expect(await appsFor(verifier)).toEqual({ apps: [{ installationId: installation, appName: "Example" }] });
+  expect(await appsFor(secondVerifier)).toEqual({ apps: [{ installationId: sensorId, appName: "Sensor" }] });
   const reading = { installationId: sensorId, actionId: "temperature" };
   expect((await invoke(t.db, key, verifier, reading)).status).toBe("denied");
   expect((await invoke(t.db, key, secondVerifier, { installationId: installation, actionId: "list" })).status).toBe(
@@ -280,6 +306,13 @@ it("isolates two actors and unrelated installation catalogs through discovery, i
     actionId: "temperature",
     status: "succeeded",
   });
+  await transaction(t.db, (c) => grant(c, owner, agent, sensorId, {
+    revision: 0, bindingRevision: 1, roles: ["observer"], overrides: {},
+  }));
+  await t.pool.query("update app set title='Example' where id=$1", [sensorId]);
+  expect((await appsFor(verifier)).apps.map((app) => app.installationId)).toEqual([installation, sensorId].sort());
+  await t.pool.query("update app set interface=null where id=$1", [sensorId]);
+  expect(await appsFor(verifier)).toEqual({ apps: [{ installationId: installation, appName: "Example" }] });
 });
 
 it("keeps an interrupted claim unknown after its deadline and never dispatches it again", async () => {

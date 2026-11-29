@@ -49,22 +49,32 @@ async function permissions(client: pg.PoolClient, who: Who, id: string) {
   }
   return { ...install, grant, allowed };
 }
-export async function discover(client: pg.PoolClient, who: Who) {
+async function* grantedInstallations(client: pg.PoolClient, who: Who) {
   const apps = (
     await client.query(
       `select g.app_id from agent_grant g join app a on g.app_id=a.id
-    where g.agent_id=$1 and a.desired<>'removed' and a.kit->'agentAccess' is not null`,
+    where g.agent_id=$1 and a.desired<>'removed' and jsonb_typeof(a.kit->'agentAccess')='object'
+      and jsonb_typeof(a.interface)='object' order by a.title,a.id for share of a`,
       [who.agent],
     )
   ).rows;
-  const actions = [];
   for (const item of apps) {
     const { access, allowed, row } = await permissions(client, who, item.app_id);
+    if (allowed.size) yield { app: { installationId: row.id, appName: row.title }, access, allowed };
+  }
+}
+export async function discoverApps(client: pg.PoolClient, who: Who) {
+  const apps = [];
+  for await (const { app } of grantedInstallations(client, who)) apps.push(app);
+  return { apps };
+}
+export async function discover(client: pg.PoolClient, who: Who) {
+  const actions = [];
+  for await (const { app, access, allowed } of grantedInstallations(client, who)) {
     for (const actionId of allowed) {
       const route = access.routes[actionId]!;
       actions.push({
-        installationId: row.id,
-        appName: row.title,
+        ...app,
         actionId,
         method: route.method,
         path: route.path,
