@@ -327,9 +327,9 @@ export interface ContainerSummary {
   Mounts?: { Type: string; Name?: string }[];
 }
 
-export function listContainers(labels: string[]): Promise<ContainerSummary[]> {
+export function listContainers(labels: string[], signal?: AbortSignal): Promise<ContainerSummary[]> {
   const filters = encodeURIComponent(JSON.stringify({ label: labels }));
-  return engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`);
+  return engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`, undefined, signal);
 }
 
 export async function connectNetwork(network: string, container: string): Promise<void> {

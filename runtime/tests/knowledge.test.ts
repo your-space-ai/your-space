@@ -265,6 +265,7 @@ describe("a knowledge base's volume", () => {
 
   it("gets its folder set up by a short-lived container of the runtime manager's own image, which is removed", async () => {
     await createKnowledge("notes");
+    expect(engineModule.listContainers).toHaveBeenCalledWith(expect.arrayContaining(["com.docker.compose.service=runtime"]), expect.any(AbortSignal));
     expect(created).toEqual([knowledgeInit("sha256:runtime", NOTES)]);
     const init = created[0] as { Cmd: string[]; HostConfig: Json; User: string };
     expect(init.Cmd).toEqual(["chown 1000:1000 /knowledge && chmod 2777 /knowledge"]);
@@ -284,6 +285,7 @@ describe("a knowledge base's volume", () => {
     expect(await createKnowledge("notes")).toEqual({ created: false });
     expect(calls).not.toContain("POST /volumes/create");
     // Its folder is set up again, which only gives it its owner and mode: its files stay as they are.
+    expect(engineModule.listContainers).toHaveBeenCalledWith(expect.arrayContaining(["com.docker.compose.service=runtime"]), expect.any(AbortSignal));
     expect(created).toEqual([knowledgeInit("sha256:runtime", NOTES)]);
     expect((created[0] as { Cmd: string[] }).Cmd).toEqual(["chown 1000:1000 /knowledge && chmod 2777 /knowledge"]);
     volumes.set(NOTES, { "ai.your-space.installation": "someone-else" });
@@ -330,14 +332,14 @@ describe("a knowledge base's volume", () => {
     expect(calls.filter((c) => c === "POST /volumes/create")).toHaveLength(1);
   });
 
-  it("aborts a stalled setup wait, removes the helper, and allows another create", async () => {
+  it.each(["/containers/runtime-id/json", "/containers/create", "/containers/init-id-1/wait"])("recovers after the engine stops answering %s", async (stalled) => {
     const engine = vi.mocked(engineModule.engineJson);
     const respond = engine.getMockImplementation()!;
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => timeout(ms === 30_000 ? 1 : ms));
     engine.mockImplementation(async (method, path, body, signal) => {
-      if (path.endsWith("/wait")) {
-        if (!signal) throw new Error("Missing wait deadline");
+      if (path === stalled) {
+        if (!signal) throw new Error("Missing engine deadline");
         signal.throwIfAborted();
         return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
       }

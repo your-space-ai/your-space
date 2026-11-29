@@ -290,8 +290,8 @@ export async function check(spec: AppSpec): Promise<CheckAnswer> {
   return (await checkWithImages(spec, 0, spec.placeholders === true)).answer;
 }
 
-async function installationContainer(service: string): Promise<string | undefined> {
-  const found = await listContainers([`com.docker.compose.project=${INSTALLATION}`, `com.docker.compose.service=${service}`]);
+async function installationContainer(service: string, signal?: AbortSignal): Promise<string | undefined> {
+  const found = await listContainers([`com.docker.compose.project=${INSTALLATION}`, `com.docker.compose.service=${service}`], signal);
   return found.find((c) => c.State === "running")?.Id ?? found[0]?.Id;
 }
 
@@ -588,10 +588,12 @@ export async function deleteVolumes(project: string): Promise<void> {
 /** Your Space's user and group, which own a new knowledge base's folder: Your Space owns the files and apps lease them. */
 export const KNOWLEDGE_OWNER = "1000:1000";
 
+const KNOWLEDGE_ENGINE_TIMEOUT_MS = 30_000;
+
 /** This installation's knowledge base volume, or undefined when there is none or it isn't Your Space's. */
 async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record<string, string> | null } | undefined> {
   const volume = knowledgeVolume(INSTALLATION, name);
-  const answer = await engine("GET", `/volumes/${encodeURIComponent(volume)}`);
+  const answer = await engine("GET", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
   if (answer.status === 404) return undefined;
   if (answer.status >= 400) throw new EngineError(`Reading the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
   const found = JSON.parse(answer.body) as { Name: string; Labels: Record<string, string> | null };
@@ -636,8 +638,8 @@ export function knowledgeInit(image: string, volume: string): Record<string, unk
 
 /** The image the runtime manager runs, `sha256:…`, which the knowledge bases' helper runs too. */
 async function ownImage(): Promise<string> {
-  const id = await installationContainer("runtime");
-  const detail = id ? await engineJson<{ Image: string }>("GET", `/containers/${id}/json`) : undefined;
+  const id = await installationContainer("runtime", AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+  const detail = id ? await engineJson<{ Image: string }>("GET", `/containers/${id}/json`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS)) : undefined;
   if (!detail?.Image) throw new EngineError("The runtime manager can't find its own container, so it can't set up the knowledge base.", 503);
   return detail.Image;
 }
@@ -647,11 +649,11 @@ async function ownImage(): Promise<string> {
  * still mounts the volume, so the setup fails: retrying creation removes it first.
  */
 async function initKnowledge(volume: string): Promise<void> {
-  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume), AbortSignal.timeout(30_000));
+  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume), AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
   let failed: unknown;
   try {
-    await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(30_000));
-    const { StatusCode } = await engineJson<{ StatusCode: number }>("POST", `/containers/${Id}/wait`, undefined, AbortSignal.timeout(30_000));
+    await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    const { StatusCode } = await engineJson<{ StatusCode: number }>("POST", `/containers/${Id}/wait`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
     if (StatusCode !== 0) throw new EngineError(`Setting up the knowledge base's folder failed (exit code ${StatusCode}).`);
   } catch (error) {
     failed = error;
@@ -706,7 +708,7 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
   const volume = knowledgeVolume(INSTALLATION, name);
   if (kept) await removeLeftInits(volume);
   else {
-    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) });
+    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) }, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
     checkKnowledgeVolume(name, found);
   }
   try {
@@ -723,7 +725,7 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
 /** The containers that mount a volume, running or not: the engine keeps a volume any of them uses. */
 async function mountedBy(volume: string): Promise<ContainerSummary[]> {
   const filters = encodeURIComponent(JSON.stringify({ volume: [volume] }));
-  return engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`);
+  return engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
 }
 
 /**
