@@ -30,7 +30,8 @@ function mapping(value: unknown): Record<string, unknown> {
 function parseKey(value: unknown): KeyPlacement {
   const key = mapping(value);
   check(Object.keys(key).every((k) => k === "header" || k === "scheme") && typeof key.header === "string", FORM);
-  const name = key.header.toLowerCase();
+  // ASCII before folding case: some other letters, such as the Kelvin sign, lower-case to ASCII ones.
+  const name = /^[A-Za-z-]+$/.test(key.header) ? key.header.toLowerCase() : "";
   check(
     name === "authorization"
       ? key.scheme === "Bearer"
@@ -65,7 +66,8 @@ export function renderAppRead(api: string, raw: string): { method: "GET"; path: 
   });
   const root = api === "/" ? [] : api.slice(1).split("/");
   check(root.every((part, i) => part === decoded[i]), "The path is outside the app API.");
-  const query = mark < 0 ? "" : new URLSearchParams(raw.slice(mark + 1)).toString();
+  // URLSearchParams drops one leading "?", the delimiter; a second one belongs to the first name.
+  const query = mark < 0 ? "" : new URLSearchParams(raw.slice(mark)).toString();
   return { method: "GET", path: query ? path + "?" + query : path };
 }
 

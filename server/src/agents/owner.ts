@@ -60,12 +60,13 @@ export async function setAppKey(
   dataKey: string,
 ) {
   await owned(client, id, owner);
-  const { access } = await installation(client, appId);
   if (Object.keys(body).some((k) => k !== "key")) invalid();
+  // Clearing needs nothing of the app: a key is removable whatever its app offers now.
   if (body.key === null) {
     await client.query("delete from agent_app_key where agent_id=$1 and app_id=$2", [id, appId]);
     return { access: false };
   }
+  const { access } = await installation(client, appId);
   if (!access)
     invalid("This app's kit is in a format that no longer gives agent access. Install the app again from a kit that names api and key.");
   if (typeof body.key !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(body.key))

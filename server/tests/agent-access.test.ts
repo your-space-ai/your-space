@@ -174,6 +174,12 @@ it("saves no result when the app echoes a key, answers too much or answers with 
     return { status: 200, body: { leaked: "late-app-key" }, usable: true };
   });
   expect((await read()).status).toBe("unknown");
+  // And one that echoes a key cleared while it was answering, which the app may still accept.
+  vi.mocked(dispatchAppAction).mockImplementationOnce(async () => {
+    await save(null, other.id);
+    return { status: 200, body: { leaked: "late-app-key" }, usable: true };
+  });
+  expect((await read()).status).toBe("unknown");
   // The transport marks a body that isn't JSON unusable. A 202 says nothing about the outcome.
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: null, usable: false });
   expect((await read()).status).toBe("unknown");
@@ -182,7 +188,7 @@ it("saves no result when the app echoes a key, answers too much or answers with 
   vi.mocked(dispatchAppAction).mockRejectedValueOnce(new Error("App transport unavailable"));
   expect((await read()).status).toBe("unknown");
   const results = (await t.pool.query("select result from agent_request where status='unknown'")).rows;
-  expect(results).toHaveLength(7);
+  expect(results).toHaveLength(8);
   expect(results.every((row) => row.result === null)).toBe(true);
   // The app's own refusal is reported as one, with nothing passed on.
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 401, body: null, usable: false });
@@ -277,6 +283,12 @@ it("leaves an app whose stored kit is route-based without agent access", async (
   expect(await apps()).toEqual({ apps: [] });
   expect((await read("/items", verifier, legacy)).status).toBe("denied");
   expect(await save(null, agent, legacy)).toEqual({ access: false });
+  // A key is removable whatever its app offers now, even nothing.
+  await t.pool.query("insert into agent_app_key(agent_id,app_id,key) values ($1,$2,'sealed')", [agent, legacy]);
+  await t.pool.query("update app set kit='{\"kit\":1}' where id=$1", [legacy]);
+  await expect(save(secret, agent, legacy)).rejects.toMatchObject({ status: 403 });
+  expect(await save(null, agent, legacy)).toEqual({ access: false });
+  expect((await t.pool.query("select count(*)::int as n from agent_app_key")).rows).toEqual([{ n: 0 }]);
   expect(dispatchAppAction).not.toHaveBeenCalled();
 });
 

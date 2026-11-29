@@ -22,7 +22,7 @@ A kit declares nothing else for agents. An app whose kit has no `agentAccess` st
 
 ## Give an agent access
 
-1. In the app, create an API key that can read only what this agent should see. The key's own permissions in the app are the limit on what the agent reads.
+1. In the app, create an API key that can read only what this agent should see, read-only where the app offers that. The key's own permissions in the app are the limit: Your Space sends only GETs under the kit's path, and what a GET does is up to the app.
 2. In Your Space, open **Agents**, create or choose the agent, and open the app under **App access**. Paste the key and choose **Save key**. The app then shows **Read access** for that agent.
 3. Choose **Issue key** to give the agent its Your Space key. Store it in the agent's private environment as `YOUR_SPACE_AGENT_KEY`, and set `YOUR_SPACE_URL` to the workspace HTTPS origin, or HTTP on localhost for a local test.
 
@@ -68,4 +68,4 @@ An app that was installed from such a kit keeps running, and **Agents** shows it
 
 Role grants, approval settings and the app credentials saved for an installation are not carried over.
 
-Agents only read for now: `agent call` takes `GET`.
+Agents send only GETs for now: `agent call` takes no other method.

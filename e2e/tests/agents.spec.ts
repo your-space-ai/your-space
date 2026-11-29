@@ -95,7 +95,7 @@ test("an owner saves an app's API key for an agent, the agent reads the app, and
   expect(retired.json).toMatchObject({ error: "agent_request_failed", status: "refused" });
   const replacement = access.getByLabel("Replacement API key");
   await replacement.fill("local-fixture-key");
-  await expect(access.getByText(/Revoke the old key/)).toBeVisible();
+  await expect(access.getByText(/Revoke the replaced key/)).toBeVisible();
   await access.getByRole("button", { name: "Save key" }).click();
   await expect(replacement).toHaveValue("");
   await expect(access.getByRole("status")).toHaveText("Key saved.");

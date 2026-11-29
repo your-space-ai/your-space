@@ -9,6 +9,7 @@ describe("a kit's agent access", () => {
   it("names the API path and where the app's key is sent, and nothing else", () => {
     expect(parse({ api: "/rest/", key }).agentAccess).toEqual({ api: "/rest", key });
     expect(parse({ api: "/", key: { header: "X-API-Key" } }).agentAccess).toEqual({ api: "/", key: { header: "X-API-Key" } });
+    expect(parse({ api: "/", key: { header: "x-Api-Key" } }).agentAccess).toEqual({ api: "/", key: { header: "x-Api-Key" } });
     expect(parseKit("kit: 1\n").agentAccess).toBeUndefined();
     expect(() => parseKit(JSON.stringify({ kit: 1, agentAccess: { api: "/", key } }))).toThrow(KitError);
     expect(() => parseKit("kit: 2\n")).toThrow(KitError);
@@ -20,6 +21,8 @@ describe("a kit's agent access", () => {
       { api: "/rest", key, vetted: true },
       { api: "/rest", key: { header: "Host" } },
       { api: "/rest", key: { header: "Cookie" } },
+      // The Kelvin sign lower-cases to k, and isn't a header name.
+      { api: "/rest", key: { header: "X-API-\u212Aey" } },
       { api: "/rest", key: { header: "Authorization" } },
       { api: "/rest", key: { header: "Authorization", scheme: "Basic" } },
       { api: "/rest", key: { header: "X-API-Key", scheme: "Bearer" } },
@@ -60,6 +63,9 @@ describe("a kit's agent access", () => {
   it("checks decoded whole segments and preserves a query's repeated names", () => {
     expect(renderAppRead("/api", "/%61pi/people/?q=a%20b&q=c")).toEqual({ method: "GET", path: "/%61pi/people/?q=a+b&q=c" });
     expect(renderAppRead("/", "/").path).toBe("/");
+    // Only the first ? is the delimiter.
+    expect(renderAppRead("/items", "/items??tag=blue&tag=red").path).toBe("/items?%3Ftag=blue&tag=red");
+    expect(renderAppRead("/items", "/items?").path).toBe("/items");
     expect(renderAppRead("/items", "/items/caf%E9").path).toBe("/items/caf%E9");
     for (const path of ["/apix", "/API", "//other", "/api//people", "/api/..", "/api/a%2Fb", "/api/%2e%2e", "/api/%25", "/api/a;b", "/api/%", "api", "/api/" + "x".repeat(2048)])
       expect(() => renderAppRead("/api", path), path).toThrow();

@@ -49,13 +49,14 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
               autoComplete="new-password"
               value={key}
               required
+              disabled={action.busy}
               maxLength={4096}
               onChange={(e) => setKey(e.target.value)}
             />
           </label>
           {saved && key && (
             <p className="notice warning">
-              The agent uses the new key from now on. Revoke the old key in {title} after saving.
+              Saving a different key replaces the one this agent uses. Revoke the replaced key in {title} afterwards.
             </p>
           )}
           <div className="actions">

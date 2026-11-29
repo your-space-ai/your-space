@@ -55,7 +55,8 @@ interface Admission {
     args: Parameters<typeof dispatchAppAction>[0];
     who: Who;
     appKey: string;
-    secret: string;
+    /** Every key saved for the app at admission, the one sent among them. */
+    secrets: string[];
   };
 }
 interface ReadCall {
@@ -74,6 +75,8 @@ async function admit(client: pg.PoolClient, who: Who, v: ReadCall, dataKey: stri
   if (row.state !== "running") throw new AgencyError(503, "app_unavailable", "The app is unavailable.");
   const request = renderAppRead(access.api, v.path);
   const secret = decrypt(dataKey, key.key);
+  // A key another agent has for this app may be cleared while the app answers and still be valid there.
+  const saved = await client.query("select key from agent_app_key where app_id=$1", [row.id]);
   // Activity records the method and path, without the query.
   const result = await client.query(
     `insert into agent_request(agent_id,key_id,app_id,app_key_id,route,status,expires_at)
@@ -90,7 +93,7 @@ async function admit(client: pg.PoolClient, who: Who, v: ReadCall, dataKey: stri
       },
       who,
       appKey: key.id,
-      secret,
+      secrets: [secret, ...saved.rows.map((other) => decrypt(dataKey, other.key))],
     },
   };
 }
@@ -120,10 +123,11 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
     if (!response) throw new Error("App transport unavailable");
     if (response.status >= 200 && response.status < 300 && response.status !== 202) {
       // The app's JSON response, unchanged, unless it is too large, isn't JSON or contains a key saved
-      // for this app: the one sent, or any agent's, including one saved while the app answered.
+      // for this app by any agent: at admission, so one cleared or replaced since is still caught, or
+      // while the app answered.
       if (response.usable) {
         const saved = await db.$client.query("select key from agent_app_key where app_id=$1", [dispatch.args.installation.id]);
-        result = passAgentResult(response.body, [dispatch.secret, ...saved.rows.map((row) => decrypt(dataKey, row.key))]);
+        result = passAgentResult(response.body, [...dispatch.secrets, ...saved.rows.map((row) => decrypt(dataKey, row.key))]);
         status = "succeeded";
       }
     } else if (response.status >= 400 && response.status < 500 && response.status !== 408) status = "refused";
