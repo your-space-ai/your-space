@@ -56,6 +56,12 @@ A call returns the app's JSON response under `result`, unchanged, up to 256 KiB.
 - **Remove.** Choose **Remove access**, then revoke the key in the app. The agent can no longer list or read the app.
 - Disabling an agent removes all its app keys. Removing an app removes every agent's key for it, also when you keep the app's data.
 
+## Known limitations
+
+Your Space withholds a response that contains an app key, but it checks only keys that are saved for that app when the call starts or when the response arrives. It keeps no copy of a key once you clear or replace it. So it won't recognize a key that was cleared before the call, or one that was saved and cleared within a single call, which lasts at most 15 seconds.
+
+This matters only for an app whose API returns stored key values. Apps such as Twenty and Plane don't.
+
 ## Apps installed from a kit with roles and routes
 
 Your Space no longer supports agent access through kit roles, routes and named credentials, or the approvals that went with them. A kit that lists `roles`, `routes`, `credential` or `credentials` is refused, with a message naming `api` and `key`. The `agent actions` and `agent invoke` commands are gone.
