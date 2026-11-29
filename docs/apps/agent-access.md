@@ -2,107 +2,70 @@
 title: "Give an external agent access to one app"
 ---
 
-Install an app with a version 2 kit. A kit can offer read access under an API path or grant access through named roles and routes.
+An agent reads an installed app through Your Space with an API key you created in that app. You save one key for each agent and app. Your Space keeps the key on the server and adds it to that agent's requests. The agent holds only its own Your Space key and never sees the app's key.
 
-## Grant read access under an API path
+## What the app's kit declares
 
-In **Agents → App connections**, open the installation and bind a scoped app credential. A kit can name several credentials. Create or select the named agent under **Manage agents**, open the installation under **App access**, select the bound credential for GET access, and save. Choose a credential whose native app permissions cover only the data this agent should see.
-
-Issue the agent a Your Space key and store it in its private environment as `YOUR_SPACE_AGENT_KEY`. Set `YOUR_SPACE_URL` to your workspace origin. On the agent machine, list the granted apps and use the returned installation ID and API path. For an app with its API at `/items`, for example:
-
-```sh
-your-space agent apps --json
-your-space agent call <installation-id> GET '/items?limit=2' --json
-```
-
-GETs under the declared path run directly. Your Space supplies the selected credential and checks the app's JSON response. To withdraw the grant, choose **No access** and save. To replace its key, save a replacement in **App connections** and revoke the old key in the app.
-
-## Connect a kit with roles and routes
-
-Open **Agents**, choose the installation, and inspect its kit source, roles, and allowed methods and routes. Bind a scoped app credential and select the roles available for delegation. The app checks that credential when it receives a request. An installed app without agent routes remains available through its usual web interface.
-
-To add agent routes to an app that is already installed, remove it from **Apps** and keep its data, then install it again from its version 2 kit with **Reuse kept data**.
-
-### Grant access to an agent
-
-A role grants an agent routes, each at its HTTP method. A read is a `GET` with `effect: read`; a
-write is a `POST`, `PATCH`, `PUT` or `DELETE` and declares no effect. Your Space checks the route and
-its method, not what a write sends: the app checks the body, so bind a credential whose role in the
-app can do only what you want agents to do. A body can do anything the app accepts on that route,
-such as creating a linked record along with its own.
+The app's version 2 kit names the path of the app's API and the header its key is sent in:
 
 ```yaml
-routes:
-  create-item: {method: POST, path: /items}
-  edit-item: {method: PATCH, path: "/items/{id}", pathParams: {id: uuid}}
-```
-
-Put writes in roles of their own, and deletes in roles apart from creates and edits, so you grant
-each on purpose.
-
-### A setup role with its own credential
-
-A kit can name several app credentials, and each route names the one it is sent with. That lets a
-setup role, such as one that changes the app's data model, use an admin credential that no record
-role carries:
-
-```yaml
+kit: 2
 agentAccess:
-  credentials:
-    records: {inject: {location: header, name: Authorization, scheme: Bearer}}
-    setup: {inject: {location: header, name: Authorization, scheme: Bearer}}
-  roles:
-    editor: {title: Editor, routes: [create-item]}
-    setup: {title: Setup, routes: [create-field]}
-  routes:
-    create-item: {method: POST, path: /items, credential: records}
-    create-field: {method: POST, path: /meta/fields, credential: setup}
+  api: /rest
+  key: {header: Authorization, scheme: Bearer}
 ```
 
-A role's routes all name one credential, and **Agents** shows which one beside each role. Bind each
-credential separately, each with the narrowest role in the app its routes need. A route whose
-credential isn't bound is unavailable, a request carries only its route's credential, and Your Space
-refuses a response that contains any credential bound to the app.
+- `api` is the path an agent may read: that path and everything under it. It matches whole path segments, so `/rest` doesn't admit `/restricted`.
+- `key` is where Your Space puts the app's key: `Authorization` with `scheme: Bearer`, or `X-API-Key`, `API-Key` or `SecretKey` with no scheme.
 
-To rotate a bound credential, enter its replacement in **App connections** and save. Agents keep
-their granted roles and approval settings. Later calls use the replacement. Pending approvals
-become stale, and Your Space stops calls using the old value before handing them off for
-delivery. A call already handed off can finish. Revoke the old credential in the app after
-replacing or disconnecting it in Your Space.
+A kit declares nothing else for agents. An app whose kit has no `agentAccess` stays available in its pane and offers agents nothing.
 
-Create a named agent. Grant it roles for this installation and choose when each route asks you
-first. A route set to Ask or Allow here overrides the kit's recommendation; otherwise the kit's
-recommendation applies. A write without one asks you first, and a read without one runs directly.
+## Give an agent access
 
-Issue a key and store it in the external agent’s secret environment as `YOUR_SPACE_AGENT_KEY`. Set `YOUR_SPACE_URL` to the workspace HTTPS origin (or HTTP on localhost for a local test). Run these commands on the agent machine:
+1. In the app, create an API key that can read only what this agent should see. The key's own permissions in the app are the limit on what the agent reads.
+2. In Your Space, open **Agents**, create or choose the agent, and open the app under **App access**. Paste the key and choose **Save key**. The app then shows **Read access** for that agent.
+3. Choose **Issue key** to give the agent its Your Space key. Store it in the agent's private environment as `YOUR_SPACE_AGENT_KEY`, and set `YOUR_SPACE_URL` to the workspace HTTPS origin, or HTTP on localhost for a local test.
+
+Each agent has its own key for each app. To give a second agent the same app, create another key in the app and save it for that agent.
+
+## Read from the agent machine
 
 ```sh
 your-space agent apps --json
-your-space agent actions --json
-your-space agent invoke <installation-id> <action-id> --input-stdin --json < input.json
+your-space agent call <installation-id> GET '/rest/people?limit=2' --json
 your-space agent request <request-id> --json
 ```
 
-`agent apps` lists each installation where the agent has access. For a route-based kit, use its
-`installationId` with `agent invoke`. Stopped apps remain listed while their grants apply.
+`agent apps` lists each app the agent has a key for, with its installation ID and API path. A stopped app stays listed. `agent call` sends a GET under that path, with a query if you give one, and nothing else from the agent: no body and no headers. The path, with its query, is at most 2048 characters.
 
-Use the fields declared by the action under `path` and `query` in the input file, and put a write's
-body under `body`, as JSON of at most 32 KiB; Your Space sends it to the app as it is. A request that
-asks you first returns a pending request ID; check it with `your-space agent request` once you have
-decided.
+A call returns the app's JSON response under `result`, unchanged, up to 256 KiB. `agent request` returns the same result again for a day. Each call ends in one of these outcomes:
 
-Your Space sends each write once and doesn't match a retry to an earlier write. When a write's
-outcome is `unknown`, the app may or may not have applied it: check in the app before sending it
-again. An app that lets a create choose its record ID, applies a create as a whole or not at all, and
-refuses a second create of the same ID before changing anything, lets an agent retry a create
-safely.
+| Outcome | Meaning |
+| --- | --- |
+| `succeeded` | The app answered with a 2xx status other than `202 Accepted`, and its response was passed on. |
+| `refused` | The app answered with a 4xx status, for example because the key is wrong or can't read that record. |
+| `unknown` | The app didn't answer usably, or Your Space withheld the response: it wasn't JSON, was larger than 256 KiB, or contained an app key saved for this app. |
+| `stale` | The key was replaced or removed, or the agent's own key stopped working, before the call was sent. |
+| `denied` | The agent has no key for that app. |
 
-A request returns the app's JSON response under `result`, unchanged: the shape its API gives, up to
-256 KiB. Your Space withholds a response that isn't JSON, is larger, or contains the app credential.
-A read's status is then `unknown`; a write the app answered with a 2xx status is `succeeded`,
-without a result. `succeeded` means only that the app answered with a 2xx status other than `202
-Accepted`, which is `unknown`; when it matters that the work finished, check in the app. A kit doesn't name the fields an agent gets back, so
-the app credential's scope limits what a granted route returns: bind a credential that can see only
-what you want agents to read.
+**Agents → Activity** lists each call with its method and path, without the query.
 
-Review pending requests in **Agents**. Approve or deny the exact request and check the activity entry. Rotate or revoke a key there, narrow the grant, or disable the agent. Your Space keeps the app credential on the server.
+## Replace a key or remove access
+
+- **Replace.** Open the app under the agent's **App access**, paste the new key and choose **Save key**. Later calls use the new key, and results read with the old one are no longer available to the agent. Revoke the old key in the app.
+- **Remove.** Choose **Remove access**, then revoke the key in the app. The agent can no longer list or read the app.
+- Disabling an agent removes all its app keys. Removing an app removes every agent's key for it, also when you keep the app's data.
+
+## Apps installed from a kit with roles and routes
+
+Your Space no longer supports agent access through kit roles, routes and named credentials, or the approvals that went with them. A kit that lists `roles`, `routes`, `credential` or `credentials` is refused, with a message naming `api` and `key`. The `agent actions` and `agent invoke` commands are gone.
+
+An app that was installed from such a kit keeps running, and **Agents** shows it as **Not available**. To give agents access again:
+
+1. Rewrite the kit's `agentAccess` as above.
+2. In **Apps**, remove the app and keep its data. Install it again from the rewritten kit with **Reuse kept data**.
+3. Paste a key for each agent under **App access**.
+
+Role grants, approval settings and the app credentials saved for an installation are not carried over.
+
+Agents only read for now: `agent call` takes `GET`.

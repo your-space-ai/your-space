@@ -1,5 +1,5 @@
 {
-  "id": "552b54b9-b1bc-4a2d-98b2-3736022184d7",
+  "id": "10d2a4fd-abc3-43ca-832c-dc0f67768cae",
   "prevId": "af9bab85-4eac-481f-a0b4-fff3a2e40a2c",
   "version": "7",
   "dialect": "postgresql",
@@ -752,53 +752,54 @@
       },
       "isRLSEnabled": false
     },
-    "public.agent_binding": {
-      "name": "agent_binding",
+    "public.agent_app_key": {
+      "name": "agent_app_key",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "app_id": {
           "name": "app_id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
-        "credential": {
-          "name": "credential",
+        "key": {
+          "name": "key",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enabled_roles": {
-          "name": "enabled_roles",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kit_digest": {
-          "name": "kit_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credential_revision": {
-          "name": "credential_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "agent_binding_app_id_app_id_fk": {
-          "name": "agent_binding_app_id_app_id_fk",
-          "tableFrom": "agent_binding",
+        "agent_app_key_agent_id_external_agent_id_fk": {
+          "name": "agent_app_key_agent_id_external_agent_id_fk",
+          "tableFrom": "agent_app_key",
+          "tableTo": "external_agent",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_app_key_app_id_app_id_fk": {
+          "name": "agent_app_key_app_id_app_id_fk",
+          "tableFrom": "agent_app_key",
           "tableTo": "app",
           "columnsFrom": [
             "app_id"
@@ -811,158 +812,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agent_credential": {
-      "name": "agent_credential",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "app_id": {
-          "name": "app_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credential": {
-          "name": "credential",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "agent_credential_app_id_agent_binding_app_id_fk": {
-          "name": "agent_credential_app_id_agent_binding_app_id_fk",
-          "tableFrom": "agent_credential",
-          "tableTo": "agent_binding",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "app_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "agent_credential_name": {
-          "name": "agent_credential_name",
+        "agent_app_key_agent_app": {
+          "name": "agent_app_key_agent_app",
           "nullsNotDistinct": false,
           "columns": [
-            "app_id",
-            "name"
+            "agent_id",
+            "app_id"
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agent_grant": {
-      "name": "agent_grant",
-      "schema": "",
-      "columns": {
-        "app_id": {
-          "name": "app_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credential_name": {
-          "name": "credential_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "roles": {
-          "name": "roles",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ask_all_writes": {
-          "name": "ask_all_writes",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "overrides": {
-          "name": "overrides",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "agent_grant_app_id_agent_binding_app_id_fk": {
-          "name": "agent_grant_app_id_agent_binding_app_id_fk",
-          "tableFrom": "agent_grant",
-          "tableTo": "agent_binding",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "app_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_grant_agent_id_external_agent_id_fk": {
-          "name": "agent_grant_agent_id_external_agent_id_fk",
-          "tableFrom": "agent_grant",
-          "tableTo": "external_agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_grant_app_id_agent_id_pk": {
-          "name": "agent_grant_app_id_agent_id_pk",
-          "columns": [
-            "app_id",
-            "agent_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1057,29 +916,17 @@
           "primaryKey": false,
           "notNull": true
         },
+        "app_key_id": {
+          "name": "app_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "route": {
           "name": "route",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "operation_id": {
-          "name": "operation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fingerprint": {
-          "name": "fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "input": {
-          "name": "input",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "result": {
           "name": "result",
@@ -1090,18 +937,6 @@
         "status": {
           "name": "status",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "binding_revision": {
-          "name": "binding_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grant_revision": {
-          "name": "grant_revision",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
@@ -1117,13 +952,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
         }
       },
       "indexes": {
@@ -1185,18 +1013,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "agent_operation": {
-          "name": "agent_operation",
-          "nullsNotDistinct": false,
-          "columns": [
-            "agent_id",
-            "app_id",
-            "route",
-            "operation_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

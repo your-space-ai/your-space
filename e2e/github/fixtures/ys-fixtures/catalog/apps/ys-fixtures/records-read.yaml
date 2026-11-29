@@ -1,9 +1,0 @@
-kit: 2
-source: {repo: ys-fixtures/records, path: compose.yaml, commit: e35d317876d749aaeece94b1a33dbb291f91feb3}
-name: records-read
-interface: {service: app, port: 8080}
-agentAccess:
-  api: /items
-  credentials:
-    records: {inject: {location: header, name: X-API-Key}}
-    setup: {inject: {location: header, name: X-API-Key}}

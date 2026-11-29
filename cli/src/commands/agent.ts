@@ -14,22 +14,6 @@ function endpoint(env: NodeJS.ProcessEnv): { origin: string; credential: string 
   return { origin: url.origin, credential: env.YOUR_SPACE_AGENT_KEY };
 }
 
-async function readInput(): Promise<Record<string, unknown>> {
-  if (process.stdin.isTTY) throw new CliError("usage", "Pipe a JSON input object on stdin.");
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    size += chunk.length;
-    if (size > 60 * 1024) throw new CliError("invalid_input", "The action input exceeds 60 KiB.");
-    chunks.push(Buffer.from(chunk));
-  }
-  try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
-  } catch { /* Invalid input never appears in diagnostics. */ }
-  throw new CliError("invalid_input", "The action input must be a JSON object.");
-}
-
 async function callAgent(ui: Ui, path: string, input?: Record<string, unknown>): Promise<void> {
   const { origin, credential } = endpoint(process.env);
   let response: Response;
@@ -68,21 +52,13 @@ async function callAgent(ui: Ui, path: string, input?: Record<string, unknown>):
 }
 
 export function registerAgentCommands(program: Command, ui: () => Ui): void {
-  const agent = program.command("agent").description("use installed apps with an agent credential");
-  agent.command("apps").description("list installations this agent can access").action(() => callAgent(ui(), "/api/agent/apps"));
-  agent.command("call <installation-id> <method> <path>").description("read from a granted app API")
+  const agent = program.command("agent").description("use installed apps with an agent key");
+  agent.command("apps").description("list the apps this agent can read").action(() => callAgent(ui(), "/api/agent/apps"));
+  agent.command("call <installation-id> <method> <path>").description("read from an app's API")
     .action(async (installationId: string, method: string, path: string) => {
       if (method !== "GET") throw new CliError("usage", "App access supports GET.");
       await callAgent(ui(), "/api/agent/call", { installationId, method, path });
     });
-  agent.command("actions").description("list available kit actions").action(() => callAgent(ui(), "/api/agent/actions"));
   agent.command("request <id>").description("check a previously submitted request").action((id: string) =>
     callAgent(ui(), "/api/agent/requests/" + encodeURIComponent(id)));
-  // An action takes path and query fields, and a write its body, sent to the app as it is (spec 017).
-  agent.command("invoke <installation-id> <action-id>").description("submit a kit action")
-    .requiredOption("--input-stdin", "read the input object (path, query and a write's body) from stdin")
-    .action(async (installationId: string, actionId: string) => {
-      const input = await readInput();
-      await callAgent(ui(), "/api/agent/invoke", { installationId, actionId, input });
-    });
 }

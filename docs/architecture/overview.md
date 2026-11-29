@@ -9,9 +9,9 @@ title: "Your Space Architecture Overview"
     Owner's browser → localhost / HTTPS proxy or domain → dashboard and server
     Owner's CLI → Docker Compose → server, runtime, installed apps
     Owner's CLI → channel feed → that build's CLI → upgrade
-    External AI agent → CLI → gateway → permitted action in one connected app
+    External AI agent → CLI → gateway → read from one installed app
 
-The owner manages agent identities, kit-defined app roles and request approval settings in the web UI. For a route grant, the gateway checks the kit route and HTTP method and obtains any required owner approval. For an app-scoped grant, it checks for GET under the kit’s API path. It injects the credential selected for that grant or route. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
+The owner manages agent identities in the web UI and saves, for each agent, the API key it uses for each app. The gateway checks that an agent's request is a GET under the API path the app's kit declares, then adds that agent's key for that app. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
 
 ## Layers
 
@@ -26,12 +26,12 @@ Owner's browser ──────► Caddy ─────► web UI and server
                     rclone bisync, one per synced base ─► egress ─► Drive folder
 
 Owner's local CLI ────► Docker Compose and operator commands
-Agent CLI (005) ──────► edge ─► gateway ─► authorized action in the app
+Agent CLI (005) ──────► edge ─► gateway ─► read from the app, with its saved key
 ```
 
 ## What Each Layer Does
 
-1. **People and agents.** One owner controls the workspace. The owner chooses which kit roles to enable for each installation, then grants any subset to an agent. They can narrow or revoke that access.
+1. **People and agents.** One owner controls the workspace. The owner saves an app's API key for an agent to give it that app, and replaces or removes the key to change or withdraw that access.
 2. **Clients.** The browser displays the dashboard and app panes. The macOS launcher opens the same dashboard for a local or remote workspace. Headless operators run the CLI on the Docker host. An agent uses its own Your Space key through the gateway on local or remote installations. See [CLI delivery](decisions.md#cli-delivery-sequence).
 3. **Edge.** A Caddy reverse proxy in the Compose stack provides HTTPS with automatic certificates, unless
    the owner brings their own proxy or tunnel. Then the owner's proxy sits in front of Caddy and
@@ -46,7 +46,7 @@ Agent CLI (005) ──────► edge ─► gateway ─► authorized acti
    framing headers so only Your Space can frame them. See
    [installation and hosting](decisions.md#installation-and-hosting) and
    [UI integration](decisions.md#ui-integration).
-4. **Your Space core.** Identity and sessions, roles and delegation, the gateway for agent requests,
+4. **Your Space core.** Identity and sessions, agents and their app keys, the gateway for agent requests,
    app management, and the agent activity log. Guided backup, restore and updates follow in 006. The session cookie
    is a `__Host-` cookie over HTTPS and host-only on the plain-HTTP local setup. The access gate is
    a second server listener on port 3001 that only Caddy reaches: it checks an app's pass, turns a

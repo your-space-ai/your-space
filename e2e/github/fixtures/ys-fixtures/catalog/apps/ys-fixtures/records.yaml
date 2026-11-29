@@ -1,35 +1,8 @@
 kit: 2
-source: {repo: ys-fixtures/records, path: compose.yaml, commit: e35d317876d749aaeece94b1a33dbb291f91feb3}
+source: {repo: ys-fixtures/records, path: compose.yaml, commit: a3ac3a75058654d5940d8d0bcaa72f651dfa0168}
 name: records
 interface: {service: app, port: 8080}
+# Agents read under /items. The owner saves an app key for each agent, sent in X-API-Key.
 agentAccess:
-  credential:
-    binding: service
-    inject: {location: header, name: X-API-Key}
-  roles:
-    reader: {title: Reader, routes: [list]}
-    inspector: {title: Inspector, routes: [list, show]}
-    editor: {title: Editor, routes: [list, show, create, edit]}
-    remover: {title: Remover, routes: [remove]}
-  routes:
-    list:
-      method: GET
-      path: /items
-      effect: read
-    show:
-      method: GET
-      path: /items/{id}
-      effect: read
-      approval: ask
-      pathParams: {id: uuid}
-    create:
-      method: POST
-      path: /items
-    edit:
-      method: PATCH
-      path: /items/{id}
-      pathParams: {id: uuid}
-    remove:
-      method: DELETE
-      path: /items/{id}
-      pathParams: {id: uuid}
+  api: /items
+  key: {header: X-API-Key}

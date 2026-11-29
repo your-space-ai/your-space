@@ -4,9 +4,9 @@ Your Space is a personal dashboard you run with Docker on your own computer or s
 Open it in a browser or the Mac app to install self-hosted apps and use them side by side.
 Save a layout to reopen it from the sidebar, pick a theme, or make your own.
 
-You can give an AI agent its own key and choose what it can do in each app.
-The app’s installation kit defines the roles. You decide which actions need approval.
-Your Space keeps app credentials on the server and records which agent acted.
+You can give an AI agent its own key and choose which apps it can read.
+For each agent and app you save an API key made in that app, and its permissions there are the limit.
+Your Space keeps app keys on the server and records which agent acted.
 
 ## Install the alpha
 

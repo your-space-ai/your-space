@@ -1,1 +1,0 @@
-ALTER TABLE "agent_grant" ADD COLUMN "credential_name" text;

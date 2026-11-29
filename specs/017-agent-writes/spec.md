@@ -4,7 +4,10 @@
 
 **Created**: 2026-11-26
 
-**Status**: Decided. The owner settled every decision on 2026-11-26, with one rule throughout: a
+**Status**: Replaced by [journey 018](../018-app-access/spec.md). On 2026-11-29 the roles, routes,
+named credentials and approvals this journey built were removed, with no migration; agents only read
+until 018 delivers writes on one app key per agent per app. The rest of this specification is the
+record of what was decided and built. The owner settled every decision on 2026-11-26, with one rule throughout: a
 role grants an agent a route at an HTTP method, with approvals, and Your Space adds nothing past that
 without a reason. Two decisions were dropped under that rule, and a third, which release carries
 it, as out of scope for a feature. Writes are built in
