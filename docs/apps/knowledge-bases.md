@@ -25,7 +25,9 @@ When you install an app whose kit asks for knowledge, the review has a **Knowled
 the folder path it requests. It starts without any shared folders. On the installed app's page, **Knowledge** adds or removes
 them at any time: saving restarts the app's interface service with the new folders, and its data is
 kept. If that restart fails, the app keeps the knowledge bases whose folders it still has, and its
-page lists those; save again once the app starts.
+page lists those. When the runtime cannot inspect the mounts, the saved selection can differ from
+actual access. A running app can keep its old folders until the change succeeds. Your Space retries
+the change and confirms new grant activity when it can observe the mount.
 
 If Your Space stops or restarts before the app has restarted with the knowledge bases you saved, it
 finishes that once it is back: while the app runs with a folder you didn't give it, or without one
@@ -69,7 +71,7 @@ A directory name alone does not establish that the owner granted a knowledge bas
 starting with a letter, digit or underscore. The app's own file can't mount anything at or inside it. See the
 [kit format](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/contracts/kit-format.md).
 
-`<path>` itself only holds the knowledge bases' folders: it isn't storage. With no grants, the path can be absent. Treat a missing path (ENOENT) when listing it as an empty selection.
+Reserve `<path>` for knowledge if the app discovers bases by listing it. Existing files in the image or an app volume can also appear there. With no grants, the path can be absent. Treat a missing path (ENOENT) when listing it as an empty selection.
 When mounting a base, Docker creates a missing parent folder in the container, owned by root with mode `0755`, so an app that doesn't run
 as root can't write there, and writes beside the folders survive container recreation only if the path is under
 one of the app's persistent volumes. An app that keeps files at the

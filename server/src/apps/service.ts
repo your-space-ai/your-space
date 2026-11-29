@@ -3,7 +3,7 @@
 // app spec sent to the runtime manager.
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, exists, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, ne, sql } from "drizzle-orm";
 import { operatorActorId, recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -13,7 +13,6 @@ import {
   appOutbound,
   appSetting,
   event,
-  eventKnowledgeBase,
   installJob,
   knowledgeBase,
   type AppState,
@@ -911,7 +910,7 @@ export class AppsService {
    * knowledge base. Only an app whose kit asks for knowledge can be given any (journey 014).
    */
   private async knowledgeBases(kit: Kit | null, title: string, input: unknown): Promise<{ id: string; name: string }[]> {
-    const given = input ?? [];
+    const given = input;
     if (!Array.isArray(given) || given.some((name) => typeof name !== "string")) {
       throw new AppError(400, "bad_knowledge", "Send the knowledge bases to give the app as a list of their names.");
     }
@@ -1021,7 +1020,10 @@ export class AppsService {
             const actorId = by ?? (await operatorActorId(tx));
             for (const base of bases) await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
           }
+          await tx.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, jobId));
+          await ended?.worked(tx);
         });
+        return;
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
         const spec = await this.specFor(row);
@@ -1030,21 +1032,26 @@ export class AppsService {
         if (kind === "install") spec.registryCredentials = await this.signInToPull(row);
         let lastImage = "";
         let lastPercent = -1;
+        // Attach a rejection handler immediately and settle all progress writes before the job ends.
         const pending: Promise<void>[] = [];
+        let progressError: unknown;
+        const step = (message: string) => {
+          pending.push(this.step(jobId, message).catch((error: unknown) => { progressError = error; }));
+        };
         await this.runtime.apply(spec, (event) => {
-          if (event.step === "check") pending.push(this.step(jobId, "Checking the app's file against Your Space's rules."));
+          if (event.step === "check") step("Checking the app's file against Your Space's rules.");
           if (event.step === "pull" && event.image) {
             const percent = Math.floor((event.progress ?? 0) * 10) * 10;
             if (event.image !== lastImage || percent !== lastPercent) {
               lastImage = event.image;
               lastPercent = percent;
-              pending.push(this.step(jobId, `Downloading ${event.image.split("@")[0]}: ${percent}%`));
+              step(`Downloading ${event.image.split("@")[0]}: ${percent}%`);
             }
           }
-          if (event.step === "start") pending.push(this.step(jobId, "Starting the app's services."));
-          if (event.step === "started") pending.push(this.step(jobId, "Started."));
-        });
-        await Promise.all(pending);
+          if (event.step === "start") step("Starting the app's services.");
+          if (event.step === "started") step("Started.");
+        }).finally(() => Promise.all(pending));
+        if (progressError) throw progressError;
         await this.db.update(app).set({ state: "starting", updatedAt: new Date() }).where(eq(app.id, appId));
         await this.refreshState(row.name);
       }
@@ -1141,7 +1148,7 @@ export class AppsService {
       // Its containers mount a knowledge base it isn't given, or don't mount one it is given, as after
       // a restart of Your Space during the apply that took it away or gave it: applied again, with its
       // grants, or removed when the owner asked to remove it (journey 014, 2026-11-26).
-      const differs = leftover.get(row.id);
+      const differs = leftover.get(row.id) ?? (row.desired === "removed" ? { extra: [], missing: [] } : undefined);
       if (differs && (await this.unmount(row, differs))) continue;
       // A published app's Caddy follows Your Space's own after an update, and replaces the port
       // forwarder an earlier Your Space ran. Only it is recreated; the app's services keep running.
@@ -1190,17 +1197,17 @@ export class AppsService {
   private async leftoverKnowledge(rows: AppRow[], reports: { app: string; services: ServiceState[] }[]): Promise<Map<string, Mounts>> {
     const leftover = new Map<string, Mounts>();
     let unknown = false;
-    const running = rows.filter((row) => (row.desired === "running" || row.desired === "removed") && !this.busy.has(row.id) && runningIn(reports, row.name));
-    const bases = running.length ? await this.db.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase) : [];
+    const deadlines = new Map(this.unmounting);
+    const active = new Set(reports.filter(r => runningIn([r], r.app)).map(r => r.app));
+    const stopped = new Set(reports.filter(r => r.services.some(s => s.role === "app" && s.state === "exited")).map(r => r.app));
+    const candidates = rows.filter(row => !this.busy.has(row.id) && row.desired !== "stopped");
+    const bases = candidates.length ? await this.db.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase) : [];
     if (bases.length) {
       const grants = await this.db.select({
         appId: appKnowledgeBase.appId,
         baseId: appKnowledgeBase.knowledgeBaseId,
-        recorded: exists(this.db.select({ id: event.id }).from(event)
-          .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
-          .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appKnowledgeBase.appId),
-            eq(eventKnowledgeBase.knowledgeBaseId, appKnowledgeBase.knowledgeBaseId), gte(event.createdAt, appKnowledgeBase.createdAt)))),
-      }).from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, running.map((row) => row.id)));
+        recorded: exists(this.db.select({ id: event.id }).from(event).where(eq(event.id, appKnowledgeBase.eventId))),
+      }).from(appKnowledgeBase).where(inArray(appKnowledgeBase.appId, candidates.map((row) => row.id)));
       const granted = new Map(grants.map((g) => [`${g.appId}/${g.baseId}`, g]));
       for (const base of bases) {
         let users: string[];
@@ -1213,7 +1220,7 @@ export class AppsService {
           continue;
         }
         const mounted = new Set(users);
-        for (const row of running) {
+        for (const row of candidates) {
           const mounts = mounted.has(row.name);
           const given = granted.get(`${row.id}/${base.id}`);
           if (mounts && given && !given.recorded && !this.busy.has(row.id)) {
@@ -1228,6 +1235,9 @@ export class AppsService {
               release();
             }
           }
+          // A failed app with no running service normally needs the owner. A grant with no
+          // matching activity event is evidence that its requested mount still needs to finish.
+          if (!active.has(row.name) && (stopped.has(row.name) || row.desired !== "running" || !given || given.recorded)) continue;
           const kind = mounts && (!given || row.desired === "removed") ? "extra" : !mounts && given && row.desired === "running" ? "missing" : undefined;
           if (!kind) continue;
           const differs = leftover.get(row.id) ?? { extra: [], missing: [] };
@@ -1238,23 +1248,23 @@ export class AppsService {
     }
     // An app whose mounts match its grants waits from the start again if they ever don't; while a
     // knowledge base's mounts are unknown, no app's wait is forgotten.
-    if (!unknown) for (const id of this.unmounting.keys()) if (!leftover.has(id) && !this.busy.has(id)) this.unmounting.delete(id);
+    if (!unknown) {
+      for (const row of candidates) {
+        if (row.desired === "running" && active.has(row.name) && !leftover.has(row.id) && !this.busy.has(row.id) && deadlines.get(row.id) === this.unmounting.get(row.id)) {
+          this.unmounting.delete(row.id);
+        }
+      }
+    }
     return leftover;
   }
 
   private async recordMountedGrant(tx: Tx, appId: string, base: { id: string; name: string }): Promise<void> {
     const [grant] = await tx
-      .select({ grantedBy: appKnowledgeBase.grantedBy, createdAt: appKnowledgeBase.createdAt })
+      .select({ grantedBy: appKnowledgeBase.grantedBy, eventId: appKnowledgeBase.eventId })
       .from(appKnowledgeBase)
       .where(and(eq(appKnowledgeBase.appId, appId), eq(appKnowledgeBase.knowledgeBaseId, base.id)));
     if (!grant) return;
-    const [recorded] = await tx
-      .select({ id: event.id })
-      .from(event)
-      .innerJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
-      .where(and(eq(event.type, "knowledge.granted"), eq(event.subjectAppId, appId), eq(eventKnowledgeBase.knowledgeBaseId, base.id), gte(event.createdAt, grant.createdAt)))
-      .limit(1);
-    if (!recorded) await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, base);
+    await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, base, grant.eventId);
   }
 
   /**
@@ -1297,11 +1307,11 @@ export class AppsService {
           if (!(await mounted(base))) absent.push(base);
         }
       }
-      if (left.length === 0 && absent.length === 0) {
+      if (now.desired !== "removed" && left.length === 0 && absent.length === 0) {
         release();
         return false;
       }
-      if (!runningIn(await this.runtime.apps(), row.name)) {
+      if (now.desired !== "removed" && !absent.length && !runningIn(await this.runtime.apps(), row.name)) {
         // The app stopped during the mount scan. Leave its state and any restart to the next reconcile.
         release();
         return true;
@@ -1644,7 +1654,8 @@ export class AppsService {
     // and grants read before then may be another change's, from before it was saved.
     const first = async (tx: Tx) => {
       // As the app is now: one installed again since from a kit that doesn't ask for knowledge gets none.
-      const [now] = await tx.select({ kit: app.kit }).from(app).where(eq(app.id, row.id));
+      const [now] = await tx.select({ kit: app.kit, desired: app.desired }).from(app).where(eq(app.id, row.id));
+      if (now?.desired === "removed") throw new AppError(409, "removed", "This app is being removed. Its knowledge bases cannot be changed.");
       if (!now?.kit?.knowledge) throw new AppError(400, "no_knowledge", `${row.title}'s kit doesn't ask for knowledge, so it can't be given knowledge bases.`);
       const current = await this.grants(row.id, tx);
       added = next.filter((base) => !current.some((c) => c.id === base.id));
@@ -1664,7 +1675,7 @@ export class AppsService {
     // the runtime's answer, the grant stays.
     const ended: JobEnded = {
       worked: async (tx) => {
-        for (const base of added) await recordEvent(tx, "knowledge.granted", actorId, null, row.id, base);
+        for (const base of added) await this.recordMountedGrant(tx, row.id, base);
         for (const base of removed) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
       },
       failed: async () => {
@@ -1672,7 +1683,12 @@ export class AppsService {
         const back: typeof taken = [];
         for (const grant of taken) if ((await mounts(removed.find((base) => base.id === grant.knowledgeBaseId)!)) !== false) back.push(grant);
         const dropped: typeof added = [];
-        for (const base of added) if ((await mounts(base)) === false) dropped.push(base);
+        const confirmed: typeof added = [];
+        for (const base of added) {
+          const mounted = await mounts(base);
+          if (mounted === false) dropped.push(base);
+          if (mounted === true) confirmed.push(base);
+        }
         await this.db.transaction(async (tx) => {
           const changed = [...added, ...removed];
           const existing = changed.length ? await tx.select({ id: knowledgeBase.id }).from(knowledgeBase)
@@ -1681,7 +1697,7 @@ export class AppsService {
           const restore = back.filter((grant) => live.has(grant.knowledgeBaseId));
           if (restore.length) await tx.insert(appKnowledgeBase).values(restore).onConflictDoNothing();
           if (dropped.length) await tx.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, row.id), inArray(appKnowledgeBase.knowledgeBaseId, dropped.map((base) => base.id))));
-          for (const base of added.filter((b) => live.has(b.id) && !dropped.includes(b))) await recordEvent(tx, "knowledge.granted", actorId, null, row.id, base);
+          for (const base of confirmed) await this.recordMountedGrant(tx, row.id, base);
           for (const base of removed.filter((b) => live.has(b.id) && !back.some((g) => g.knowledgeBaseId === b.id))) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
         });
       },

@@ -1,7 +1,7 @@
 // Journey 014, slice 1: local knowledge bases. The owner creates them and gives them to apps whose kits
 // ask for knowledge; each change is recorded against the owner. Removing an app, or deleting its data,
 // never deletes a knowledge base, and deleting one takes it away from its apps first.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { KitError, parseKit } from "../src/apps/kits.ts";
 import { actor, app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../src/db/schema.ts";
@@ -63,13 +63,14 @@ describe("a kit's knowledge", () => {
   });
 });
 
-const runtime = new FakeRuntime();
+let runtime: FakeRuntime;
 let t: TestDatabase;
 let server: TestServer;
 let cookie: string;
 let owner: string;
 
-beforeAll(async () => {
+beforeEach(async () => {
+  runtime = new FakeRuntime();
   t = await createTestDatabase();
   const fetch = fakeGithub({
     "ys-fixtures/notes/compose.yaml": COMPOSE,
@@ -92,7 +93,8 @@ beforeAll(async () => {
   owner = (await t.db.select({ id: actor.id }).from(actor).where(eq(actor.kind, "human")))[0]!.id;
 });
 
-afterAll(async () => {
+afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   await t?.destroy();
 });
@@ -107,6 +109,13 @@ async function waitForJob(jobId: string): Promise<{ state: string; error: string
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error("The job didn't finish.");
+}
+
+async function createBases(...names: string[]): Promise<void> {
+  for (const name of names) {
+    const result = await send("/api/knowledge", { name, title: name === "course-notes" ? "Course notes" : name });
+    expect(result.status).toBe(201);
+  }
 }
 
 async function review(name: string) {
@@ -199,6 +208,7 @@ describe("knowledge bases", () => {
   });
 
   it("refuses a name that isn't a folder's, or one that exists, before making anything", async () => {
+    await createBases("recipes");
     const calls = runtime.calls.filter((c) => c.method === "createKnowledge").length;
     for (const name of ["Course", "-notes", "notes-", "a/b", "..", "", "a".repeat(41), 7]) {
       const response = await send("/api/knowledge", { name });
@@ -227,6 +237,7 @@ describe("giving knowledge bases to apps", () => {
   });
 
   it("installs with no grants and mounts the bases the owner selects on the app page", async () => {
+    await createBases("course-notes", "recipes");
     expect((await install("notes", ["course-notes"])).status).toBe(202);
     expect(lastApply("notes").knowledge).toEqual({ path: "/knowledge", bases: ["course-notes"] });
     expect((await install("vault", ["recipes", "course-notes"])).status).toBe(202);
@@ -245,6 +256,7 @@ describe("giving knowledge bases to apps", () => {
   });
 
   it("gives none to an app whose kit doesn't ask for knowledge, and refuses ones that don't exist", async () => {
+    await install("notes");
     expect((await install("plain")).status).toBe(202);
     expect(lastApply("plain").knowledge).toBeNull();
     expect(((await (await api("/api/apps/plain")).json()) as { knowledge: unknown }).knowledge).toBeNull();
@@ -258,6 +270,8 @@ describe("giving knowledge bases to apps", () => {
   });
 
   it("changes an app's knowledge bases on its page, which applies it again", async () => {
+    await createBases("course-notes", "recipes");
+    await install("notes");
     const added = await send("/api/apps/notes/knowledge", { bases: ["course-notes", "recipes"] }, "PUT");
     expect(added.status).toBe(202);
     expect((await waitForJob(((await added.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
@@ -273,7 +287,13 @@ describe("giving knowledge bases to apps", () => {
   });
 
   it("keeps a knowledge base taken away when the apply that would unmount it fails", async () => {
+    await createBases("course-notes", "recipes");
+    await install("notes", ["recipes"]);
     const notesId = await appId("notes");
+    const invalid = await send("/api/apps/notes/knowledge", { bases: null }, "PUT");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: "bad_knowledge" });
+    expect(await grantsOf("notes")).toEqual(["recipes"]);
     const revoked = (await events("knowledge.revoked")).length;
     runtime.failApply = "The engine stopped.";
     const taken = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
@@ -324,6 +344,8 @@ describe("giving knowledge bases to apps", () => {
 
 describe("removing an app and deleting its data", () => {
   it("never deletes a knowledge base", async () => {
+    await createBases("course-notes", "recipes");
+    await install("notes", ["recipes"]);
     const notes = await appId("notes");
     expect(await grantsOf("notes")).toEqual(["recipes"]);
     const fromNotes = async () => (await events("knowledge.revoked")).filter((e) => e.subjectAppId === notes && e.knowledgeBase === "recipes");
@@ -345,6 +367,7 @@ describe("concurrent grant changes", () => {
   const jobOf = async (response: Response) => ((await response.json()) as { jobId: string }).jobId;
 
   it("saves an app's change against the grants it has once its job holds it", async () => {
+    await install("vault");
     for (const name of ["first", "second", "third"]) expect((await send("/api/knowledge", { name })).status).toBe(201);
     expect((await waitForJob(await jobOf(await send("/api/apps/vault/knowledge", { bases: ["first"] }, "PUT")))).state).toBe("succeeded");
     // The change to third reads vault's grants, then waits, while another change to vault is asked for.
@@ -368,9 +391,8 @@ describe("concurrent grant changes", () => {
       const late = send("/api/apps/vault/knowledge", { bases: ["third"] }, "PUT");
       await atGrants;
       const other = await send("/api/apps/vault/knowledge", { bases: ["second"] }, "PUT");
-      // Refused because the waiting change holds vault, or, if it didn't, saved and applied.
-      if (other.status === 202) expect((await waitForJob(await jobOf(other))).state).toBe("succeeded");
-      else expect([other.status, ((await other.json()) as { error: string }).error]).toEqual([409, "busy"]);
+      expect(apps.isBusy(await appId("vault"))).toBe(true);
+      expect([other.status, ((await other.json()) as { error: string }).error]).toEqual([409, "busy"]);
       go();
       const answer = await late;
       expect(answer.status).toBe(202);
@@ -386,6 +408,8 @@ describe("concurrent grant changes", () => {
   });
 
   it("saves nothing when the job that would apply a change can't be recorded", async () => {
+    await createBases("first");
+    await install("vault");
     const before = await grantsOf("vault");
     const granted = (await events("knowledge.granted")).length;
     await t.pool.query("create function refuse_jobs() returns trigger language plpgsql as $$ begin raise exception 'no jobs'; end $$");
@@ -401,5 +425,70 @@ describe("concurrent grant changes", () => {
     // The app isn't left busy: the change works once its job can be recorded.
     expect((await waitForJob(await jobOf(await send("/api/apps/vault/knowledge", { bases: ["first"] }, "PUT")))).state).toBe("succeeded");
     expect(await grantsOf("vault")).toEqual(["first"]);
+  });
+
+  it("uses the actual mounts when an apply replaces a base and then fails", async () => {
+    await createBases("first", "second");
+    await install("vault", ["first"]);
+    const id = await appId("vault");
+    const changes = async (type: string) => (await events(type)).filter((e) => e.subjectAppId === id);
+    const beforeGrants = await changes("knowledge.granted");
+    const beforeRevokes = await changes("knowledge.revoked");
+    expect(await grantsOf("vault")).toEqual(["first"]);
+    const apply = runtime.apply.bind(runtime);
+    vi.spyOn(runtime, "apply").mockImplementationOnce(async (spec, emit) => {
+      await apply(spec, emit);
+      throw new Error("Cleanup failed after the new mounts took effect.");
+    });
+    const result = await send("/api/apps/vault/knowledge", { bases: ["second"] }, "PUT");
+    expect((await waitForJob(await jobOf(result))).state).toBe("failed");
+    await expect.poll(() => server.apps!.isBusy(id)).toBe(false);
+    expect(await grantsOf("vault")).toEqual(["second"]);
+    expect((await runtime.knowledgeUsers("second")).apps).toContain("vault");
+    await server.apps!.reconcile();
+    for (const [type, base, earlier] of [
+      ["knowledge.granted", "second", beforeGrants],
+      ["knowledge.revoked", "first", beforeRevokes],
+    ] as const) {
+      const after = await changes(type);
+      expect(after).toHaveLength(earlier.length + 1);
+      expect(after.filter(e => e.knowledgeBase === base && e.actorId === owner)).toHaveLength(
+        earlier.filter(e => e.knowledgeBase === base && e.actorId === owner).length + 1,
+      );
+    }
+  });
+
+  it("refuses a delayed grant after an interrupted removal takes down the containers", async () => {
+    await createBases("first", "third");
+    await install("vault", ["first"]);
+    const id = await appId("vault");
+    const apps = server.apps!;
+    const validator = apps as unknown as { knowledgeBases: (...args: unknown[]) => Promise<unknown> };
+    const validate = validator.knowledgeBases.bind(apps);
+    const down = runtime.down.bind(runtime);
+    // Release validation only once the competing removal has ended and released the app.
+    vi.spyOn(validator, "knowledgeBases").mockImplementationOnce(async (...args) => {
+      const found = await validate(...args);
+      vi.spyOn(runtime, "down").mockImplementationOnce(async (project) => {
+        await down(project);
+        throw new Error("Removal cleanup failed after the containers stopped.");
+      });
+      expect((await waitForJob(await jobOf(await send("/api/apps/vault/remove", {})))).state).toBe("failed");
+      await expect.poll(() => apps.isBusy(id)).toBe(false);
+      return found;
+    });
+    const beforeGrants = await grantsOf("vault");
+    const beforeEvents = await events("knowledge.granted");
+    const beforeRevokes = await events("knowledge.revoked");
+    const calls = runtime.calls.length;
+    const response = await send("/api/apps/vault/knowledge", { bases: ["third"] }, "PUT");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "removed" });
+    expect(await grantsOf("vault")).toEqual(beforeGrants);
+    expect(await events("knowledge.granted")).toEqual(beforeEvents);
+    expect(await events("knowledge.revoked")).toEqual(beforeRevokes);
+    expect(runtime.calls.slice(calls).some(c => c.method === "apply")).toBe(false);
+    expect(runtime.running.has("ys-vault")).toBe(false);
+    expect((await t.db.select({ desired: app.desired }).from(app).where(eq(app.id, id)))[0]?.desired).toBe("removed");
   });
 });

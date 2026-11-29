@@ -203,6 +203,9 @@ beforeEach(() => {
       return { Name, Labels } as never;
     }
     if (method === "POST" && path === "/containers/create") {
+      const helper = body as ReturnType<typeof knowledgeInit>;
+      const config = helper.HostConfig as { Mounts: { Source: string }[] };
+      containers.push({ Id: "init-id", Names: [], State: "created", Status: "Created", Labels: helper.Labels as Record<string, string>, volumes: config.Mounts.map(m => m.Source) });
       created.push(body as Json);
       return { Id: "init-id" } as never;
     }
@@ -234,7 +237,7 @@ beforeEach(() => {
         return volumes.delete(name) ? { status: 204, body: "" } : { status: 404, body: "" };
       }
     }
-    if (method === "DELETE" && path.startsWith("/containers/init-id")) return initDeleteFails ? { status: 500, body: "the engine failed" } : { status: 204, body: "" };
+    if (method === "DELETE" && path.startsWith("/containers/init-id") && initDeleteFails) return { status: 500, body: "the engine failed" };
     if (method === "DELETE" && path.startsWith("/containers/")) {
       const id = path.slice("/containers/".length).split("?")[0];
       containers = containers.filter((c) => c.Id !== id);
@@ -326,6 +329,30 @@ describe("a knowledge base's volume", () => {
     expect(calls.filter((c) => c === "POST /volumes/create")).toHaveLength(1);
   });
 
+  it("aborts a stalled setup wait, removes the helper, and allows another create", async () => {
+    const engine = vi.mocked(engineModule.engineJson);
+    const respond = engine.getMockImplementation()!;
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => timeout(ms === 30_000 ? 1 : ms));
+    engine.mockImplementation(async (method, path, body, signal) => {
+      if (path.endsWith("/wait")) {
+        if (!signal) throw new Error("Missing wait deadline");
+        signal.throwIfAborted();
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return respond(method, path, body, signal);
+    });
+    try {
+      await expect(createKnowledge("notes")).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(containers.some(c => c.Id === "init-id")).toBe(false);
+      expect(volumes.has(NOTES)).toBe(false);
+    } finally {
+      deadline.mockRestore();
+      engine.mockImplementation(respond);
+    }
+    expect(await createKnowledge("notes")).toEqual({ created: true });
+  });
+
   it("keeps a kept one, with its files, when its folder can't be set up again", async () => {
     volumes.set(NOTES, knowledgeLabels(INSTALLATION, "notes"));
     initExit = 1;
@@ -337,13 +364,12 @@ describe("a knowledge base's volume", () => {
   it("isn't set up while its setup container can't be removed, and a retry removes the setup container left on it", async () => {
     initDeleteFails = true;
     await expect(createKnowledge("notes")).rejects.toThrow(/couldn't be removed/);
-    // As the engine left it: stopped, and mounting the volume. Another installation's isn't removed.
-    const left = (id: string, installation: string) => ({ Id: id, Names: [`/${id}`], State: "exited", Status: "Exited (0)", Labels: { "ai.your-space.installation": installation, "ai.your-space.role": "knowledge-init" }, volumes: [NOTES] });
-    volumes.set(NOTES, knowledgeLabels(INSTALLATION, "notes"));
-    containers.push(left("left-id", INSTALLATION), left("theirs-id", "someone-else"));
+    expect(volumes.has(NOTES)).toBe(true);
+    expect(containers.find(c => c.Id === "init-id")?.volumes).toEqual([NOTES]);
+    containers.push({ Id: "theirs-id", Names: [], State: "exited", Status: "", Labels: { "ai.your-space.installation": "someone-else", "ai.your-space.role": "knowledge-init" }, volumes: [NOTES] });
     initDeleteFails = false;
     await createKnowledge("notes");
-    expect(calls).toContain("DELETE /containers/left-id");
+    expect(containers.some(c => c.Id === "init-id")).toBe(false);
     expect(calls).not.toContain("DELETE /containers/theirs-id");
     expect(volumes.has(NOTES)).toBe(true);
   });
@@ -426,7 +452,7 @@ describe("applying an app given knowledge bases", () => {
 
   it("stops before Compose when a knowledge base's volume is missing", async () => {
     // The server refuses to create a knowledge base whose record is kept, so the way back is to delete it first.
-    await refused(given, /^The knowledge base notes isn't on this machine's engine, so notes can't mount it: its files are gone\. Take it away from the app, or delete it on the Knowledge page, create it again and give it to the app again\.$/);
+    await refused(given, /^The knowledge base notes isn't on this machine's engine, so notes can't mount it: its files are gone\. Take it away from the app on its page\.$/);
     // Each knowledge base is checked, not only the first.
     volumes.set(NOTES, knowledgeLabels(INSTALLATION, "notes"));
     await refused({ ...given, knowledge: { path: "/knowledge", bases: ["notes", "recipes"] } }, /The knowledge base recipes isn't on this machine's engine/);

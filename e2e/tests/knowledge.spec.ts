@@ -93,29 +93,32 @@ test("the owner creates knowledge bases, and the apps given them share their fil
   await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
   await expect(page.getByText("No knowledge base yet.")).toBeVisible();
   const create = page.getByRole("region", { name: "New knowledge base" });
-  // The name becomes the folder's: typed text is turned into one.
-  await create.getByLabel("Name").fill("Course Notes");
-  await expect(create.getByLabel("Name")).toHaveValue("course-notes");
+  const name = create.getByRole("textbox", { name: /^Name\b/ });
+  await name.fill("course--notes");
+  await expect(name).toHaveValue("course--notes");
+  // Spaces in a title-style name are converted to dashes.
+  await name.fill("Course Notes");
+  await expect(name).toHaveValue("course-notes");
   await create.getByLabel("Title").fill("Course notes");
   await create.getByRole("button", { name: "Create" }).click();
   await expect(page.locator('li[data-knowledge="course-notes"]')).toContainText("Not given to any app yet.");
   // While one is being created, the form can't change, so nothing typed meanwhile is cleared when it is.
   const creating = await holdRequests(page, "/api/knowledge", "POST");
-  await create.getByLabel("Name").fill("recipes");
+  await name.fill("recipes");
   await create.getByRole("button", { name: "Create" }).click();
-  await expect(create.getByLabel("Name")).toBeDisabled();
+  await expect(name).toBeDisabled();
   await expect(create.getByLabel("Title")).toBeDisabled();
   creating();
   await expect(page.locator('li[data-knowledge="recipes"]')).toBeVisible();
-  await expect(create.getByLabel("Name")).toBeEnabled();
-  await expect(create.getByLabel("Name")).toHaveValue("");
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue("");
   // An error is about what was sent, so it goes once the form changes.
-  await create.getByLabel("Name").fill("recipes");
+  await name.fill("recipes");
   await create.getByRole("button", { name: "Create" }).click();
   await expect(create.getByRole("alert")).toContainText("already exists");
-  await create.getByLabel("Name").fill("soups");
+  await name.fill("soups");
   await expect(create.getByRole("alert")).toHaveCount(0);
-  await create.getByLabel("Name").fill("");
+  await name.fill("");
 
   // Each is a volume of Your Space's, labelled as knowledge and never as an app's Compose project.
   const notes = await knowledgeVolume("course-notes");

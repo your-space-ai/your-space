@@ -2,7 +2,7 @@
 // Your Space is back from a restart in the middle of it. Each check of the apps compares the knowledge
 // bases a running app's containers mount, as the runtime manager reports them, with its grants, and
 // applies again an app that mounts one it isn't given. Nothing new is saved for it.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import type { ApplyEvent, AppSpec } from "../src/apps/runtime-client.ts";
 import { AppsService } from "../src/apps/service.ts";
@@ -45,7 +45,7 @@ class StoppingRuntime extends FakeRuntime {
   }
 }
 
-const runtime = new StoppingRuntime();
+let runtime: StoppingRuntime;
 const fetch = fakeGithub({
   "ys-fixtures/notes/compose.yaml": COMPOSE,
   "ys-fixtures/atlas/compose.yaml": COMPOSE,
@@ -68,7 +68,8 @@ let cookie: string;
 let owner: string;
 let yourSpace: string;
 
-beforeAll(async () => {
+beforeEach(async () => {
+  runtime = new StoppingRuntime();
   t = await createTestDatabase();
   server = await startServer(t.db, { apps: { runtime, fetch } });
   await createOwnerWithPassword(t.db, OWNER, server.publicUrl);
@@ -78,15 +79,9 @@ beforeAll(async () => {
   yourSpace = (await t.db.select({ id: actor.id }).from(actor).where(eq(actor.kind, "operator")))[0]!.id;
 });
 
-afterEach(() => {
-  runtime.cutOff = false;
-  runtime.failApply = undefined;
-  runtime.gate = undefined;
-  runtime.gateFails = undefined;
+afterEach(async () => {
   vi.useRealTimers();
-});
-
-afterAll(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   await t?.destroy();
 });
@@ -219,6 +214,8 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
   });
 
   it("tries an apply that didn't take it away again later, waiting longer each time, and never a busy app", async () => {
+    expect((await send("/api/knowledge", { name: "maps" })).status).toBe(201);
+    await install("atlas", ["maps"]);
     const atlas = await appId("atlas");
     // The server's own service still holds the app whose change it never saw end.
     const apps = await restart();
@@ -264,6 +261,8 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
   });
 
   it("applies nothing without the runtime manager's answer about the mounts", async () => {
+    expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(201);
+    await install("notes", ["recipes"]);
     const notes = await appId("notes");
     await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, notes));
     const original = runtime.knowledgeUsers.bind(runtime);
@@ -279,13 +278,17 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
       runtime.knowledgeUsers = original;
     }
   });
-  it("removes, once Your Space is back, an app the owner asked to remove whose removal was interrupted", async () => {
+  it.each([true, false])("finishes an interrupted app removal (containers still present: %s)", async (present) => {
     expect((await send("/api/knowledge", { name: "letters" })).status).toBe(201);
     await install("relay", ["letters"]);
     const before = downs("relay").length;
     runtime.cutOff = true;
     await send("/api/apps/relay/remove", {});
     await expect.poll(() => downs("relay").length).toBe(before + 1);
+    if (!present) {
+      runtime.running.delete("ys-relay");
+      runtime.applied.delete("ys-relay");
+    }
     runtime.cutOff = false;
     const apps = await restart();
     await apps.reconcile();
@@ -353,6 +356,7 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
   });
 
   it("waits the whole time after an apply that took longer than the wait", async () => {
+    await install("scribe", []);
     expect((await send("/api/knowledge", { name: "inks" })).status).toBe(201);
     const given = await send("/api/apps/scribe/knowledge", { bases: ["inks"] }, "PUT");
     expect((await waitForJob(((await given.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
@@ -386,6 +390,9 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
   });
 
   it("lets go of an app whose apply couldn't record its end, and the server goes on", async () => {
+    expect((await send("/api/knowledge", { name: "inks" })).status).toBe(201);
+    await install("scribe", ["inks"]);
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, await appId("scribe")));
     const scribe = await appId("scribe");
     const apps = await restart();
     runtime.gateFails = "The engine stopped.";
@@ -403,7 +410,6 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
       await t.stop();
       open();
       for (let i = 0; i < 200 && apps.isBusy(scribe); i++) await new Promise((r) => setTimeout(r, 10));
-      await new Promise((r) => setTimeout(r, 50));
       expect(unhandled).toEqual([]);
       expect(apps.isBusy(scribe)).toBe(false);
     } finally {
@@ -413,6 +419,9 @@ describe("taking a knowledge base away when Your Space restarts during it", () =
   });
 
   it("leaves an app removed while the check of the apps read the mounts as removed", async () => {
+    expect((await send("/api/knowledge", { name: "inks" })).status).toBe(201);
+    await install("scribe", ["inks"]);
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, await appId("scribe")));
     const scribe = await appId("scribe");
     // Its apply ends, and it is read as starting, so the check would record it as running.
     runtime.failApply = undefined;
@@ -480,11 +489,37 @@ describe("giving a knowledge base when Your Space restarts during it", () => {
     expect(applies("gallery").length).toBe(before + 2);
   });
 
+  it("recovers a regrant after the old service is gone and the replacement has not started", async () => {
+    expect((await send("/api/knowledge", { name: "notes" })).status).toBe(201);
+    await install("gallery", ["notes"]);
+    // An older grant can have a later wall-clock timestamp.
+    await t.db.update(event).set({ createdAt: new Date("2100-01-01") }).where(eq(event.type, "knowledge.granted"));
+    const revoke = await send("/api/apps/gallery/knowledge", { bases: [] }, "PUT");
+    expect((await waitForJob(((await revoke.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    await settled(server.apps!, "gallery");
+    runtime.cutOff = true;
+    const before = applies("gallery").length;
+    expect((await send("/api/apps/gallery/knowledge", { bases: ["notes"] }, "PUT")).status).toBe(202);
+    await untilCutOff("gallery", before);
+    runtime.running.delete("ys-gallery");
+    runtime.applied.delete("ys-gallery");
+    runtime.cutOff = false;
+    const apps = await restart();
+    await apps.reconcile();
+    await settled(apps, "gallery");
+    await apps.reconcile();
+    expect((await runtime.knowledgeUsers("notes")).apps).toEqual(["gallery"]);
+    expect(await granted("gallery")).toEqual(Array(2).fill({ actorId: owner, knowledgeBase: "notes" }));
+  });
+
   it("tries an apply that didn't mount it again later, waiting longer each time, and records its giving only once", async () => {
+    expect((await send("/api/knowledge", { name: "captions" })).status).toBe(201);
+    expect((await send("/api/knowledge", { name: "photos" })).status).toBe(201);
+    await install("gallery", ["captions", "photos"]);
     expect((await send("/api/knowledge", { name: "albums" })).status).toBe(201);
     const apps = await restart();
     // The apply that gives it fails, and the runtime manager doesn't say what the app mounts: the
-    // grant stays, recorded as given, without its folder.
+    // grant stays for recovery; activity waits for the observed mount.
     const original = runtime.knowledgeUsers.bind(runtime);
     runtime.failApply = "The engine stopped.";
     runtime.knowledgeUsers = async () => {
@@ -499,7 +534,7 @@ describe("giving a knowledge base when Your Space restarts during it", () => {
     }
     expect((await grantsOf("gallery")).sort()).toEqual(["albums", "captions", "photos"]);
     expect((await runtime.knowledgeUsers("albums")).apps).toEqual([]);
-    expect((await granted("gallery")).map((g) => g.knowledgeBase)).toEqual(["albums", "captions", "photos"]);
+    expect((await granted("gallery")).map((g) => g.knowledgeBase)).toEqual(["captions", "photos"]);
 
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.now();

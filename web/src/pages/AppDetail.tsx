@@ -258,7 +258,8 @@ function Knowledge({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { 
     <section className="card" aria-labelledby="knowledge-heading">
       <h2 id="knowledge-heading">Knowledge</h2>
       <p className="muted">
-        The knowledge bases {d.title} can read and write, each a folder in <code>{d.knowledge!.path}</code>.
+        Choose the folders {d.title} may read and write in <code>{d.knowledge!.path}</code>.
+        If a restart is interrupted, the app can keep its previous folders until the change succeeds.
       </p>
       <form
         onSubmit={(e) => {

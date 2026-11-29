@@ -22,12 +22,13 @@ interface Answer {
 }
 
 /** One engine API call. `onData` streams the body instead of collecting it. */
-export function engine(method: string, path: string, body?: unknown, onData?: (chunk: string) => void, headers: Record<string, string> = {}): Promise<Answer> {
+export function engine(method: string, path: string, body?: unknown, onData?: (chunk: string) => void, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const req = request(
       {
         socketPath: ENGINE_SOCKET,
+        signal,
         method,
         path,
         headers: { ...headers, ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}) },
@@ -57,8 +58,8 @@ function refusalMessage(answer: Answer): string {
   return message.trim() || `The engine answered ${answer.status}.`;
 }
 
-export async function engineJson<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const answer = await engine(method, path, body);
+export async function engineJson<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const answer = await engine(method, path, body, undefined, {}, signal);
   if (answer.status >= 400) throw new EngineError(refusalMessage(answer), answer.status === 404 ? 404 : 502);
   return (answer.body ? JSON.parse(answer.body) : {}) as T;
 }

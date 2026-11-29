@@ -341,7 +341,7 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   }
   // Compose mounts a knowledge base by its volume's name, so each must be this installation's own.
   for (const name of spec.knowledge?.bases ?? []) {
-    if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine, so ${spec.app} can't mount it: its files are gone. Take it away from the app, or delete it on the Knowledge page, create it again and give it to the app again.`, 409);
+    if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine, so ${spec.app} can't mount it: its files are gone. Take it away from the app on its page.`, 409);
   }
   const services = adapted.services as Record<string, { image: string; restart?: string }>;
   const images = [...new Set(Object.values(services).map((s) => s.image))];
@@ -650,13 +650,13 @@ async function initKnowledge(volume: string): Promise<void> {
   const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume));
   let failed: unknown;
   try {
-    await engineJson("POST", `/containers/${Id}/start`);
-    const { StatusCode } = await engineJson<{ StatusCode: number }>("POST", `/containers/${Id}/wait`);
+    await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(30_000));
+    const { StatusCode } = await engineJson<{ StatusCode: number }>("POST", `/containers/${Id}/wait`, undefined, AbortSignal.timeout(30_000));
     if (StatusCode !== 0) throw new EngineError(`Setting up the knowledge base's folder failed (exit code ${StatusCode}).`);
   } catch (error) {
     failed = error;
   }
-  const removed = await engine("DELETE", `/containers/${Id}?force=1`).catch(() => undefined);
+  const removed = await engine("DELETE", `/containers/${Id}?force=1`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => undefined);
   if (failed) throw failed;
   if (!removed || (removed.status >= 400 && removed.status !== 404)) {
     throw new EngineError("The knowledge base's folder was set up, but the container that set it up couldn't be removed. Try again.");
@@ -671,7 +671,7 @@ async function initKnowledge(volume: string): Promise<void> {
 async function removeLeftInits(volume: string): Promise<void> {
   for (const left of await mountedBy(volume)) {
     if (left.Labels["ai.your-space.installation"] !== INSTALLATION || left.Labels["ai.your-space.role"] !== "knowledge-init" || "ai.your-space.app" in left.Labels) continue;
-    const answer = await engine("DELETE", `/containers/${left.Id}?force=1`);
+    const answer = await engine("DELETE", `/containers/${left.Id}?force=1`, undefined, undefined, {}, AbortSignal.timeout(5_000));
     if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Removing the knowledge base's setup container failed: ${answer.body.trim().slice(0, 300)}`);
   }
 }
@@ -714,7 +714,7 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
   } catch (error) {
     // A new knowledge base without its folder set up isn't kept, so the next try starts over. A kept
     // one keeps its files.
-    if (!kept) await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`).catch(() => {});
+    if (!kept) await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => {});
     throw error;
   }
   return { created: !kept };

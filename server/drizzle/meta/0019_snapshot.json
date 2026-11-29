@@ -1,5 +1,5 @@
 {
-  "id": "ed92db41-d728-4196-94be-dd8894f5ab46",
+  "id": "129609a8-667c-4df4-a48b-b104bf209fac",
   "prevId": "af9bab85-4eac-481f-a0b4-fff3a2e40a2c",
   "version": "7",
   "dialect": "postgresql",
@@ -1511,12 +1511,12 @@
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "gen_random_uuid()"
         }
       },
       "indexes": {},
@@ -1570,7 +1570,15 @@
           ]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "app_knowledge_base_event_id_unique": {
+          "name": "app_knowledge_base_event_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "event_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

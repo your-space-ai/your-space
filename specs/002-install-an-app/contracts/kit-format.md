@@ -104,7 +104,7 @@ field, so the change needs no new format version; `kit: 1` and `kit: 2` both tak
 **Knowledge** (journey 014, decision 2026-11-25). `knowledge` asks for the owner's knowledge bases,
 folders of files that belong to Your Space, not to any app. The review discloses the request. The owner picks bases on
 the installed app's page, and Your Space mounts each in the interface service at `<path>/<name>`, read-write,
-one folder per knowledge base even when there is only one; the app finds them by listing `<path>`.
+one folder per knowledge base even when there is only one; an app that reserves this path for knowledge can find them by listing it. With no grants the directory may be absent.
 `path` is optional and defaults to `/knowledge`. It is an absolute path in the app's container, isn't
 `/`, names no `..`, and isn't in `/proc`, `/sys` or `/dev`, or at or under `/etc/resolv.conf`,
 `/etc/hosts` or `/etc/hostname`, the files Docker mounts in every container. It is at most 8
@@ -112,8 +112,7 @@ folders deep, and each folder is 1 to 64 letters, digits, dots, dashes and under
 with a letter, digit or underscore, so `/a/b/c/d/e/f/g/h/i` and `/-vault` are refused. Your Space keeps it normalised, so
 `/data/vault/` is `/data/vault`. `knowledge: {}` asks for the default path. A kit with `knowledge` needs an
 `interface`, any other field in `knowledge` is refused, and so is a Compose file whose interface
-service mounts anything of its own at or inside the path. The path itself holds only the knowledge
-bases' folders and isn't storage: what an app writes there beside them is in the container's own
+service mounts anything of its own at or inside the path. Existing sibling entries in the image or an app volume remain visible. By default, files an app writes beside the mounted folders are in the container's own
 files, lost when it is recreated, so a kit whose app keeps files at that folder's root puts the path
 inside one of the app's volumes. A kit without `knowledge` gets no mounts
 and can't be given knowledge bases. Older Your Space versions refuse `knowledge` as an unknown field,

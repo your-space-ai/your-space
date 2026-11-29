@@ -100,7 +100,7 @@ function Create() {
         </label>
         <label>
           Title
-          <small>Optional, and you can change it later.</small>
+          <small>Optional. Defaults to the folder name.</small>
           <input
             value={title}
             maxLength={80}

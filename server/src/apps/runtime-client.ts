@@ -235,6 +235,6 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     denials: (project) => json("GET", `${p(project)}/denials`, undefined, socketPath),
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
-    knowledgeUsers: (name) => json("GET", `/knowledge/${encodeURIComponent(name)}`, undefined, socketPath),
+    knowledgeUsers: (name) => json("GET", `/knowledge/${encodeURIComponent(name)}`, undefined, socketPath, 3_000),
   };
 }
