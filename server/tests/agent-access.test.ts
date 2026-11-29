@@ -11,7 +11,7 @@ import { decide, discover, discoverApps, invoke, requestOutcome } from "../src/a
 import { dispatchAppAction } from "../src/agents/transport.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 
-vi.mock("../src/agents/transport.ts", () => ({ dispatchAppAction: vi.fn() }));
+vi.mock("../src/agents/transport.ts", () => ({ resolveAppTarget: vi.fn().mockResolvedValue("127.0.0.1:1234"), dispatchAppAction: vi.fn() }));
 let t: TestDatabase;
 let agent: string, installation: string, owner: string, verifier: string, credentialId: string;
 const secret = "synthetic-app-key-1";
@@ -297,6 +297,7 @@ it("isolates two actors and unrelated installation catalogs through discovery, i
       path: "/observations",
       headers: { Authorization: "Bearer sensor-fixture" },
     }),
+    "127.0.0.1:1234",
   );
   await expect(requestOutcome(t.db, verifier, outcome.id, key)).rejects.toMatchObject({ status: 403 });
   const { events } = await transaction(t.db, (c) => activity(c, owner));
@@ -392,6 +393,7 @@ it("retires the old grant, credential and pending approval when a kit changes it
   expect((await approve(fresh.id)).status).toBe("succeeded");
   expect(dispatchAppAction).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ path: "/new-items/private-fixture-item" }),
+    "127.0.0.1:1234",
   );
 });
 

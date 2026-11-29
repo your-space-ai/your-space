@@ -1,9 +1,10 @@
 import type pg from "pg";
+import { sql } from "drizzle-orm";
 import { sampleDenial } from "./denials.ts";
 import type { Db } from "../db/client.ts";
 import { decrypt, encrypt } from "../apps/settings.ts";
 import { agentCredentialHeader, isWrite, passAgentResult, renderAgentRequest, routeCredential } from "../apps/agent-kit.ts";
-import { dispatchAppAction } from "./transport.ts";
+import { dispatchAppAction, resolveAppTarget } from "./transport.ts";
 import {
   AgencyError,
   catalog,
@@ -112,7 +113,12 @@ export async function requestOutcome(db: Db, verifier: string, id: string, dataK
 }
 interface Admission {
   outcome: Outcome;
-  dispatch?: { args: Parameters<typeof dispatchAppAction>[0]; redact: string[]; write: boolean };
+  dispatch?: {
+    args: Parameters<typeof dispatchAppAction>[0];
+    credential: { name: string; sealed: string };
+    redact: string[];
+    write: boolean;
+  };
 }
 async function admit(
   client: pg.PoolClient,
@@ -192,7 +198,15 @@ async function admit(
     ...request,
     headers: { ...request.headers, ...agentCredentialHeader(inject, secret) },
   };
-  return { outcome, dispatch: { args, redact: Object.values(secrets), write: isWrite(route) } };
+  return {
+    outcome,
+    dispatch: {
+      args,
+      credential: { name, sealed: install.bound[name]! },
+      redact: Object.values(secrets),
+      write: isWrite(route),
+    },
+  };
 }
 async function run(db: Db, dataKey: string, admission: Admission): Promise<Outcome> {
   const { outcome, dispatch } = admission;
@@ -200,7 +214,23 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
   let status = "unknown";
   let result: unknown;
   try {
-    const response = await dispatchAppAction(dispatch.args);
+    const target = await resolveAppTarget(dispatch.args);
+    const delivery = await db.transaction(async (tx) => {
+      // The shared row lock orders the socket handoff with replacement or deletion of this key.
+      // Each binding seals a fresh value, including when the owner re-enters an earlier key.
+      const current = await tx.execute(sql`select credential from agent_credential
+        where app_id=${dispatch.args.installation.id} and name=${dispatch.credential.name} for share`);
+      if (current.rows[0]?.credential !== dispatch.credential.sealed) {
+        await tx.execute(sql`update agent_request set status='stale',revision=revision+1
+          where id=${outcome.id} and status='dispatching'`);
+        return;
+      }
+      // Start the request under the lock, then release it before waiting for the app to answer.
+      return { response: dispatchAppAction(dispatch.args, target).catch(() => null) };
+    });
+    if (!delivery) return { id: outcome.id, status: "stale" };
+    const response = await delivery.response;
+    if (!response) throw new Error("App transport unavailable");
     // A credential bound or replaced while the app answered is redacted too, along with those bound at
     // admission. Read only for a response to pass on, so a failure here can't hide a refusal.
     const redact = async () => {

@@ -5,7 +5,9 @@
 **Created**: 2026-11-27
 
 **Status**: Proposed. The owner set the model on 2026-11-27 (decisions 1 to 5) and settled
-decisions 6 to 12, all on 2026-11-27. Nothing is built.
+decisions 6 to 12, all on 2026-11-27. Decision 12 also applies to the current role and route
+gateway. Its binding and delivery behavior is documented in the [gateway contract](../005-owner-agent/contracts/gateway.md).
+The per-app grant and call model remains proposed.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per
