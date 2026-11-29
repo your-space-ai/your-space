@@ -6,7 +6,7 @@ picks, mounted as folders in its file system, and reads and writes them as ordin
 knowledge base can also be kept in two-way sync with a folder in Google Drive, so the same files are
 on Drive, in every app that mounts them, and on the owner's other devices.
 
-**Status: draft, 2026-11-27.** This rewrite replaces the 2026-11-24 draft of views over Drive read
+**Status: specified, local sharing in development, 2026-11-28.** This rewrite replaces the 2026-11-24 draft of views over Drive read
 through an SDK. Decisions below were made with the owner from 2026-11-25 to 2026-11-27. Open
 questions are listed at the end.
 
@@ -364,17 +364,23 @@ container is recreated, so a kit whose app keeps files at the vault's root, as O
 
 ## Delivery slices
 
-Each slice is one reviewable PR with an owner-visible result checked in a browser, stacked in this
-order.
+Local sharing through an installed app's page is the first outcome. Later outcomes are candidates
+to reassess after each merge. The acceptance criteria above apply to the complete journey.
 
-1. **Local knowledge bases and mounts.** The Knowledge page, the runtime's knowledge volumes, the kit
-   field, the install review's picker, the app page's editor, the mounts, and finishing a knowledge
-   base's removal after a restart. Result: two fixture apps see each other's files.
-2. **Synced knowledge bases.** The Google connection with the operator's client, the encrypted token
-   and its key rotation, the rclone sync containers and the remotes the server creates in them, the
-   timed runs, status, conflicts, Sync now, Resync and Apply these deletions, and the operator
-   guide. Result: a knowledge base syncs with a fixture remote in tests, and the page shows its
-   status and conflicts.
+1. **Share files through app details.** Create and list local knowledge bases. Install review
+   discloses a kit's knowledge request. Installation grants nothing. The owner gives or takes away
+   access on the installed app's page. Check shared files, mount isolation, interrupted grants and
+   revokes, and file retention after app removal and deletion of its own data.
+2. **Select at installation.** Choose zero or more bases during install review and verify the
+   resulting mounts alongside apps without a knowledge declaration.
+3. **Edit a title.** Change the display title while preserving the immutable name, mounts and files.
+4. **Delete a local base safely.** Confirm affected apps, including stopped apps and containers
+   still mounting it. Check refusal, interrupted deletion and recovery before removing storage.
+5. **Sync manually with Drive.** Connect, sync both ways, and recover safely with Resync. Verify
+   exclusions, conflict copies, backups, deletion guards, job recovery, token handling and isolation.
+   Fixture coverage and the throwaway real-Drive acceptance run are separate evidence.
+6. **Sync periodically.** Verify both directions without Sync now, including restart and credential recovery.
+7. **Confirm large deletions.** Require a fresh matching dry-run and confirmation for one forced pass.
 
 ## Considered
 

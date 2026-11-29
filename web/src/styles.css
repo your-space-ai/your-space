@@ -356,6 +356,16 @@ button.danger {
   border-color: var(--danger);
 }
 
+.knowledge-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.knowledge-picker label.checkbox {
+  margin: 0.4rem 0;
+}
+
 table {
   border-collapse: collapse;
   width: 100%;

@@ -1,0 +1,83 @@
+---
+title: "Share files between apps"
+---
+
+A knowledge base is a folder of files that Your Space keeps and gives to the apps you choose. Each
+app you give it finds it as a folder of its own, such as `/knowledge/course-notes`, and reads and
+writes its files there as ordinary files. Two apps given the same knowledge base see each other's
+files, so notes written in one app are there in the other.
+
+Only apps whose kit asks for knowledge can be given knowledge bases. Your Space mounts them itself:
+an app's own Compose file can't name a knowledge base, another app's volume or a folder of this
+machine.
+
+## Create a knowledge base
+
+Open **Knowledge** in Your Space's navigation, give the knowledge base a name, such as
+`course-notes`, and choose **Create**. The name is its folder in every app, and can't change later. Use 1–40 lowercase letters, digits or dashes, with a letter or digit at both ends. Its title, which Your Space shows, is
+optional and defaults to the folder name.
+
+The list shows each knowledge base with the apps that use it.
+
+## Give knowledge bases to an app
+
+When you install an app whose kit asks for knowledge, the review has a **Knowledge** section with
+the folder path it requests. It starts without any shared folders. On the installed app's page, **Knowledge** adds or removes
+them at any time: saving restarts the app's interface service with the new folders, and its data is
+kept. If that restart fails, the app keeps the knowledge bases whose folders it still has, and its
+page lists those; save again once the app starts.
+
+If Your Space stops or restarts before the app has restarted with the knowledge bases you saved, it
+finishes that once it is back: while the app runs with a folder you didn't give it, or without one
+you gave it, Your Space restarts its interface service with the knowledge bases it has, and tries
+again later, waiting longer each time, if that fails. An app that isn't running gets the knowledge
+bases it has when it next starts.
+
+Each knowledge base is its own folder under the app's knowledge path, `/knowledge` unless the kit
+names another, even when the app has only one. An app given one knowledge base doesn't see the
+others.
+
+## Files and users
+
+A knowledge base and its files belong to Your Space, which lends them to the apps you give it: the
+apps use the files but don't own them. Your Space mounts a knowledge base read-write in every app
+given it. A new knowledge base's folder belongs to user and group 1000, Your Space's, is writable by
+everyone, and gives new files its group, so apps running as any user can create files there.
+Between apps, a file keeps the permissions the app that wrote it gave it: an app running as another
+user may not be able to change it.
+
+Apps write directly to the same file. Your Space leaves coordination to the apps. Two appends can both remain, while replacing a file can overwrite another app’s changes.
+
+## Removing an app
+
+Removing an app, and deleting its data, never deletes a knowledge base: its files stay for the other
+apps, and for the app if you install it again and give it the knowledge base.
+
+## For app developers
+
+Declare knowledge access in the app's kit:
+
+```yaml
+interface: { service: web, port: 8080 }
+knowledge: { path: /knowledge }   # path is optional; /knowledge is the default
+```
+
+Your Space mounts each knowledge base the owner gives the app at `<path>/<name>` in its interface
+service. Listing `<path>` also shows directories supplied by the app image or its own volume.
+A directory name alone does not establish that the owner granted a knowledge base. The path must be absolute, isn't `/`, and names no
+`..`. It is at most 8 folders deep, each 1 to 64 letters, digits, dots, dashes and underscores,
+starting with a letter, digit or underscore. The app's own file can't mount anything at or inside it. See the
+[kit format](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/contracts/kit-format.md).
+
+`<path>` itself only holds the knowledge bases' folders: it isn't storage. With no grants, the path can be absent. Treat a missing path (ENOENT) when listing it as an empty selection.
+When mounting a base, Docker creates a missing parent folder in the container, owned by root with mode `0755`, so an app that doesn't run
+as root can't write there, and writes beside the folders survive container recreation only if the path is under
+one of the app's persistent volumes. An app that keeps files at the
+root of the folder it opens, as Obsidian keeps a vault's `.obsidian` settings, needs a path inside one
+of its own volumes, such as `knowledge: { path: /config/vault }` with a volume at `/config`. There
+too, Docker makes the folder owned by root with mode `0755` when the volume doesn't have it, so an
+app that doesn't run as root needs the folder in the volume already, owned by its user, as when its
+image has the folder and Docker copies it into the new volume.
+
+Keeping a knowledge base in sync with a Google Drive folder is
+[planned](../roadmap.md#knowledge-bases).

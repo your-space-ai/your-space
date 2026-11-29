@@ -394,6 +394,16 @@ function ReviewPanel(props: {
         <p>The app starts with no internet access. It asks you when it needs a host.</p>
       )}
 
+      {review.knowledge ? (
+        <section aria-labelledby="review-knowledge-heading">
+          <h3 id="review-knowledge-heading">Knowledge</h3>
+          <p>
+            {review.title} asks for knowledge bases. Each one you give it is a folder it can read and write, in{" "}
+            <code>{review.knowledge.path}</code>. After installation, choose which folders to share on the app’s page. It starts with none.
+          </p>
+        </section>
+      ) : null}
+
       {review.interface ? (
         <>
           <h3>Publishing</h3>

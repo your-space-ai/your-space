@@ -327,3 +327,6 @@ such as rootless Docker's or Colima's, set its path in `.env`:
 ```sh
 YS_ENGINE_SOCKET=/run/user/1000/docker.sock
 ```
+
+A kit that asks for knowledge discloses its folder path in the install review. After installation,
+choose the [knowledge bases to share](knowledge-bases.md) on the app’s page.
