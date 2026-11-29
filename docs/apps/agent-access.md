@@ -58,7 +58,7 @@ A call returns the app's JSON response under `result`, unchanged, up to 256 KiB.
 
 ## Known limitations
 
-Your Space withholds a response that contains an app key, but it checks only keys that are saved for that app when the call starts or when the response arrives. It keeps no copy of a key once you clear or replace it. So it won't recognize a key that was cleared before the call, or one that was saved and cleared within a single call, which lasts at most 15 seconds.
+Your Space withholds a response that contains an app key, but it checks only keys that are saved for that app when the call starts or when the response arrives. It keeps no copy of a key once you clear or replace it. So it won't recognize a key that was cleared before the call, or one that was saved and cleared while a single call was in progress. Your Space waits at most 15 seconds for the app to answer a call.
 
 This matters only for an app whose API returns stored key values. Apps such as Twenty and Plane don't.
 
