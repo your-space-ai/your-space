@@ -153,12 +153,12 @@ export function renderAppRead(api: string, raw: string): ReturnType<typeof rende
   check(raw.startsWith("/") && raw.length <= 2048 && !/[#\x00-\x1f\x7f]/.test(raw), "Expected a bounded API path.");
   const mark = raw.indexOf("?");
   const path = mark < 0 ? raw : raw.slice(0, mark);
-  check(/^[/A-Za-z0-9._~!$&'()*+,=:@%-]+$/.test(path), "Invalid path character.");
+  check(/^(?:[/A-Za-z0-9._~!$&'()*+,=:@-]|%[\da-fA-F]{2})+$/.test(path), "Invalid path character or escape.");
   const parts = path.slice(1).split("/");
   if (parts.at(-1) === "") parts.pop();
   const decoded = parts.map((part) => {
-    let text: string;
-    try { text = decodeURIComponent(part); } catch { throw new AgentKitError("Invalid path escape."); }
+    // API roots and path delimiters are ASCII. Compare octets without interpreting the app's text encoding.
+    const text = part.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
     check(text.length && text !== "." && text !== ".." && !/[/\\%;\0]/.test(text), "Invalid path segment.");
     return text;
   });

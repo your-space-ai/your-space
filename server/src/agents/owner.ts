@@ -137,7 +137,7 @@ export async function grant(
   const { row, access, current, bound } = await catalog(client, appId);
   if (!current || !Object.keys(bound).length) forbidden();
   if (body.bindingRevision !== row.revision) conflict();
-  const prior = (await client.query("select revision from agent_grant where agent_id=$1 and app_id=$2", [id, appId]))
+  const prior = (await client.query("select revision,credential_name from agent_grant where agent_id=$1 and app_id=$2", [id, appId]))
     .rows[0];
   if (body.revision !== (prior?.revision ?? 0)) conflict();
   let credential: string | null = null;
@@ -150,6 +150,7 @@ export async function grant(
           !Object.hasOwn(bound, body.credential)) invalid("Select a bound app credential.");
       credential = body.credential;
     }
+    if (credential === (prior?.credential_name ?? null)) return { revision: prior?.revision ?? 0 };
   } else {
     if (Object.hasOwn(body, "credential")) invalid();
     selected = roles(body.roles, row.enabled_roles);

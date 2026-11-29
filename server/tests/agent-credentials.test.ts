@@ -324,6 +324,9 @@ it("grants an agent GETs on one API using one bound key, and withdraws them on d
   expect(sent?.body).toBeUndefined();
   expect((await t.pool.query("select route,input from agent_request where id=$1", [response.id])).rows)
     .toEqual([{ route: "GET /items/42", input: null }]);
+  expect(await choose("setup", 1, 2)).toEqual({ revision: 1 });
+  await expect(choose("setup", 0, 2)).rejects.toThrow(/record changed/i);
+  await expect(choose("setup", 1, 1)).rejects.toThrow(/record changed/i);
   expect(await requestOutcome(t.db, verifier, response.id, key)).toEqual(response);
   await expect(requestOutcome(t.db, otherKey, response.id, key)).rejects.toThrow();
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: { echo: records }, usable: true });

@@ -207,6 +207,7 @@ describe("an app-scoped read declaration", () => {
   it("checks decoded whole segments and preserves a query's repeated names", () => {
     expect(renderAppRead("/api", "/%61pi/people/?q=a%20b&q=c").path).toBe("/%61pi/people/?q=a+b&q=c");
     expect(renderAppRead("/", "/").path).toBe("/");
+    expect(renderAppRead("/items", "/items/caf%E9").path).toBe("/items/caf%E9");
     for (const path of ["/apix", "/API", "//other", "/api//people", "/api/..", "/api/a%2Fb", "/api/%2e%2e", "/api/%25", "/api/a;b", "/api/%", "/api/" + "x".repeat(2048)])
       expect(() => renderAppRead("/api", path)).toThrow();
   });
