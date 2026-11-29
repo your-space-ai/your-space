@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { Db } from "../db/client.ts";
-import { credentialNames, roleCredential, type AgentAccess } from "../apps/agent-kit.ts";
+import { credentialNames, roleCredential, type AgentAccess, type AppApiAccess } from "../apps/agent-kit.ts";
 import { decrypt } from "../apps/settings.ts";
 
 export class AgencyError extends Error {
@@ -55,11 +55,12 @@ export async function expireRequests(executor: pg.Pool | pg.PoolClient) {
     "update agent_request set status='unknown',revision=revision+1 where status='dispatching' and expires_at <= now()",
   );
 }
+export const AGENT_POLICY_LOCK = 507006;
 export async function transaction<T>(db: Db, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await db.$client.connect();
   try {
     await client.query("begin");
-    await client.query("select pg_advisory_xact_lock(507006)");
+    await client.query("select pg_advisory_xact_lock($1)", [AGENT_POLICY_LOCK]);
     await expireRequests(client);
     const result = await work(client);
     await client.query("commit");
@@ -80,9 +81,10 @@ export async function catalog(client: pg.PoolClient, id: string) {
       [id],
     )
   ).rows[0];
-  const declared = row?.kit?.agentAccess as AgentAccess | undefined;
+  const declared = row?.kit?.agentAccess as AgentAccess | AppApiAccess | undefined;
   if (!row || !declared || !row.interface) forbidden();
-  const access = withoutCutWrites(declared);
+  const access: AgentAccess & { api?: string } = "api" in declared
+    ? { ...declared, roles: {}, routes: {} } : withoutCutWrites(declared);
   const digest = hash(JSON.stringify([row.kit, row.kit_source, row.commit]));
   const current = row.kit_digest === digest;
   // The encrypted credentials bound under the present kit, by name.
@@ -141,7 +143,7 @@ export async function dashboard(client: pg.PoolClient, owner: string, dataKey: s
     await client.query(
       `select a.id,a.name,a.disabled,
     coalesce((select json_agg(json_build_object('id',k.id,'revoked',k.revoked)) from agent_key k where k.agent_id=a.id),'[]') as keys,
-    coalesce((select json_agg(json_build_object('installationId',g.app_id,'roles',g.roles,'revision',g.revision,'overrides',g.overrides)) from agent_grant g where g.agent_id=a.id),'[]') as grants
+    coalesce((select json_agg(json_build_object('installationId',g.app_id,'roles',g.roles,'revision',g.revision,'overrides',g.overrides,'credential',g.credential_name)) from agent_grant g where g.agent_id=a.id),'[]') as grants
     from external_agent a where owner_id=$1 order by name,id`,
       [owner],
     )
@@ -159,6 +161,7 @@ export async function dashboard(client: pg.PoolClient, owner: string, dataKey: s
       name: row.name,
       title: row.title,
       source: row.kit_source,
+      ...(access.api ? { api: access.api } : {}),
       roles: access.roles,
       routes: access.routes,
       bound: Object.keys(bound).length > 0,

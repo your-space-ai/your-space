@@ -3,9 +3,10 @@ import { sql } from "drizzle-orm";
 import { sampleDenial } from "./denials.ts";
 import type { Db } from "../db/client.ts";
 import { decrypt, encrypt } from "../apps/settings.ts";
-import { agentCredentialHeader, isWrite, passAgentResult, renderAgentRequest, routeCredential } from "../apps/agent-kit.ts";
+import { agentCredentialHeader, credentialInject, renderAppRead, isWrite, passAgentResult, renderAgentRequest, routeCredential } from "../apps/agent-kit.ts";
 import { dispatchAppAction, resolveAppTarget } from "./transport.ts";
 import {
+  AGENT_POLICY_LOCK,
   AgencyError,
   catalog,
   conflict,
@@ -48,7 +49,10 @@ async function permissions(client: pg.PoolClient, who: Who, id: string) {
       }
     }
   }
-  return { ...install, grant, allowed };
+  const name: string | undefined = grant?.credential_name;
+  const inject = install.access.api && name && Object.hasOwn(install.bound, name) && credentialInject(install.access, name);
+  const read = inject && name ? { name, inject } : undefined;
+  return { ...install, grant, allowed, read };
 }
 async function* grantedInstallations(client: pg.PoolClient, who: Who) {
   const apps = (
@@ -60,8 +64,10 @@ async function* grantedInstallations(client: pg.PoolClient, who: Who) {
     )
   ).rows;
   for (const item of apps) {
-    const { access, allowed, row } = await permissions(client, who, item.app_id);
-    if (allowed.size) yield { app: { installationId: row.id, appName: row.title }, access, allowed };
+    const { access, allowed, row, read } = await permissions(client, who, item.app_id);
+    if (read || allowed.size) yield {
+      app: { installationId: row.id, appName: row.title, ...(read ? { api: access.api } : {}) }, access, allowed,
+    };
   }
 }
 export async function discoverApps(client: pg.PoolClient, who: Who) {
@@ -107,7 +113,10 @@ export async function requestOutcome(db: Db, verifier: string, id: string, dataK
       .rows[0];
     if (!row) forbidden();
     const install = await permissions(client, who, row.app_id);
-    if (!install.allowed.has(row.route) || row.binding_revision < install.row.credential_revision) forbidden();
+    const permitted = install.access.api
+      ? install.read && row.route.startsWith("GET /") && row.grant_revision === install.grant.revision
+      : install.allowed.has(row.route);
+    if (!permitted || row.binding_revision < install.row.credential_revision) forbidden();
     return summary(row, dataKey);
   });
 }
@@ -117,13 +126,33 @@ interface Admission {
     args: Parameters<typeof dispatchAppAction>[0];
     credential: { name: string; sealed: string };
     redact: string[];
+    readGrant?: { agent: string; key: string; revision: number };
     write: boolean;
+  };
+}
+interface ReadCall {
+  installationId: string;
+  path: string;
+}
+function prepare(install: Awaited<ReturnType<typeof permissions>>, v: Invocation | ReadCall) {
+  if ("path" in v ? !install.read : !install.allowed.has(v.actionId)) return;
+  if (install.row.state !== "running") throw new AgencyError(503, "app_unavailable", "The app is unavailable.");
+  if ("path" in v) {
+    const request = renderAppRead(install.access.api!, v.path);
+    return { request, label: "GET " + request.path.split("?", 1)[0], credential: install.read!, ask: false, write: false };
+  }
+  const route = install.access.routes[v.actionId]!;
+  const write = isWrite(route);
+  const ask = (install.grant.overrides[v.actionId] ?? route.approval ?? (write ? "ask" : "allow")) === "ask";
+  return {
+    request: renderAgentRequest(route, v.input), label: v.actionId,
+    credential: routeCredential(install.access, route), ask, write,
   };
 }
 async function admit(
   client: pg.PoolClient,
   who: Who,
-  v: Invocation,
+  v: Invocation | ReadCall,
   dataKey: string,
   pending?: pg.QueryResultRow,
 ): Promise<Admission> {
@@ -133,14 +162,13 @@ async function admit(
   } catch (error) {
     if (!(error instanceof AgencyError) || error.status !== 403) throw error;
   }
-  if (!install || !install.allowed.has(v.actionId)) {
-    const id = await sampleDenial(client, who, v.installationId, v.actionId);
+  const prepared = install && prepare(install, v);
+  if (!install || !prepared) {
+    const id = await sampleDenial(client, who, v.installationId, "actionId" in v ? v.actionId : "GET");
     return { outcome: { id, status: "denied" } };
   }
-  const { access, row, grant } = install;
-  if (row.state !== "running") throw new AgencyError(503, "app_unavailable", "The app is unavailable.");
-  const route = access.routes[v.actionId]!;
-  const request = renderAgentRequest(route, v.input);
+  const { row, grant } = install;
+  const { request, label, credential, ask, write } = prepared;
   // A pending decision binds the exact request, its body included, to the authority it was admitted
   // under. A read has no body and keeps the null there, so a read pending across an upgrade still matches.
   const fingerprint = hash(
@@ -162,8 +190,6 @@ async function admit(
       pending.key_id !== who.key)
   )
     conflict();
-  // The owner's setting, then the kit's; a write nobody set asks first (spec 017 decision 6).
-  const ask = (grant.overrides[v.actionId] ?? route.approval ?? (isWrite(route) ? "ask" : "allow")) === "ask";
   const status = ask && !pending ? "pending" : "dispatching";
   let id: string;
   if (pending) {
@@ -177,14 +203,14 @@ async function admit(
     const result = await client.query(
       `insert into agent_request(agent_id,key_id,app_id,route,fingerprint,status,input,binding_revision,grant_revision,expires_at)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+case when $6='pending' then interval '15 minutes' else interval '1 minute' end) returning id`,
-      [who.agent, who.key, row.id, v.actionId, fingerprint, status, input, row.revision, grant.revision],
+      [who.agent, who.key, row.id, label, fingerprint, status, input, row.revision, grant.revision],
     );
     id = result.rows[0].id;
   }
   const outcome = { id, status };
   if (status === "pending") return { outcome };
   // The request carries only its route's credential; a response may echo none of the installation's.
-  const { inject, name } = routeCredential(access, route);
+  const { inject, name } = credential;
   const secrets = Object.fromEntries(Object.entries(install.bound).map(([key, value]) => [key, decrypt(dataKey, value)]));
   const secret = secrets[name]!;
   const args = {
@@ -204,7 +230,8 @@ async function admit(
       args,
       credential: { name, sealed: install.bound[name]! },
       redact: Object.values(secrets),
-      write: isWrite(route),
+      write,
+      ...("path" in v ? { readGrant: { agent: who.agent, key: who.key, revision: grant.revision } } : {}),
     },
   };
 }
@@ -216,11 +243,18 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
   try {
     const target = await resolveAppTarget(dispatch.args);
     const delivery = await db.transaction(async (tx) => {
+      // Owner edits take the exclusive policy lock. Keep a GET's current key and grant through handoff.
+      const scope = dispatch.readGrant;
+      if (scope) await tx.execute(sql`select pg_advisory_xact_lock_shared(${AGENT_POLICY_LOCK})`);
       // The shared row lock orders the socket handoff with replacement or deletion of this key.
       // Each binding seals a fresh value, including when the owner re-enters an earlier key.
       const current = await tx.execute(sql`select credential from agent_credential
         where app_id=${dispatch.args.installation.id} and name=${dispatch.credential.name} for share`);
-      if (current.rows[0]?.credential !== dispatch.credential.sealed) {
+      const active = !scope || (await tx.execute(sql`select 1 from agent_grant g
+        join external_agent a on a.id=g.agent_id join agent_key k on k.agent_id=a.id
+        where g.app_id=${dispatch.args.installation.id} and g.agent_id=${scope.agent} and g.revision=${scope.revision}
+          and g.credential_name=${dispatch.credential.name} and k.id=${scope.key} and not k.revoked and not a.disabled`)).rows.length > 0;
+      if (!active || current.rows[0]?.credential !== dispatch.credential.sealed) {
         await tx.execute(sql`update agent_request set status='stale',revision=revision+1
           where id=${outcome.id} and status='dispatching'`);
         return;
@@ -269,6 +303,13 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
 }
 export async function invoke(db: Db, dataKey: string, verifier: string, raw: unknown) {
   const v = invocation(raw);
+  return run(db, dataKey, await transaction(db, async (c) => admit(c, await identity(c, verifier), v, dataKey)));
+}
+export async function callApp(db: Db, dataKey: string, verifier: string, raw: unknown) {
+  const data = object(raw);
+  if (Object.keys(data).some((k) => !["installationId", "method", "path"].includes(k)) ||
+      data.method !== "GET" || typeof data.path !== "string") invalid("An app read takes GET and a path.");
+  const v: ReadCall = { installationId: uuid(data.installationId), path: data.path };
   return run(db, dataKey, await transaction(db, async (c) => admit(c, await identity(c, verifier), v, dataKey)));
 }
 export async function decide(db: Db, dataKey: string, owner: string, id: string, raw: unknown) {

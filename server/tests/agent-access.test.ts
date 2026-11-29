@@ -167,6 +167,9 @@ it("keeps owner cookies and agent credentials on separate authority paths", asyn
     const token = ((await issue.json()) as { key: string }).key;
     expect((await server.request("/api/agent/actions", { headers: { cookie } })).status).toBe(401);
     expect((await server.request("/api/agent/apps", { headers: { cookie } })).status).toBe(401);
+    expect((await server.request("/api/agent/call", {
+      method: "POST", headers: { cookie }, body: JSON.stringify({ installationId: installation, method: "GET", path: "/items" }),
+    })).status).toBe(401);
     expect((await server.request("/api/agent/actions", { headers: { authorization: "Bearer " + token } })).status).toBe(
       200,
     );

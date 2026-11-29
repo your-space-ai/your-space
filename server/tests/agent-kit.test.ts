@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseKit, KitError } from "../src/apps/kits.ts";
-import { AGENT_RESULT_LIMIT, agentCredentialHeader, passAgentResult, renderAgentRequest } from "../src/apps/agent-kit.ts";
+import { AGENT_RESULT_LIMIT, agentCredentialHeader, passAgentResult, renderAgentRequest, renderAppRead } from "../src/apps/agent-kit.ts";
 
 const fixture = {
   kit: 2,
@@ -20,6 +20,7 @@ const fixture = {
   },
 };
 const access = parseKit(JSON.stringify(fixture)).agentAccess!;
+if (!("routes" in access)) throw new Error("Expected a route kit");
 const { show, list } = access.routes;
 const write = {
   method: "PATCH",
@@ -62,6 +63,7 @@ describe("a pinned agent-access kit", () => {
       remove: { method: "DELETE", path: "/items/{id}", pathParams: { id: "integer" } },
     };
     const parsed = parseKit(JSON.stringify({ ...fixture, agentAccess: { ...fixture.agentAccess, routes } })).agentAccess!;
+    if (!("routes" in parsed)) throw new Error("Expected a route kit");
     expect(parsed.routes.create).toEqual({ method: "POST", path: "/items" });
     expect(parsed.routes.edit!.approval).toBe("allow");
     for (const route of [
@@ -189,5 +191,23 @@ describe("a pinned agent-access kit", () => {
     for (const value of [undefined, () => 1, 1n, cycle]) {
       expect(() => passAgentResult(value, [])).toThrow("Unsupported app result");
     }
+  });
+});
+
+describe("an app-scoped read declaration", () => {
+  const declarations = { credential: fixture.agentAccess.credential };
+  const parse = (fields: object) => parseKit(JSON.stringify({ kit: 2, agentAccess: { ...declarations, ...fields } }));
+  it("accepts a literal API root and requires a distinct declaration from route grants", () => {
+    expect(parse({ api: "/rest/" }).agentAccess).toEqual({ ...declarations, api: "/rest" });
+    for (const api of ["https://example.test", "/rest//", "/rest/../other", "/rest?q=x", "/rest/%61"])
+      expect(() => parse({ api })).toThrow(KitError);
+    for (const legacy of [{ roles: {} }, { routes: {} }]) expect(() => parse({ api: "/", ...legacy })).toThrow(KitError);
+  });
+
+  it("checks decoded whole segments and preserves a query's repeated names", () => {
+    expect(renderAppRead("/api", "/%61pi/people/?q=a%20b&q=c").path).toBe("/%61pi/people/?q=a+b&q=c");
+    expect(renderAppRead("/", "/").path).toBe("/");
+    for (const path of ["/apix", "/API", "//other", "/api//people", "/api/..", "/api/a%2Fb", "/api/%2e%2e", "/api/%25", "/api/a;b", "/api/%", "/api/" + "x".repeat(2048)])
+      expect(() => renderAppRead("/api", path)).toThrow();
   });
 });

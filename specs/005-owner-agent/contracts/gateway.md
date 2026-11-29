@@ -18,6 +18,14 @@ CLI commands include `your-space agent actions --json` and `your-space agent inv
 
 An action ID is exactly the kit route ID. The invoke input has two named objects, `path` and `query`, validated against the route’s `pathParams` and `queryFields`, and, for a write, `body` (journey 017). Omitted objects are empty. Reject unknown fields, and a `body` on a read. The canonical request also includes installation, actor, route and kit revision.
 
+## App-scoped read access
+
+For an installation whose version 2 kit declares `agentAccess.api`, the owner binds its credentials through the same installation endpoint, omitting `enabledRoles`. The grant endpoint takes `{credential, revision, bindingRevision}`. Select one bound credential by name or use null to withdraw access. The dashboard exposes the root, credential names, binding status and grant selection. Disconnecting a selected credential withdraws its grants. Rebinding it requires a fresh grant.
+
+A granted installation appears in `GET /api/agent/apps` with `installationId`, `appName` and `api`. Submit `{installationId, method: "GET", path}` to `POST /api/agent/call`. The root and its descendants are allowed by decoded whole segments. Queries keep repeated names. The path and query together are limited to 2048 characters. The gateway rejects bodies and extra input fields. The GET goes directly to the installed interface with only the selected credential. It uses the same response checks, outcomes and credential-rotation handoff as a kit route. A change of selected credential or withdrawal removes access to results from the previous grant. Activity records the method and path without the query.
+
+Role-based kits continue to use `actions` and `invoke` with their existing approval rules.
+
 ## Owner HTTP API
 
 All paths are relative to the configured workspace origin. Owner routes require an active owner session. Send JSON and the exact workspace Origin on mutations. Data returned by these endpoints is marked no-store.
@@ -38,7 +46,7 @@ All paths are relative to the configured workspace origin. Owner routes require 
 
 Use the agent key in the Authorization header with the Bearer scheme. The agent’s environment needs only the gateway URL and its key.
 
-- GET `/api/agent/apps` returns `{apps: [{installationId, appName}]}` for `your-space agent apps --json`. Each installation with at least one authorized action appears once, including stopped installations. `appName` is its display title. An agent with no authorized actions gets an empty list.
+- GET `/api/agent/apps` returns `{apps: [{installationId, appName}]}` for `your-space agent apps --json`. Each installation with at least one authorized action appears once, including stopped installations. `appName` is its display title. App-scoped grants also include the API root as described above. An agent with no access gets an empty list.
 - GET `/api/agent/actions` returns an actions array with installation ID, action ID, HTTP method, path template, effect and supported input fields.
 - POST `/api/agent/invoke` accepts installationId, actionId and input. A successful response contains id, status and the app's JSON response as `result`, unchanged (2026-11-24; superseded: a result filtered to the route's `outputFields`, see the [kit contract](kit-agent-access.md#supported-declarations)). An approval request returns HTTP 202 with a pending ID. The saved result is encrypted and available for 24 hours; after that the request keeps its outcome and ID. Replacing the credential or app invalidates access to prior results.
 - GET `/api/agent/requests/:id` returns the current status and any available result under the agent’s current access.

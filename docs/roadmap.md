@@ -245,6 +245,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   - [ ] Verify writes against a real app's API rather than a fixture.
   - [ ] Let a setup role change an app's data model with an admin credential that record roles never carry. **Replaced (2026-11-27):** in 018 the owner picks the app key each agent uses; a setup agent gets the admin key.
   - [ ] **Access per app (018)** · *Later direction*. A grant gives an agent an app's API with the app key the owner picks; nothing asks first unless the owner adds a route that does; kit changes keep keys and grants. Decided 2026-11-27, replacing 017's roles and routes. [Agent access per app spec](https://github.com/your-space-ai/your-space/blob/main/specs/018-app-access/spec.md)
+    - [x] Grant a named agent GET access under an app's declared API path using one bound app credential. (2026-11-29, [PR #159](https://github.com/your-space-ai/your-space/pull/159))
     - [x] Preserve an agent’s granted roles and approval settings when the owner replaces a bound app credential in the current role and route gateway (decision 12). (2026-11-29, [PR #158](https://github.com/your-space-ai/your-space/pull/158))
 
   **Replaced (2026-11-26):** retrying an interrupted write safely and refusing a stale edit; the owner decided retries, duplicates and stale edits are the agent's and the app's. [Agent writes](architecture/decisions.md#agent-writes)

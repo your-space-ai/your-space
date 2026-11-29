@@ -1,7 +1,7 @@
 // Your Space's own tables (T011, data-model.md): whether the owner exists, actors, and events.
 import type { SavedView } from "../../../shared/workspace-layout/model.mjs";
 import type { Theme } from "../../../shared/appearance/theme.mjs";
-import type { AgentAccess } from "../apps/agent-kit.ts";
+import type { AgentAccess, AppApiAccess } from "../apps/agent-kit.ts";
 import type { FileRead } from "../apps/github.ts";
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -83,7 +83,7 @@ export interface Adaptation {
 
 export interface Kit {
   kit: 1 | 2;
-  agentAccess?: AgentAccess;
+  agentAccess?: AgentAccess | AppApiAccess;
   /**
    * The app's Compose file on GitHub, at the exact commit Your Space reads it at. Required, except in a
    * kit given with a Compose file on this machine. Kits stored before 2026-11-23 may lack `commit`.
@@ -318,6 +318,7 @@ export const agentGrant = pgTable(
     agentId: uuid("agent_id")
       .notNull()
       .references(() => externalAgent.id),
+    credentialName: text("credential_name"),
     roles: text("roles").array().notNull(),
     // Unread since 2026-11-23: Ask for all writes is gone (spec 017); new grants store false.
     askAllWrites: boolean("ask_all_writes").notNull(),

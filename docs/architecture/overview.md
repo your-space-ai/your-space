@@ -11,7 +11,7 @@ title: "Your Space Architecture Overview"
     Owner's CLI → channel feed → that build's CLI → upgrade
     External AI agent → CLI → gateway → permitted action in one connected app
 
-The owner manages agent identities, kit-defined app roles and request approval settings in the web UI. Before forwarding, the gateway checks the kit route and HTTP method, obtains any required owner approval, then injects the server-held app credential. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
+The owner manages agent identities, kit-defined app roles and request approval settings in the web UI. For a route grant, the gateway checks the kit route and HTTP method and obtains any required owner approval. For an app-scoped grant, it checks for GET under the kit’s API path. It injects the credential selected for that grant or route. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
 
 ## Layers
 
@@ -117,8 +117,8 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
 - **An app reaching the internet:** app → its egress proxy → approved host, or a denial the
   runtime manager reads and the server turns into an access request.
 - **An agent.** The CLI sends the agent’s key and requested action to the server through the edge.
-  The gateway checks the current grant against the kit’s allowed method and route and obtains any
-  required owner approval. The server adds the stored app credential and sends the request through
+  The gateway checks the current grant. A route-based action uses the kit’s method and route and any
+  required owner approval. An app-scoped GET must fall under the kit’s API path. The server adds the stored app credential and sends the request through
   Caddy’s private socket to the installed app. The owner can review the action in the activity log.
 
 ## Still Open

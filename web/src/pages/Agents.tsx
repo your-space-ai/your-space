@@ -75,8 +75,8 @@ export function Agents() {
             {data.installations.length ? (
               <>
                 <p className="muted">
-                  Choose which kit roles you can grant. Your Space supplies the app credential when an agent calls
-                  an allowed route.
+                  Connect the app credentials you want to grant. Your Space supplies the selected credential
+                  when an agent calls the app.
                 </p>
                 {data.installations.map((app) => (
                   <AppConnection key={app.id + ":" + app.revision} app={app} />
@@ -84,7 +84,7 @@ export function Agents() {
               </>
             ) : (
               <p className="muted">
-                No installed app offers agent routes. Install an app with an agent-enabled kit to connect it here.
+                No installed app offers agent access. Install an app with an agent-enabled kit to connect it here.
               </p>
             )}
           </section>

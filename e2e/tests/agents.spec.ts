@@ -307,3 +307,50 @@ test("a setup role is sent with its own admin credential, which no record role c
   const created = await run(["invoke", installationId, "create", "--input-stdin"], { body: { title: "Set up" } });
   expect(created).toMatchObject({ status: "succeeded", result: { data: { createItem: { title: "Set up" } } } });
 });
+
+test("a named agent reads the installed app API using the credential its owner selects", async ({ page, baseURL }) => {
+  await resetStack();
+  const owner = await createOwner();
+  await setPassword(page, owner.url);
+  await signIn(page, "sam");
+  const installed = await serverCommand("install-app", [
+    "https://github.com/ys-fixtures/catalog/blob/main/apps/ys-fixtures/records-read.yaml",
+  ]);
+  expect(installed.json?.ok, installed.json?.error).toBe(true);
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await page.getByLabel("New agent name").fill("Reader");
+  await page.getByRole("button", { name: "Create agent" }).click();
+  await page.getByRole("button", { name: "Issue key" }).click();
+  const key = await page.getByLabel("New agent key", { exact: true }).inputValue();
+  await page.getByRole("button", { name: "Dismiss key" }).click();
+  const cli = cliIn(process.cwd(), { YOUR_SPACE_URL: baseURL!, YOUR_SPACE_AGENT_KEY: key });
+  const run = (...args: string[]) => cli.run(["--json", "agent", ...args]);
+
+  const connection = page.getByRole("region", { name: "App connections" });
+  await connection.locator("summary").click();
+  await connection.getByLabel("App credential: records", { exact: true }).fill("local-fixture-key");
+  await connection.getByLabel("App credential: setup", { exact: true }).fill("local-fixture-admin-key");
+  await connection.getByRole("button", { name: "Save connection" }).click();
+  await expect(connection.locator("summary")).toContainText("Credential saved");
+  expect((await run("apps")).json.apps).toEqual([]);
+
+  const settings = page.getByRole("region", { name: "Manage agents" });
+  const summary = settings.locator("summary", { hasText: /records/i });
+  await summary.click();
+  const choice = settings.getByLabel("App credential for GET access under /items");
+  await choice.selectOption("records");
+  await settings.getByRole("button", { name: "Save agent access" }).click();
+  await expect(summary).toContainText("Read with records");
+  const apps = (await run("apps")).json.apps;
+  expect(apps).toEqual([{ installationId: expect.any(String), appName: expect.any(String), api: "/items" }]);
+  const read = await run("call", apps[0].installationId, "GET", "/items");
+  expect(read.json).toMatchObject({ status: "succeeded", result: { totalCount: 2 } });
+  expect(read.json.result.data.items[0].title).toBe("Morning walk");
+
+  await summary.click();
+  await choice.selectOption("");
+  await settings.getByRole("button", { name: "Save agent access" }).click();
+  await expect(summary).toContainText("No access");
+  expect((await run("apps")).json.apps).toEqual([]);
+  expect((await run("call", apps[0].installationId, "GET", "/items")).json.reason).toBe("denied");
+});

@@ -2,11 +2,28 @@
 title: "Give an external agent access to one app"
 ---
 
-Install an app with a version 2 kit that declares agent routes. Open **Agents**, choose the installation, and inspect its kit source, roles, and allowed methods and routes. Bind a scoped app credential and select the roles available for delegation. The app checks that credential when it receives a request. An installed app without agent routes remains available through its usual web interface.
+Install an app with a version 2 kit. A kit can offer read access under an API path or grant access through named roles and routes.
+
+## Grant read access under an API path
+
+In **Agents → App connections**, open the installation and bind a scoped app credential. A kit can name several credentials. Create or select the named agent under **Manage agents**, open the installation under **App access**, select the bound credential for GET access, and save. Choose a credential whose native app permissions cover only the data this agent should see.
+
+Issue the agent a Your Space key and store it in its private environment as `YOUR_SPACE_AGENT_KEY`. Set `YOUR_SPACE_URL` to your workspace origin. On the agent machine, list the granted apps and use the returned installation ID and API path. For an app with its API at `/items`, for example:
+
+```sh
+your-space agent apps --json
+your-space agent call <installation-id> GET '/items?limit=2' --json
+```
+
+GETs under the declared path run directly. Your Space supplies the selected credential and checks the app's JSON response. To withdraw the grant, choose **No access** and save. To replace its key, save a replacement in **App connections** and revoke the old key in the app.
+
+## Connect a kit with roles and routes
+
+Open **Agents**, choose the installation, and inspect its kit source, roles, and allowed methods and routes. Bind a scoped app credential and select the roles available for delegation. The app checks that credential when it receives a request. An installed app without agent routes remains available through its usual web interface.
 
 To add agent routes to an app that is already installed, remove it from **Apps** and keep its data, then install it again from its version 2 kit with **Reuse kept data**.
 
-## Grant access to an agent
+### Grant access to an agent
 
 A role grants an agent routes, each at its HTTP method. A read is a `GET` with `effect: read`; a
 write is a `POST`, `PATCH`, `PUT` or `DELETE` and declares no effect. Your Space checks the route and
@@ -66,7 +83,7 @@ your-space agent invoke <installation-id> <action-id> --input-stdin --json < inp
 your-space agent request <request-id> --json
 ```
 
-`agent apps` lists each installation where the agent has a granted action. Use its
+`agent apps` lists each installation where the agent has access. For a route-based kit, use its
 `installationId` with `agent invoke`. Stopped apps remain listed while their grants apply.
 
 Use the fields declared by the action under `path` and `query` in the input file, and put a write's

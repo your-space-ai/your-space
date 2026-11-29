@@ -89,7 +89,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
           e.preventDefault();
           void action.run(async () => {
             await api("PUT", path, {
-              enabledRoles: roles,
+              ...(app.api ? {} : { enabledRoles: roles }),
               revision: app.revision,
               ...(app.named
                 ? Object.keys(filled).length
@@ -132,14 +132,16 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
         )}
         {(app.named ? app.credentials.some(({ name, bound }) => bound && filled[name]) : app.bound && credential) && (
           <p className="notice warning">
-            Agents keep their granted roles and approval settings with the replacement credential.
+            {app.api ? "Agents with this credential keep their read access." : "Agents keep their granted roles and approval settings with the replacement credential."}{" "}
             Revoke the old credential in the app after saving.
           </p>
         )}
-        <fieldset>
-          <legend>Roles available for delegation</legend>
-          <RoleChoices app={app} choices={Object.keys(app.roles)} selected={roles} change={setRoles} />
-        </fieldset>
+        {app.api ? <p>Agents can be granted GET access under <code>{app.api}</code>.</p> : (
+          <fieldset>
+            <legend>Roles available for delegation</legend>
+            <RoleChoices app={app} choices={Object.keys(app.roles)} selected={roles} change={setRoles} />
+          </fieldset>
+        )}
         <div className="actions">
           <button disabled={action.busy}>Save connection</button>
           {app.bound && (
@@ -151,7 +153,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
                 if (window.confirm("Disconnect this app’s credentials for all agents? Revoke the disconnected credentials in the app too."))
                   void action.run(async () => {
                     await api("PUT", path, {
-                      enabledRoles: [],
+                      ...(app.api ? {} : { enabledRoles: [] }),
                       revision: app.revision,
                       ...(app.named
                         ? { credentials: Object.fromEntries(app.credentials.map(({ name }) => [name, null])) }
@@ -174,6 +176,7 @@ export function AppConnection({ app }: { app: AgentInstallation }) {
 
 export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentInstallation; grant?: AgentGrant }) {
   const action = useAgentAction();
+  const [credential, setCredential] = useState(grant?.credential ?? "");
   const [roles, setRoles] = useState(grant?.roles ?? []);
   const [overrides, setOverrides] = useState<Record<string, Approval>>(grant?.overrides ?? {});
   const routes = [...new Set(roles.flatMap((id) => app.roles[id]?.routes ?? []))].sort();
@@ -181,7 +184,7 @@ export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentIns
     <details className="agent-details">
       <summary>
         {app.title || app.name} ·{" "}
-        {grant?.roles.length ? grant.roles.map((id) => app.roles[id]?.title || id).join(", ") : "No access"}
+        {grant?.credential ? "Read with " + grant.credential : grant?.roles.length ? grant.roles.map((id) => app.roles[id]?.title || id).join(", ") : "No access"}
       </summary>
       {!app.bound ? (
         <p className="muted">Connect a credential for this app below.</p>
@@ -194,8 +197,10 @@ export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentIns
                 "PUT",
                 agentPath + "/" + encodeURIComponent(agent.id) + "/grants/" + encodeURIComponent(app.id),
                 {
-                  roles,
-                  overrides: Object.fromEntries(Object.entries(overrides).filter(([id]) => routes.includes(id))),
+                  ...(app.api ? { credential: credential || null } : {
+                    roles,
+                    overrides: Object.fromEntries(Object.entries(overrides).filter(([id]) => routes.includes(id))),
+                  }),
                   bindingRevision: app.revision,
                   revision: grant?.revision ?? 0,
                 },
@@ -203,10 +208,20 @@ export function GrantEditor({ agent, app, grant }: { agent: Agent; app: AgentIns
             }, "Agent access saved.");
           }}
         >
-          <fieldset>
-            <legend>Granted roles</legend>
-            <RoleChoices app={app} choices={app.enabledRoles} selected={roles} change={setRoles} />
-          </fieldset>
+          {app.api ? (
+            <label>
+              App credential for GET access under <code>{app.api}</code>
+              <select value={credential} onChange={(event) => setCredential(event.target.value)}>
+                <option value="">No access</option>
+                {app.credentials.filter((item) => item.bound).map(({ name }) => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <fieldset>
+              <legend>Granted roles</legend>
+              <RoleChoices app={app} choices={app.enabledRoles} selected={roles} change={setRoles} />
+            </fieldset>
+          )}
           {routes.map((id) => {
             const route = app.routes[id];
             if (!route) return null;

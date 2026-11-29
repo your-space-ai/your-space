@@ -7,14 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./helpers/db.ts";
 import { createOwnerWithPassword } from "./helpers/owner.ts";
 import { TEST_DATA_KEY as key } from "./helpers/env.ts";
-import { parseAgentAccess, type AgentAccess } from "../src/apps/agent-kit.ts";
+import { parseAgentAccess, type AgentAccess, type AppApiAccess } from "../src/apps/agent-kit.ts";
 import { decrypt, encrypt } from "../src/apps/settings.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 import { MIGRATIONS_FOLDER, runMigrations } from "../src/migrate.ts";
 import { app } from "../src/db/schema.ts";
 import { dashboard, hash, identity, transaction } from "../src/agents/store.ts";
 import { bind, createAgent, grant, manageKey } from "../src/agents/owner.ts";
-import { decide, discover, invoke } from "../src/agents/invoke.ts";
+import { callApp, decide, discover, discoverApps, invoke, requestOutcome } from "../src/agents/invoke.ts";
 import { dispatchAppAction, resolveAppTarget } from "../src/agents/transport.ts";
 
 vi.mock("../src/agents/transport.ts", () => ({ resolveAppTarget: vi.fn().mockResolvedValue("127.0.0.1:1234"), dispatchAppAction: vi.fn() }));
@@ -36,7 +36,7 @@ const access = parseAgentAccess({
 });
 const records = "synthetic-record-key";
 const admin = "synthetic-admin-key";
-async function install(agentAccess: AgentAccess) {
+async function install(agentAccess: AgentAccess | AppApiAccess) {
   const [row] = await t.db
     .insert(app)
     .values({
@@ -284,4 +284,82 @@ it("moves a credential bound before 0018 to a row named by its kit's binding", a
     { app_id: id, name: "service", credential: "sealed-value" },
   ]);
   expect((await t.pool.query("select credential from agent_binding")).rows).toEqual([{ credential: null }]);
+});
+
+it("grants an agent GETs on one API using one bound key, and withdraws them on disconnect", async () => {
+  installation = await install(parseAgentAccess({
+    api: "/items/", credentials: { records: { inject: bearer }, setup: { inject: { location: "header", name: "Api-Key" } } },
+  }));
+  const choose = (credential: string | null, revision: number, bindingRevision: number) =>
+    transaction(t.db, (c) => grant(c, owner, agent, installation, { credential, revision, bindingRevision }));
+  const apps = (secret: string) => transaction(t.db, async (c) => discoverApps(c, await identity(c, secret)));
+  const read = (secret = verifier) => callApp(t.db, key, secret, {
+    installationId: installation, method: "GET", path: "/items/42?view=full&view=size",
+  });
+  const otherKey = await transaction(t.db, async (c) => {
+    const other = await createAgent(c, owner, "Other");
+    return hash((await manageKey(c, owner, other.id)).key!);
+  });
+
+  await binding({ revision: 0, credentials: { records } });
+  await expect(choose("setup", 0, 1)).rejects.toThrow(/bound app credential/);
+  await expect(allow([], 0, 1)).rejects.toThrow();
+  expect(await apps(verifier)).toEqual({ apps: [] });
+  await binding({ revision: 1, credentials: { setup: admin } });
+  await choose("setup", 0, 2);
+  expect(await apps(otherKey)).toEqual({ apps: [] });
+  expect((await read(otherKey)).status).toBe("denied");
+  expect(await apps(verifier)).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items" }] });
+  expect(await actions()).toEqual([]);
+  expect((await invoke(t.db, key, verifier, { installationId: installation, actionId: "list" })).status).toBe("denied");
+
+  for (const fields of [{ method: "POST" }, { body: null }, { headers: {} }, { credential: "records" }, { path: "/metadata" }])
+    await expect(callApp(t.db, key, verifier, { installationId: installation, method: "GET", path: "/items", ...fields })).rejects.toThrow();
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+  const response = await read();
+  expect(response.status).toBe("succeeded");
+  const sent = vi.mocked(dispatchAppAction).mock.lastCall?.[0];
+  expect(sent).toMatchObject({ method: "GET", path: "/items/42?view=full&view=size" });
+  expect(sent?.headers).toEqual({ "Api-Key": admin });
+  expect(sent?.body).toBeUndefined();
+  expect((await t.pool.query("select route,input from agent_request where id=$1", [response.id])).rows)
+    .toEqual([{ route: "GET /items/42", input: null }]);
+  expect(await requestOutcome(t.db, verifier, response.id, key)).toEqual(response);
+  await expect(requestOutcome(t.db, otherKey, response.id, key)).rejects.toThrow();
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: { echo: records }, usable: true });
+  expect((await read()).status).toBe("unknown");
+
+  await choose("records", 1, 2);
+  await expect(requestOutcome(t.db, verifier, response.id, key)).rejects.toThrow();
+  await binding({ revision: 2, credentials: { records: records + "-new", setup: null } });
+  expect((await read()).status).toBe("succeeded");
+  expect(vi.mocked(dispatchAppAction).mock.lastCall?.[0].headers).toEqual({ Authorization: "Bearer " + records + "-new" });
+  await binding({ revision: 3, credentials: { records: null } });
+  await binding({ revision: 4, credentials: { records } });
+  expect(await apps(verifier)).toEqual({ apps: [] });
+  expect((await read()).status).toBe("denied");
+});
+
+it("stops a single-credential GET withdrawn during target resolution and rejects calls on a route kit", async () => {
+  installation = await install(parseAgentAccess({ api: "/", credential: { binding: "service", inject: bearer } }));
+  await binding({ credential: records, revision: 0 });
+  const choose = (credential: string | null, revision: number) =>
+    transaction(t.db, (c) => grant(c, owner, agent, installation, { credential, revision, bindingRevision: 1 }));
+  await choose("service", 0);
+  const read = () => callApp(t.db, key, verifier, { installationId: installation, method: "GET", path: "/items" });
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await choose(null, 1);
+    return "127.0.0.1:1234";
+  });
+  expect((await read()).status).toBe("stale");
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+  await choose("service", 2);
+  expect((await read()).status).toBe("succeeded");
+
+  await t.pool.query("update app set kit=$2 where id=$1", [installation, JSON.stringify({ kit: 2, agentAccess: access })]);
+  await binding({ revision: 2, enabledRoles: ["editor"], credentials: { records } });
+  await allow(["editor"], 0, 3, { list: "ask" });
+  expect((await read()).status).toBe("denied");
+  expect((await invoke(t.db, key, verifier, { installationId: installation, actionId: "list" })).status).toBe("pending");
+  expect(dispatchAppAction).toHaveBeenCalledTimes(1);
 });

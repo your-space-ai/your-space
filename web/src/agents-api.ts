@@ -14,6 +14,7 @@ export interface AgentRoute {
 }
 
 export interface AgentInstallation {
+  api?: string;
   id: string;
   name: string;
   title?: string;
@@ -30,6 +31,7 @@ export interface AgentInstallation {
 }
 
 export interface AgentGrant {
+  credential?: string | null;
   installationId: string;
   roles: string[];
   overrides: Record<string, Approval>;

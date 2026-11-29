@@ -61,7 +61,9 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
 export async function bind(client: pg.PoolClient, id: string, body: Record<string, unknown>, dataKey: string) {
   const { row, access, digest, current, bound } = await catalog(client, id);
   if (body.revision !== (row.revision ?? 0)) conflict();
-  const enabled = roles(body.enabledRoles, Object.keys(access.roles));
+  if (access.api && Object.keys(body).some((k) => !["credential", "credentials", "revision"].includes(k)))
+    invalid("An API connection takes app credentials and their revision.");
+  const enabled = access.api ? [] : roles(body.enabledRoles, Object.keys(access.roles));
   const names = credentialNames(access);
   let supplied: Record<string, unknown> = {};
   if (access.credentials) {
@@ -105,8 +107,13 @@ export async function bind(client: pg.PoolClient, id: string, body: Record<strin
   // A replacement keeps the grant. A disconnected credential or a disabled role still withdraws access.
   const disconnected = changed.filter((name) => supplied[name] === null);
   const affected = Object.keys(access.roles).filter((role) => disconnected.includes(roleCredential(access, role) ?? ""));
-  if (!current || (disconnected.length && (!access.credentials || affected.length === Object.keys(access.roles).length)))
+  if (!current || (!access.api && disconnected.length && (!access.credentials || affected.length === Object.keys(access.roles).length)))
     await client.query("delete from agent_grant where app_id=$1", [id]);
+  else if (access.api)
+    await client.query(
+      "update agent_grant set credential_name=null, revision=revision+1 where app_id=$1 and credential_name=any($2)",
+      [id, disconnected],
+    );
   else
     await client.query(
       `update agent_grant set roles=array(select x from unnest(roles) as x where x=any($2) and not x=any($3)), revision=revision+1
@@ -130,19 +137,32 @@ export async function grant(
   const { row, access, current, bound } = await catalog(client, appId);
   if (!current || !Object.keys(bound).length) forbidden();
   if (body.bindingRevision !== row.revision) conflict();
-  const selected = roles(body.roles, row.enabled_roles);
   const prior = (await client.query("select revision from agent_grant where agent_id=$1 and app_id=$2", [id, appId]))
     .rows[0];
   if (body.revision !== (prior?.revision ?? 0)) conflict();
-  const overrides = object(body.overrides);
-  if (Object.entries(overrides).some(([k, v]) => !Object.hasOwn(access.routes, k) || (v !== "ask" && v !== "allow")))
-    invalid();
+  let credential: string | null = null;
+  let selected: string[] = [];
+  let overrides: Record<string, unknown> = {};
+  if (access.api) {
+    if (Object.keys(body).some((k) => !["credential", "revision", "bindingRevision"].includes(k))) invalid();
+    if (body.credential !== null) {
+      if (typeof body.credential !== "string" || !credentialNames(access).includes(body.credential) ||
+          !Object.hasOwn(bound, body.credential)) invalid("Select a bound app credential.");
+      credential = body.credential;
+    }
+  } else {
+    if (Object.hasOwn(body, "credential")) invalid();
+    selected = roles(body.roles, row.enabled_roles);
+    overrides = object(body.overrides);
+    if (Object.entries(overrides).some(([k, v]) => !Object.hasOwn(access.routes, k) || (v !== "ask" && v !== "allow")))
+      invalid();
+  }
   const revision = (prior?.revision ?? 0) + 1;
   // Ask for all writes is gone (spec 017): nothing reads ask_all_writes, and new grants store false.
   await client.query(
-    `insert into agent_grant(app_id,agent_id,roles,ask_all_writes,overrides,revision) values($1,$2,$3,false,$4,$5)
-    on conflict(app_id,agent_id) do update set roles=excluded.roles,ask_all_writes=false,overrides=excluded.overrides,revision=excluded.revision`,
-    [appId, id, selected, overrides, revision],
+    `insert into agent_grant(app_id,agent_id,roles,ask_all_writes,overrides,revision,credential_name) values($1,$2,$3,false,$4,$5,$6)
+    on conflict(app_id,agent_id) do update set roles=excluded.roles,credential_name=excluded.credential_name,ask_all_writes=false,overrides=excluded.overrides,revision=excluded.revision`,
+    [appId, id, selected, overrides, revision, credential],
   );
   // Pending reviews are exact. A new policy cannot auto-release an earlier request.
   await client.query(

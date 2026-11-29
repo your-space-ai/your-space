@@ -17,7 +17,7 @@ import {
   uuid,
 } from "./store.ts";
 import { bind, createAgent, editAgent, grant, manageKey } from "./owner.ts";
-import { decide, discover, discoverApps, invoke, requestOutcome } from "./invoke.ts";
+import { callApp, decide, discover, discoverApps, invoke, requestOutcome } from "./invoke.ts";
 
 function verifier(req: Request) {
   const value = req.get("Authorization");
@@ -36,7 +36,10 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
       } catch (err) {
         if (err instanceof AgencyError) res.status(err.status).json({ error: err.code, message: err.message });
         else if (err instanceof AgentKitError)
-          res.status(400).json({ error: "invalid_input", message: "The action input does not match its route." });
+          res.status(400).json({
+            error: "invalid_input",
+            message: req.path === "/agent/call" ? "Supply a valid path within the app API." : "The action input does not match its route.",
+          });
         else next(err);
       }
     };
@@ -119,18 +122,18 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
       res.json(await requestOutcome(db, key, uuid(r.params.id), dataKey));
     }),
   );
-  router.post(
-    "/agent/invoke",
+  const gateway = (submit: typeof invoke) =>
     route(async (r, res) => {
       if (!r.is("application/json")) invalid();
-      const outcome = await invoke(db, dataKey, verifier(r), r.body);
+      const outcome = await submit(db, dataKey, verifier(r), r.body);
       const status = { pending: 202, denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
       if (outcome.status === "denied") {
         res.status(403).json({ error: "denied", status: "denied" });
       } else {
         res.status(status).json(status >= 400 ? { ...outcome, error: outcome.status } : outcome);
       }
-    }),
-  );
+    });
+  router.post("/agent/invoke", gateway(invoke));
+  router.post("/agent/call", gateway(callApp));
   return router;
 }

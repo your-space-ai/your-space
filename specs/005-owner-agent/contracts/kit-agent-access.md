@@ -5,6 +5,23 @@ Extend the [002 installation kit](../../002-install-an-app/contracts/kit-format.
 To add these declarations to an installed app, remove the app, keeping its data, and install it again with the version 2 kit. (Superseded 2026-11-23: `your-space app upgrade-agent-kit` upgraded a local version 1 kit in place, a one-off for installs from before version 2 kits and labelled interfaces. It left the alpha with no release depending on it; see the [alpha scope](../../../docs/architecture/decisions.md#alpha-scope).)
 
 
+## App-scoped reads
+
+A version 2 kit can opt into GET access by declaring a literal API root and the same single or named credential descriptors. The owner selects one bound credential per agent and installation. The declaration accepts exactly one of these models. Mixing `api` with `roles` or `routes` is invalid.
+
+```yaml
+kit: 2
+agentAccess:
+  api: /items
+  credential:
+    binding: reader
+    inject: {location: header, name: X-API-Key}
+```
+
+The API root starts at `/`, uses literal path segments and may end in a slash. The validated root limits the agent's GET path by whole segments. The [gateway contract](gateway.md) describes calls and discovery.
+
+## Role and route declarations
+
 Illustrative format for a neutral fixture. A role refers to route IDs so a method/path definition and approval setting are shared by all roles.
 
 ```yaml

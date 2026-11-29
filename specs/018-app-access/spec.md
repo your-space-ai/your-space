@@ -7,7 +7,10 @@
 **Status**: Proposed. The owner set the model on 2026-11-27 (decisions 1 to 5) and settled
 decisions 6 to 12, all on 2026-11-27. Decision 12 also applies to the current role and route
 gateway. Its binding and delivery behavior is documented in the [gateway contract](../005-owner-agent/contracts/gateway.md).
-The per-app grant and call model remains proposed.
+The first deliverable adds opt-in per-app GET access: an owner selects one bound credential, and
+the named agent discovers and reads the app under its declared API path. Role-based kits and approvals
+continue to work during this stage. App-scoped writes, Ask rules, grant migration and kit-change
+retention remain future work.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per
@@ -48,7 +51,7 @@ applies the actual api key, agent never sees the api key."
 | 11 | What happens to an installed app whose stored kit lists roles and routes? | **Decided:** nothing is rewritten. Its agent access is unavailable until it runs a rewritten kit, and **Agents** and **Apps** say why and what fixes it. Owner: "Leave them broken" |
 | 12 | What happens to the agents using a bound app key when the owner replaces it? | **Decided:** their grants stay, on the new key only; Your Space never uses the old one again, and tells the owner to revoke it in the app. Owner: "Grants stay"; "old key doesn't continue working tho"; "new ket has the same grants" |
 
-## What Exists Today
+## Role-based installations
 
 After journey 017 (PRs #141–#143):
 

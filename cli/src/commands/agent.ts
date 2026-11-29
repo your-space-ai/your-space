@@ -69,7 +69,12 @@ async function callAgent(ui: Ui, path: string, input?: Record<string, unknown>):
 
 export function registerAgentCommands(program: Command, ui: () => Ui): void {
   const agent = program.command("agent").description("use installed apps with an agent credential");
-  agent.command("apps").description("list installations with granted actions").action(() => callAgent(ui(), "/api/agent/apps"));
+  agent.command("apps").description("list installations this agent can access").action(() => callAgent(ui(), "/api/agent/apps"));
+  agent.command("call <installation-id> <method> <path>").description("read from a granted app API")
+    .action(async (installationId: string, method: string, path: string) => {
+      if (method !== "GET") throw new CliError("usage", "App access supports GET.");
+      await callAgent(ui(), "/api/agent/call", { installationId, method, path });
+    });
   agent.command("actions").description("list available kit actions").action(() => callAgent(ui(), "/api/agent/actions"));
   agent.command("request <id>").description("check a previously submitted request").action((id: string) =>
     callAgent(ui(), "/api/agent/requests/" + encodeURIComponent(id)));

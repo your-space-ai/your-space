@@ -33,9 +33,14 @@ type Inject = { location: "header"; name: string; scheme?: "Bearer" };
  * A kit names one `credential`, as before spec 017, or several `credentials`, each route naming the
  * one it is sent with, so a setup role can use an admin credential that no record role carries.
  */
-export interface AgentAccess {
+interface CredentialDeclarations {
   credential?: { binding: string; inject: Inject };
   credentials?: Record<string, { inject: Inject }>;
+}
+export interface AppApiAccess extends CredentialDeclarations {
+  api: string;
+}
+export interface AgentAccess extends CredentialDeclarations {
   roles: Record<string, { title: string; routes: string[] }>;
   routes: Record<string, AgentRoute>;
 }
@@ -133,8 +138,43 @@ function parseInject(value: unknown): Inject {
   );
   return { location: "header", name: inject.name, ...(authName === "authorization" ? { scheme: "Bearer" as const } : {}) };
 }
-export function parseAgentAccess(value: unknown): AgentAccess {
-  const a = keys(value, ["credential", "credentials", "roles", "routes"]);
+/** An API root is a literal origin-relative path. Normalize a trailing slash for discovery. */
+function apiRoot(value: unknown): string {
+  check(typeof value === "string" && value.startsWith("/") && value.length <= 256, "Expected an API path starting with /.");
+  const parts = value.slice(1).split("/");
+  if (parts.at(-1) === "") parts.pop();
+  check(parts.every((part) => /^[A-Za-z0-9._~!$&'()*+,=:@-]+$/.test(part) && part !== "." && part !== ".."),
+    "Expected a literal API path.");
+  return "/" + parts.join("/");
+}
+
+/** Check each decoded segment before passing the encoded path to the installed interface. */
+export function renderAppRead(api: string, raw: string): ReturnType<typeof renderAgentRequest> {
+  check(raw.startsWith("/") && raw.length <= 2048 && !/[#\x00-\x1f\x7f]/.test(raw), "Expected a bounded API path.");
+  const mark = raw.indexOf("?");
+  const path = mark < 0 ? raw : raw.slice(0, mark);
+  check(/^[/A-Za-z0-9._~!$&'()*+,=:@%-]+$/.test(path), "Invalid path character.");
+  const parts = path.slice(1).split("/");
+  if (parts.at(-1) === "") parts.pop();
+  const decoded = parts.map((part) => {
+    let text: string;
+    try { text = decodeURIComponent(part); } catch { throw new AgentKitError("Invalid path escape."); }
+    check(text.length && text !== "." && text !== ".." && !/[/\\%;\0]/.test(text), "Invalid path segment.");
+    return text;
+  });
+  const root = api === "/" ? [] : api.slice(1).split("/");
+  check(root.every((part, i) => part === decoded[i]), "The path is outside the app API.");
+  const query = mark < 0 ? "" : new URLSearchParams(raw.slice(mark + 1)).toString();
+  return { method: "GET", path: query ? path + "?" + query : path, headers: {} };
+}
+
+export function parseAgentAccess(value: { api: unknown; credential?: unknown; credentials?: unknown }): AppApiAccess;
+export function parseAgentAccess(value: { roles: unknown; routes: unknown; credential?: unknown; credentials?: unknown }): AgentAccess;
+export function parseAgentAccess(value: unknown): AgentAccess | AppApiAccess;
+export function parseAgentAccess(value: unknown): AgentAccess | AppApiAccess {
+  const declared = mapping(value);
+  const a = keys(declared, Object.hasOwn(declared, "api")
+    ? ["api", "credential", "credentials"] : ["credential", "credentials", "roles", "routes"]);
   check((a.credential === undefined) !== (a.credentials === undefined), "Declare either credential or credentials.");
   let single: AgentAccess["credential"];
   let named: AgentAccess["credentials"];
@@ -151,6 +191,8 @@ export function parseAgentAccess(value: unknown): AgentAccess {
       named[name] = { inject: parseInject(keys(declared, ["inject"]).inject) };
     }
   }
+  const descriptors = single ? { credential: single } : { credentials: named };
+  if (Object.hasOwn(a, "api")) return { ...descriptors, api: apiRoot(a.api) };
   const routes: AgentAccess["routes"] = {};
   for (const [name, declaration] of Object.entries(mapping(a.routes))) {
     check(allowedName(name, id), "Invalid route ID.");
@@ -190,11 +232,16 @@ export function parseAgentAccess(value: unknown): AgentAccess {
     check(new Set(roleRoutes.map((key) => routes[key]!.credential)).size <= 1, "A role's routes all use one credential.");
     roles[name] = { title: role.title, routes: roleRoutes };
   }
-  return { ...(single ? { credential: single } : { credentials: named }), roles, routes };
+  return { ...descriptors, roles, routes };
 }
 /** The credentials a kit declares, by name in sorted order (a stored kit's keys don't keep theirs): a kit with one `credential` names it by its binding. */
-export function credentialNames(access: AgentAccess): string[] {
+export function credentialNames(access: CredentialDeclarations): string[] {
   return access.credentials ? Object.keys(access.credentials).sort() : access.credential ? [access.credential.binding] : [];
+}
+/** Resolve only a descriptor declared on this installation. */
+export function credentialInject(access: CredentialDeclarations, name: string): Inject | undefined {
+  if (access.credentials) return Object.hasOwn(access.credentials, name) ? access.credentials[name]!.inject : undefined;
+  return access.credential?.binding === name ? access.credential.inject : undefined;
 }
 /** The name and injection of the credential a route is sent with. */
 export function routeCredential(access: AgentAccess, route: AgentRoute): { name: string; inject: Inject } {
