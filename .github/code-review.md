@@ -5,9 +5,8 @@ Use this guide when reviewing pull requests.
 ## Scope
 
 Your Space is a self-hosted workspace platform: an Express server, PostgreSQL through Drizzle,
-Better Auth, and a React web client served by Caddy, all run with Docker Compose. A journey is
-delivered as a stack of pull requests, each adding one layer on top of the one below, so review
-each pull request on its own diff against its base branch.
+Better Auth, and a React web client served by Caddy, all run with Docker Compose. Review each
+pull request on its own diff against its base branch and the acceptance criteria it claims to meet.
 
 Report bugs, security problems, data-integrity risks, and breaks of the rules below or of the
 documents they come from. Don't comment on wording, naming or style, and don't suggest refactors

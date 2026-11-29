@@ -2,11 +2,10 @@
 # Everything not set here keeps CodeRabbit's defaults.
 reviews:
   auto_review:
-    # A pull request stays a draft until review is clean, so CodeRabbit reviews drafts; CircleCI's
-    # browser tests wait until it is marked ready.
+    # Review draft pull requests as well as ready pull requests.
     drafts: true
     # A draft can take many rounds of fixes, so reviews never pause after a number of commits.
     auto_pause_after_reviewed_commits: 0
-    # Journeys arrive as stacks of pull requests, each based on the one below it.
+    # Review pull requests targeting any base branch.
     base_branches:
       - ".*"
