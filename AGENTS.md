@@ -55,30 +55,15 @@ Everything else goes in collapsed sections, and a section that doesn't apply is 
 review and visual evidence show in the PR's checks, so the description doesn't repeat them. Keep
 the description current as the PR changes rather than appending history.
 
-While the repository is private, GitHub Actions minutes are limited. Run the checks locally before
-pushing, and push a stack of pull requests once per round of fixes rather than after each fix. The
-browser tests run on CircleCI, on every pull request in a stack: in Chromium on pull requests, and
-in Chromium, Firefox and WebKit on `main`. A pull request whose code (its git tree) already passed
-them doesn't run them again, and neither does a change to CI configuration (`.github/`,
-`.circleci/`) or documentation alone, on a pull request or on `main`: its browser tests, Arm checks
-and Compose setups stop early or are skipped, and count as passed. On a pull request, a push that
-changes only those files since the branch last passed the browser tests or Arm checks doesn't run
-them again either. The Compose setups checks run on
-GitHub Actions; in a stack, only the pull request based on `main` runs them, and the ones above it
-run them when they reach `main`. A
-draft runs only the GitHub Actions checks: CircleCI's jobs, the browser tests and the Argos
-screenshots included, run when it is marked ready for review. CodeRabbit reviews drafts. So open a
-pull request as a draft and keep it one until it is complete, code and implementation, and every
-CodeRabbit finding is fixed or answered with its thread resolved; only then mark it ready. On a
-ready pull request, fix only browser test failures. Anything else, such as a new review finding, a
-design change or more implementation, turns it back into a draft until it is done. The
-[pr-review-flow skill](.agents/skills/pr-review-flow/SKILL.md) gives the steps. Argos's screenshots
-are Chromium's, and a change to documents alone, or a run skipped because its code already passed,
-uploads none.
+For local checks and hosted CI behavior, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[contributor CI guide](docs/maintainers/contributor-ci.md). Every pull request reports
+**Contribution checks**, including DCO and migration-order validation. Public code pull requests
+exercise Compose and Chromium on disposable GitHub-hosted runners with synthetic accounts and apps.
+A maintainer may need to approve a fork's workflow run; contributors need no project credentials.
 
-Every pull request reports **Contribution checks**, which verifies DCO sign-offs and that migrations
-on `main` stay as merged ([Migration order](docs/maintainers/contributor-ci.md#migration-order)). Public code pull
-requests run Compose on every layer and owner/agent journeys in Chromium on GitHub-hosted runners. CircleCI can read public PR metadata
-without a token. Hosted runs report results in job logs and upload selected synthetic screenshots
-only when Argos is configured. Use a local evidence run for HTML reports and video.
-The subscription-backed review workflow runs only in the private repository.
+CircleCI's browser and Arm jobs skip drafts and start when a pull request is marked ready.
+CodeRabbit reviews drafts and pull requests against any base branch. CI configuration and
+documentation changes can skip product checks according to the workflow's path filters; check the
+current configuration and logs for the exact head. Argos receives selected synthetic Chromium
+screenshots only when configured and when the browser job runs. Use a local evidence run for HTML
+reports and video. See CONTRIBUTING.md for skip conditions and the contributor CI guide for required checks.
