@@ -40,8 +40,8 @@ function push(socketPath: string, name: string, tag: string, auth: string): Prom
 
 /**
  * Puts `source` in the registry as `image` (`host:port/name:tag`), signed in as `username`, and
- * removes it from the engine again, `source` included, so an install has to download all of it from
- * the registry. Returns its digest.
+ * removes it from the engine again, `source` and an earlier install's copy included, so an install
+ * has to download all of it from the registry. Returns its digest.
  */
 export async function pushPrivateImage(source: string, image: string, username: string, password: string): Promise<string> {
   const colon = image.lastIndexOf(":");
@@ -62,11 +62,17 @@ export async function pushPrivateImage(source: string, image: string, username: 
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
   }
-  // Every name the image has goes, a digest an earlier journey pulled it by too, so no layer of it
-  // stays on the engine.
+  // Every name the image has goes, so no layer of it stays on the engine. An earlier journey's
+  // install pulled it by its digest in the registry. On the classic image store that pull has this
+  // image's ID; on the containerd image store its ID is that digest and `source`'s is its index's, so
+  // it goes by name.
   const id = (await docker(["image", "inspect", image, "--format", "{{.Id}}"], false)).stdout.trim();
+  const pinned = `${name}@${digest}`;
   await docker(["image", "rm", "--force", id]);
-  if ((await docker(["image", "inspect", id])).code === 0) throw new Error(`${source} is still on the engine: a container uses it.`);
+  await docker(["image", "rm", "--force", pinned]);
+  for (const ref of [id, pinned]) {
+    if ((await docker(["image", "inspect", ref])).code === 0) throw new Error(`${source} is still on the engine as ${ref}: a container uses it.`);
+  }
   return digest;
 }
 
