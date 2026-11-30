@@ -289,6 +289,11 @@ test("your own domain: the names are checked, and HTTPS comes up with the certif
     expect(checked.json.error).toBe("check_failed");
     expect(checked.json.message).toContain("*.space.example.com doesn't resolve");
 
+    // Pebble's image is the one this journey downloads from GitHub's registry, which sometimes
+    // doesn't answer in time. A pull keeps the layers it has, so trying again picks up from there.
+    let pulled = await domain.compose(["pull", "pebble"]);
+    for (let attempt = 2; pulled.code !== 0 && attempt <= 3; attempt++) pulled = await domain.compose(["pull", "pebble"]);
+    expect(pulled.code, pulled.stderr).toBe(0);
     // Pebble creates a fresh issuing root at startup. Trust it only in this test's CLI process.
     const pebble = await domain.compose(["up", "-d", "pebble"]);
     expect(pebble.code, pebble.stderr).toBe(0);
