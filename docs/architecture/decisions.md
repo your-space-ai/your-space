@@ -1401,6 +1401,11 @@ all 68 traced ones.
 - A pipeline started with the `all-browsers` parameter runs the three browsers on a branch other than `main`, draft or not and whatever changed, so a change to the tests' setup can be measured before it merges.
 - The Arm browser job is unchanged: it still runs after a merge on one machine.
 
+**Decision update (2026-11-30):** CircleCI's browser tests spend fewer credits on the same tests. The plan is CircleCI's Free plan: 30,000 credits a month, and for a public repository's Linux and Arm builds up to 400,000, which is the limit that counts since the repository became public. The old layout used credits at a rate of about 190,000 a month over its first cycle and about 395,000 in its busiest week; the machines of the 2026-11-29 entry would have added about a third.
+
+- Each machine reuses the image layers an earlier run built, kept in CircleCI's cache under a key of the three Dockerfiles and `package-lock.json`. A full build took 2 minutes 44 seconds on each machine, most of it compiling Caddy from source, installing npm packages and updating system packages; from the saved layers it took 13 seconds, and 17 after a source change. The build reuses a layer only when its instructions and files match, so a stale set costs time, never a wrong image. A set is about 1.1 GB, which counts toward CircleCI's storage.
+- A draft pull request starts no CircleCI machine. The workflows read the draft state from the pipeline's event (`pipeline.event.github.pull_request.draft`) instead of starting every machine to ask GitHub and stop. A draft therefore shows no CircleCI status; marking it ready starts the tests as before.
+
 **Decision update (2026-11-14):** Journeys are delivered in slices under one specification, each
 ending with something the owner can see working, tested end to end in the browser. The spec records
 each slice's dependencies so that a reviewer can assess its working outcome. This refines the
