@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./helpers/db.ts";
 import { createOwnerWithPassword, OWNER } from "./helpers/owner.ts";
 import { fakeGithub, FakeRuntime, kitLink, plainKit } from "./helpers/runtime.ts";
@@ -96,6 +96,10 @@ describe("an app removed while the regular check of the apps is under way", () =
     await runtime.checking.reached;
     runtime.removing.open();
     expect((await waitForJob(await removal)).state).toBe("succeeded");
+    // The job reports success just before the app stops counting as busy, and the check skips a
+    // busy app, which would pass here without the write this test is about.
+    const busy = (server.apps as unknown as { busy: Set<string> }).busy;
+    await vi.waitFor(() => expect(busy.size).toBe(0));
     runtime.checking.open();
     await check;
 
