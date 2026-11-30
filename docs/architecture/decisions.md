@@ -938,6 +938,19 @@ has no route out at all. Smokescreen was rejected because it publishes no image 
 clients by TLS certificate, and a custom proxy because it is security code to maintain. Squid uses
 about 16 MB of memory per app. See [research R3](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/research.md#r3-what-building-the-journey-showed).
 
+**Decision update (2026-11-27, direction accepted, not built):** An app must be able to look up the
+internet hosts approved for it. Today an app's sealed network resolves only container names, so an
+app that checks a URL's address before it fetches the URL can use none of its approved hosts. The
+fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed
+the same approved hosts as its egress proxy, that answers those names with their real addresses and
+answers every other name "no such name" without forwarding it. Opening DNS to every name was
+rejected, because lookups would then carry data out of the app. Requests still reach the internet
+only through the proxy. Until this is built, the statement above stands as it is. Four choices are
+still open, which are where the responder runs, whether a refused lookup becomes an access request,
+how the responder gets an address that doesn't change, and when apps installed earlier get lookups.
+The [approved host lookups journey](https://github.com/your-space-ai/your-space/blob/main/specs/020-approved-host-lookups/spec.md)
+gives the options and what was checked.
+
 **Decision update (2026-11-14):** An app reaches only the internet hosts approved for it. Its
 installation kit names starter hosts, the ones it needs to work at all; the install review lists
 them, and confirming the install approves exactly those. An app without a kit starts with none
