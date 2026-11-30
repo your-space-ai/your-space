@@ -351,9 +351,11 @@ function Pane({ app, onClose }: { app: AppSummary; onClose?: () => void }) {
   // An app that signs in with passkeys can ask for one and create one in its pane. Browsers keep
   // WebAuthn from a frame on another origin unless the page that frames it hands it over, and Your
   // Space hands it to the app's own origin only: a page of any other origin in the frame, such as one
-  // the app links to, gets neither.
+  // the app links to, gets neither. A host name may hold a `;`, which would end the feature's list of
+  // origins and start another feature, so the frame of an app at such a name is handed nothing.
   const origin = src ? new URL(src).origin : "";
-  const allow = src ? `publickey-credentials-get ${origin}; publickey-credentials-create ${origin}` : undefined;
+  const allow =
+    src && !/[;,\s]/.test(origin) ? `publickey-credentials-get ${origin}; publickey-credentials-create ${origin}` : undefined;
   return (
     <section className="pane" aria-label={app.title} data-pane={app.name}>
       <header className="pane-bar">
