@@ -116,10 +116,10 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
   refuses it before it is stored.
 - **An app reaching the internet:** app → its egress proxy → approved host, or a denial the
   runtime manager reads and the server turns into an access request.
-- **An agent.** The CLI sends the agent’s key and requested action to the server through the edge.
-  The gateway checks the current grant. A route-based action uses the kit’s method and route and any
-  required owner approval. An app-scoped GET must fall under the kit’s API path. The server adds the stored app credential and sends the request through
-  Caddy’s private socket to the installed app. The owner can review the action in the activity log.
+- **An agent.** The CLI sends the agent’s key and requested GET to the server through the edge.
+  The gateway checks that the owner saved an app key for this agent and app, and that the GET falls
+  under the kit’s API path. The server adds that saved key and sends the request through Caddy’s
+  private socket to the installed app. The owner can review the call in the activity log.
 
 ## Still Open
 
