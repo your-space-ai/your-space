@@ -48,8 +48,9 @@ kit's starter hosts and on the app's page for every other host.
 - **Requests.** When the app looks up a host that isn't approved, the lookup fails and the app's page
   shows an access request for that host, as it does today for a refused request through the proxy
   (decision 2). The owner approves or dismisses it in the same place.
-- **Undo.** Removing a host stops the app from reaching it at once and from looking it up again, in
-  one step. The app keeps running.
+- **Undo.** Removing a host stops the app from reaching it at once, because the proxy refuses it,
+  and every later lookup that reaches the lookup service gets "no such name". An app may still hold
+  an answer it looked up earlier, which it can no longer use. The app keeps running.
 - **Advanced.** The app's services list gains the lookup service beside the outbound proxy, with its
   state, logs and limits.
 - **Apps installed earlier.** An app installed before this change gets lookups the next time it is
