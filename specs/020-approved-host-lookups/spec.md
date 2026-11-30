@@ -186,16 +186,23 @@ usable address and the settings of [section 4](#4-how-apps-use-it), and ran `up`
 image's own Compose v5.8.0, leaving out a finished one-time service whose container still matched
 the earlier definition, as [section 6](#6-apps-installed-before-this-change) specifies.
 
+The script's first run failed on a log setting of its own, after it had created the second network
+and the new containers and before it started them. Your Space's regular check then started both
+apps again in their earlier shape, which removed the unstarted containers. The script was corrected
+and run again from there, and the rows below describe that run. The app's first network, Caddy's
+attachment and the one-time service's counter were the same before the failed run and after the
+last one.
+
 | Check | Result |
 | --- | --- |
-| The first apply, for both apps | Each app container is recreated once. The app's first network keeps its identity and its range, Your Space's Caddy keeps the same attachment to it and still reaches the app, and the proxy's container is not touched. |
+| The apply, for both apps | Each app container is recreated once. The app's first network keeps its identity and its range, Your Space's Caddy keeps the same attachment to it and still reaches the app, and the proxy's container is not touched. |
 | The one-time service | Its definition's hash changes with the additions, so Compose alone would run it again. Left out as section 6 specifies, it stays finished and its counter stays at one, through that apply and a second one. |
 | A second apply | Nothing is recreated. |
 | PinePods with no hand-set resolver | Service names resolve to the first network, an approved feed host resolves to its real addresses, and a direct connection out fails. The feed is added, 355 episodes are imported, and one episode downloads as a 26 MB file through the four redirect hosts, each a tunnel in the proxy's log. |
 | A feed on a host that is not approved | PinePods answers 400 at once with "Name does not resolve". The refused name is in the responder's log and not in the proxy's. |
 | That host approved afterwards | Only the proxy and `ys-dns` are recreated, `ys-dns` keeps its address, the PinePods container is kept, and the feed is added. |
 | The responder's memory | About 8 MB of its own. `docker stats` read up to 31 MB of the 32 MB limit, because it counts cached file pages the kernel takes back when it needs them. The responder was never restarted or killed for memory. |
-| The `local` log driver with one file | Docker refuses to start the container, because that driver compresses rotated files and needs at least two. The first apply of the script failed there and left the app's new containers created and not started, as any failed apply does. With two files it works. |
+| The `local` log driver with one file | Docker refuses to start the container, because that driver compresses rotated files and needs at least two. That is what stopped the script's first run. With two files it works. |
 
 ### What was not checked
 
@@ -287,8 +294,8 @@ users did by inspecting or guessing the range.
 **A filtering resolver is the normal companion of a domain allow-list.** Cilium enforces its domain
 rules with a DNS proxy that sees every answer
 ([layer3.rst](https://github.com/cilium/cilium/blob/8d5f0d24e0f6b5900a77937e9bbef35f2df01b20/Documentation/security/policy/layer3.rst#L447-L463)).
-StepSecurity's harden-runner puts a DNS proxy in front of a CI runner's containers and answers only
-allowed names with their real addresses
+StepSecurity's harden-runner puts a DNS proxy in front of a CI runner's containers. It answers
+allowed names with their real addresses and refused names with an address its firewall blocks
 ([dnsconfig.go](https://github.com/step-security/agent/blob/7c29a9409b6586319880e44f5a3c81427fb55228/dnsconfig.go#L24-L49),
 [dnsproxy.go](https://github.com/step-security/agent/blob/7c29a9409b6586319880e44f5a3c81427fb55228/dnsproxy.go#L215-L235)).
 A design that leaves lookups of any name open leaves DNS itself as a way to carry data out.
@@ -407,11 +414,14 @@ Each app's Compose project gets a second network, `lookup`, beside `app`.
 
 ### Planning the ranges
 
+The owner decided the second network. The numbers and rules below are this specification's
+proposal for it, and they await the owner's confirmation with decisions 1, 2 and 4.
+
 - **The pool.** Your Space takes ranges from `10.201.0.0/16` by default. An installation setting,
   `YS_LOOKUP_POOL`, names another pool for an owner whose machine already uses that one.
-- **The size.** Each app gets a `/24`. The lower `/25` is Docker's to hand out, which gives 126
-  addresses for the app's containers, and `ys-dns` is at the last usable address, such as
-  `10.201.7.254`. One size for every app keeps the allocation simple, and the default pool holds
+- **The size.** Each app gets a `/24`. The lower `/25` is Docker's to hand out, which gives more
+  than a hundred addresses for the app's containers, and `ys-dns` is at the last usable address,
+  such as `10.201.7.254`. One size for every app keeps the allocation simple, and the default pool holds
   256 apps. Every container of the app needs an address there, so a small range would turn away
   apps with many services.
 - **An app whose `lookup` network exists** keeps its range. The runtime reads it from the network at
