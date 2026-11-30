@@ -103,8 +103,16 @@ describe("a failed removal", () => {
       await lock.query("begin");
       await lock.query("select from app where name = 'plain' for update");
       release();
-      // Long enough for the server to have recorded the job's failure, were it to do that first.
-      await new Promise((r) => setTimeout(r, 300));
+      // Until the server's update of the app waits for the lock. Had the server recorded the
+      // job's failure first, that would be done by now. Polled from the pool: inside the
+      // transaction, pg_stat_activity would keep showing its first reading.
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const waiting = await t.pool.query("select 1 from pg_stat_activity where datname = $1 and wait_event_type = 'Lock' and query ilike 'update \"app\"%'", [t.name]);
+        if (waiting.rowCount) break;
+        if (Date.now() > deadline) throw new Error("The server never tried to record the failure on the app.");
+        await new Promise((r) => setTimeout(r, 20));
+      }
       expect(((await (await api(`/api/jobs/${jobId}`)).json()) as any).state).toBe("running");
     } finally {
       await lock.query("rollback");
