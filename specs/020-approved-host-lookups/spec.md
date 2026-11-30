@@ -499,9 +499,13 @@ apps.
 
 - **Finished one-time services stay finished.** A service that ran once and finished successfully,
   and whose definition differs from the one it ran with only by what this change adds, is left out
-  of `up` as it is today. The runtime compares the container's hash with the hash of the definition
-  both with and without the additions. A real change to the service's own settings still runs it
-  again, as today.
+  of `up` as it is today. That holds for the first apply after the change, and it holds later when
+  the additions themselves change, as the responder's address does when the owner changes the
+  pool. The runtime therefore judges a one-time service by its definition without the additions. It
+  labels each one-time service's container with a hash of that definition, and compares the label
+  at the next apply. A container from before the change has no such label, so for it the runtime
+  compares Compose's own hash with the hash of the definition without the additions. A real change
+  to the service's own settings still runs it again, as today.
 - **Nothing else moves.** The app's `app` network keeps its identity and its range, Your Space's
   Caddy stays attached to it, and the proxy's container and the app's volumes stay as they are.
 
@@ -563,8 +567,10 @@ without a role counts as the app itself when Your Space decides whether the app 
   its own recreation, an app restart and an engine restart (section 5, decision 3). The app's first
   network is never replaced, and Your Space's Caddy is never detached from it, to make this work.
 - **FR-006**: Approving or removing a host changes what `ys-dns` answers in the same apply that
-  changes Squid, without recreating the app's own containers. The one exception is an app installed
-  before the change, whose first apply recreates them once, whatever started it (section 6).
+  changes Squid, without recreating the app's own containers. There are two exceptions, and in each
+  the apply recreates them once, whatever started it. One is the first apply of an app installed
+  before the change (section 6). The other is the first apply after the owner changed the pool, for
+  an app whose range lies outside the new pool (section 5).
 - **FR-007**: `ys-dns` logs each name it refuses, in a capped log, and refused names that pass
   `HOST` become access requests merged with Squid's (decision 2).
 - **FR-008**: Every place that names Your Space's own services includes `ys-dns` (section 8), and a
@@ -587,8 +593,8 @@ without a role counts as the app itself when Your Space decides whether the app 
   before the change is released.
 - **FR-013**: A test exercises an app from before the change, with a finished one-time service that
   increments a persistent counter and a running service that depends on it. The counter stays at one
-  through the first apply after the change and the next ordinary apply, and the app's first network
-  and Caddy's attachment to it are the same before and after. A real change to the one-time service's command
+  through the first apply after the change, the next ordinary apply, and an apply after the pool
+  changed. The app's first network and Caddy's attachment to it are the same before and after. A real change to the one-time service's command
   runs it again.
 - **FR-014**: Acceptance repeats the PinePods check above on an installation built from `main`, with
   the change applied by Your Space itself and not by hand. A feed on an approved host is added, an episode downloads, and an unapproved
