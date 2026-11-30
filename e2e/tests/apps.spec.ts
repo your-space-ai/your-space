@@ -63,6 +63,10 @@ async function inspect(container: string, format: string): Promise<string> {
   return (await docker(["inspect", container, "--format", format], false)).stdout.trim();
 }
 
+async function inspectNetwork(network: string, format: string): Promise<string> {
+  return (await docker(["network", "inspect", network, "--format", format], false)).stdout.trim();
+}
+
 /** Runs a shell command inside an app's container. */
 async function inApp(container: string, script: string): Promise<string> {
   return (await docker(["exec", container, "sh", "-c", script])).stdout.trim();
@@ -259,6 +263,53 @@ test("blocked hosts become access requests the owner approves or dismisses", asy
   await page.waitForTimeout(16_000);
   await page.reload();
   await expect(page.getByRole("button", { name: "Approve dismiss-me.example" })).toHaveCount(0);
+});
+
+test("an app looks up the hosts approved for it, and no others", async ({ page }) => {
+  await asOwner(page);
+  const look = (name: string) => inApp("ys-probe-web-1", `nslookup ${name} 2>&1`);
+  // The lookup service sits at the last usable address of the app's second sealed network, and the
+  // app's own container uses that address as its DNS server.
+  const range = await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPPrefixLen}}`);
+  const resolver = await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPAddress}}`);
+  expect(range).toBe("24");
+  expect(resolver).toMatch(/^10\.201\.\d+\.254$/);
+  expect(await inspect("ys-probe-web-1", "{{json .HostConfig.Dns}}")).toBe(JSON.stringify([resolver]));
+  expect(await inspect("ys-probe-ys-dns-1", `{{index .NetworkSettings.Networks "ys-probe_app"}}`)).toContain("no value");
+  // Both networks are sealed the same way: neither has an address on the machine.
+  for (const network of ["ys-probe_app", "ys-probe_lookup"]) {
+    expect(await inspectNetwork(network, "{{.Internal}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}}")).toBe("true isolated");
+  }
+  // Service names resolve as before, the machine's search domains don't reach the app, and a real
+  // host that isn't approved gets "no such name" from the lookup service itself.
+  expect(await look("web")).toMatch(/Address(?: \d+)?: \d+\.\d+\.\d+\.\d+/);
+  expect(await look("ys-egress")).toMatch(/Address(?: \d+)?: \d+\.\d+\.\d+\.\d+/);
+  expect(await inApp("ys-probe-web-1", "grep -c '^search' /etc/resolv.conf; true")).toBe("0");
+  expect(await look("example.com")).toContain("NXDOMAIN");
+  expect(await look("www.approve-me.example")).toContain("NXDOMAIN");
+
+  // The owner approves the host. Only Your Space's own two services are recreated, the lookup
+  // service keeps its address, and the app's container goes on running and can now look the host up.
+  const web = await inspect("ys-probe-web-1", "{{.Id}}");
+  await inApp("ys-probe-web-1", "http_proxy=http://ys-egress:3128 wget -T5 -qO- http://example.com/ ; true");
+  await page.goto("/apps/probe");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Approve example.com" })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Approve example.com" }).click();
+  await waitForJob(page);
+  expect(await inspect("ys-probe-web-1", "{{.Id}}")).toBe(web);
+  expect(await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPAddress}}`)).toBe(resolver);
+  await expect(async () => {
+    const answer = await look("example.com");
+    expect(answer).not.toContain("NXDOMAIN");
+    expect(answer).toMatch(/Name:\s+example\.com/);
+  }).toPass({ timeout: 30_000 });
+  // A subdomain of an approved host is still another name.
+  expect(await look("www.example.com")).toContain("NXDOMAIN");
+  // Knowing the address opens no way out: the app's networks still have no route to it.
+  expect(await inApp("ys-probe-web-1", "if timeout 4 wget -Y off -qO- http://example.com/ >/dev/null 2>&1; then echo reached; else echo blocked; fi")).toBe("blocked");
 });
 
 test("the owner sees each service, its logs and limits, and the engine", async ({ page }) => {

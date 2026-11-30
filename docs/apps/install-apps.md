@@ -304,6 +304,20 @@ cleared. Replacing a generated secret, such as a database password, can break th
 it needs to work, which the review shows. When the app tries another host, the attempt fails and
 Your Space shows an access request on the app's page: approve it, or dismiss it to stop being asked.
 
+An app can also look up the hosts you approved, and no others. Each app has a small lookup service of
+its own, `ys-dns`, that answers the names of its approved hosts with their real addresses and answers
+every other name "no such name" without sending it anywhere. An app that checks a web address before
+it fetches it, as a podcast app does with a feed, needs this to use an approved host. Removing a host
+stops the app from reaching it at once and from looking it up again. An app installed before Your
+Space had lookups gets them the next time it restarts.
+
+The lookup service sits on a second private network that Your Space adds to each app, in a small
+address range taken from `10.201.0.0/16`. That range never appears on this machine's own network, so
+it doesn't matter if your home or office network uses the same numbers. The one exception is a
+machine whose own DNS server has an address inside `10.201.0.0/16`. An app's lookups would then
+fail. Add a line such as `YS_LOOKUP_POOL=10.202.0.0/16` to `.env`, run `docker compose up -d`, and
+restart the app, which moves it to a range in the new pool.
+
 **Limits and logs.** Under Advanced, each service shows its state, its recent logs, and its memory
 and CPU limits. An app that runs out of memory is stopped before Your Space itself. The Engine page
 shows the engine Your Space uses and what each app uses.

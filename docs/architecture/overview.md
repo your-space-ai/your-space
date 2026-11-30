@@ -65,7 +65,10 @@ Agent CLI (005) ──────► edge ─► gateway ─► read from the a
 6. **Runtime manager.** The Docker adapter and the only part of Your Space that holds the engine
    connection. It has no network, mounts the engine socket, and serves the server on a Unix socket
    in the `ys-runtime` volume. It runs `docker compose` to resolve, check, pin, start, stop, log, and
-   remove apps, connects Caddy to each app's network, and reads each egress proxy's denials. See
+   remove apps, connects Caddy to each app's network, and reads each egress proxy's denials. It
+   gives each app a lookup service, `ys-dns`, at a fixed address on a second sealed network whose
+   range it takes from a pool, so the app can look up its approved hosts and no others. See
+   [approved host lookups](decisions.md#approved-host-lookups),
    [app deployment](decisions.md#accepted-future-app-deployment-direction) and
    [concepts and adapters](decisions.md#concepts-and-adapters).
 7. **Apps.** Each managed app runs as a Compose project with its own network and declared storage. Owner-approved outbound hosts and opt-in publishing are described in [running apps and reaching them](decisions.md#running-apps-and-reaching-them). The connector for externally hosted apps belongs to 007.
@@ -116,6 +119,9 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
   refuses it before it is stored.
 - **An app reaching the internet:** app → its egress proxy → approved host, or a denial the
   runtime manager reads and the server turns into an access request.
+- **An app looking a host up:** app → Docker's resolver in its container → the app's `ys-dns` on its
+  lookup network → the machine's resolver for an approved host, or "no such name" from `ys-dns`
+  itself for any other name.
 - **An agent.** The CLI sends the agent’s key and requested action to the server through the edge.
   The gateway checks the current grant. A route-based action uses the kit’s method and route and any
   required owner approval. An app-scoped GET must fall under the kit’s API path. The server adds the stored app credential and sends the request through

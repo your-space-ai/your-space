@@ -136,9 +136,9 @@ The return must answer the three reasons the connection was cut: no operator reg
 
 ### Approved host lookups
 
-**Direction (2026-11-27, accepted, not built).** An app must be able to look up the internet hosts approved for it. Today an app's sealed network resolves only container names, so an app that checks a URL's address before it fetches the URL can use none of its approved hosts. The fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed the same approved hosts as its egress proxy, that answers those names with their real addresses and answers every other name "no such name" without forwarding it. Opening DNS to every name was rejected, because lookups would then carry data out of the app. Requests still reach the internet only through the proxy.
+**Direction (2026-11-27, accepted).** An app must be able to look up the internet hosts approved for it. Today an app's sealed network resolves only container names, so an app that checks a URL's address before it fetches the URL can use none of its approved hosts. The fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed the same approved hosts as its egress proxy, that answers those names with their real addresses and answers every other name "no such name" without forwarding it. Opening DNS to every name was rejected, because lookups would then carry data out of the app. Requests still reach the internet only through the proxy.
 
-**Owner decision (2026-11-30, not built). The responder's address comes from a second sealed network.** Docker takes a DNS server as an address and not a name, so the responder needs an address that survives its own recreation and an engine restart. Each app gets a second network beside its existing one, sealed the same way, whose address range Your Space sets in the app's Compose file. The responder sits at the last address of that range, Docker hands the app's services addresses from the lower half only, and every app service joins the network and uses the responder's address as its DNS server. Your Space takes a range for each app from a pool the owner can change, and checks it against the ranges of the networks Docker already has.
+**Owner decision (2026-11-30). The responder's address comes from a second sealed network.** Docker takes a DNS server as an address and not a name, so the responder needs an address that survives its own recreation and an engine restart. Each app gets a second network beside its existing one, sealed the same way, whose address range Your Space sets in the app's Compose file. The responder sits at the last address of that range, Docker hands the app's services addresses from the lower half only, and every app service joins the network and uses the responder's address as its DNS server. Your Space takes a range for each app from a pool the owner can change, and checks it against the ranges of the networks Docker already has.
 
 The reasoning is that this works the same on every supported Docker Engine and never touches the network an app already has. Two alternatives were considered.
 
@@ -148,6 +148,8 @@ The reasoning is that this works the same on every supported Docker Engine and n
 What the decision costs is one more network for each app, two network interfaces in every app container, a pool of ranges that Your Space owns for good, and one restart of an app's containers at its first apply after the change. A pool that overlaps the owner's own network does no harm to the machine, because a sealed network in Docker's isolated gateway mode puts no address and no route on it. The one harmful case is a machine whose own DNS server has an address inside an app's range, and the pool setting is the remedy.
 
 Established projects that reserve an address for an infrastructure container, such as Home Assistant Supervisor, Runtipi, Umbrel, Cloudron and Kubernetes, all set the range themselves, so the pattern is common. No project that was read carries the resolver on a second network, so that placement is this project's own variation. A spike on Docker Engine 28.0.4, 28.3.3 and 29 and on installed apps, including PinePods 0.9.2, is the evidence for it, and the [approved host lookups journey](https://github.com/your-space-ai/your-space/blob/main/specs/020-approved-host-lookups/spec.md) records it with the prior art.
+
+**Built (2026-11-30).** The runtime manager writes the second network and the responder in `runtime/src/adapter.ts` and chooses the range in `runtime/src/lookup.ts` and `runtime/src/apps.ts`, and each carries a comment that gives this reasoning. The responder's image is CoreDNS at a version and digest fixed in the code, so applying an installed app never needs its registry. Refused lookups don't become access requests yet.
 
 **Awaiting the owner's confirmation.** Three choices in that journey are recommendations and not yet decisions. They are that the responder runs in a container of its own from the unmodified CoreDNS image, that a refused lookup becomes an access request, and that an app installed earlier gets lookups at its next apply and not at an update of Your Space.
 
@@ -955,9 +957,9 @@ has no route out at all. Smokescreen was rejected because it publishes no image 
 clients by TLS certificate, and a custom proxy because it is security code to maintain. Squid uses
 about 16 MB of memory per app. See [research R3](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/research.md#r3-what-building-the-journey-showed).
 
-**Decision update (2026-11-27 and 2026-11-30, decided, not built):** An app will be able to look up
-the internet hosts approved for it, through a responder of its own on a second sealed network. Until
-that is built, the statement above stands as it is. See
+**Decision update (2026-11-27 and 2026-11-30):** An app can look up the internet hosts approved for
+it, and no others, through a responder of its own on a second sealed network. This supersedes the
+statement above where it implies an app resolves only container names. See
 [Approved host lookups](#approved-host-lookups) for the decision, the reasoning and the alternatives.
 
 **Decision update (2026-11-14):** An app reaches only the internet hosts approved for it. Its
