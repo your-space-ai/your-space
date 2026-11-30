@@ -48,8 +48,8 @@ kit's starter hosts and on the app's page for every other host.
 - **Requests.** When the app looks up a host that isn't approved, the lookup fails and the app's page
   shows an access request for that host, as it does today for a refused request through the proxy
   (decision 2). The owner approves or dismisses it in the same place.
-- **Undo.** Removing a host stops the app from looking it up and from reaching it, in one step. The
-  app keeps running.
+- **Undo.** Removing a host stops the app from reaching it at once and from looking it up again, in
+  one step. The app keeps running.
 - **Advanced.** The app's services list gains the lookup service beside the outbound proxy, with its
   state, logs and limits.
 - **Apps installed earlier.** An app installed before this change gets lookups the next time it is
@@ -324,8 +324,9 @@ once after an update, which gives every app lookups at once and restarts every a
 
 Unchanged for the owner. The `apply` job writes the new Corefile with the new Squid configuration.
 Compose recreates `ys-egress` and `ys-dns`, at the same address, and leaves the app's own containers
-running. For a few seconds outside lookups fail. Removing a host stops both its lookups and its
-requests at once.
+running. For a few seconds outside lookups fail. Removing a host stops its requests at once and its
+lookups as soon as they reach `ys-dns` again. An app that kept an earlier answer can't use it,
+because the proxy refuses the host.
 
 ## 8. Everything That Knows About `ys-egress`
 
@@ -349,8 +350,9 @@ without a role counts as the app itself when Your Space decides whether the app 
 5. **An app installed earlier.** An app whose migration service finished long ago is restarted after
    the change. Its data stays intact, its approved hosts resolve, and the migration doesn't run
    again.
-6. **Undo.** The owner removes a host. The app keeps running, and its next lookup of that host gets
-   "no such name".
+6. **Undo.** The owner removes a host. The app keeps running, and the next lookup of that host that
+   reaches `ys-dns` gets "no such name". An app may reuse an answer it already has until that
+   answer expires, so the proxy stays the boundary and refuses the host from the same moment.
 
 ## Requirements
 
@@ -368,7 +370,8 @@ without a role counts as the app itself when Your Space decides whether the app 
   (section 5, decision 3). Giving it that address never stops or recreates an app's containers by
   itself.
 - **FR-006**: Approving or removing a host changes what `ys-dns` answers in the same apply that
-  changes Squid, without recreating the app's own containers.
+  changes Squid, without recreating the app's own containers. The one exception is an app installed
+  before the change, whose first apply recreates them once, whatever started it (section 6).
 - **FR-007**: `ys-dns` logs each name it refuses, in a capped log, and refused names that pass
   `HOST` become access requests merged with Squid's (decision 2).
 - **FR-008**: Every place that names Your Space's own services includes `ys-dns` (section 8), and a
