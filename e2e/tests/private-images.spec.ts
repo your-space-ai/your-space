@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { evidence } from "./helpers/evidence.ts";
+import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { blobsServed, pushPrivateImage } from "./helpers/registry.ts";
 import { compose, composeWithInput, createOwner, docker, logs, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
@@ -116,7 +116,8 @@ test("the owner adds an image token and installs a kit whose image is private", 
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-image.space.localhost", { timeout: 30_000 });
   }
-  await evidence(page, testInfo, "015-private-image-open");
+  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
+  await evidence(page, testInfo, "015-private-image-open", { mask: [APP_PANE] });
   // Recorded pinned to its digest and private; the engine runs that digest.
   expect(await sql("select images->'127.0.0.1:5591/ys-fixtures/private-image:1' from app where name = 'private-image'")).toEqual([
     `{"digest": "${digest}", "private": true}`,
