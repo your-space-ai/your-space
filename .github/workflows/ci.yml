@@ -47,7 +47,7 @@ jobs:
           # browser journeys test as it was, so they're skipped. A push with no previous commit to
           # compare, or one git can't find, runs them.
           if [[ ! $BEFORE =~ ^0*$ ]] &&
-            git diff --quiet "$BEFORE...$AFTER" -- . ':!.github/' ':!.circleci/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/'; then
+            git diff --quiet "$BEFORE...$AFTER" -- . ':!.github/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/'; then
             echo "Only CI configuration or documentation changed: the Compose setups and browser journeys are skipped."
             echo 'ci_or_docs=true' >> "$GITHUB_OUTPUT"
           fi

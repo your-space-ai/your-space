@@ -69,7 +69,7 @@ Space only through its public APIs and contracts.
   ([migration order](docs/maintainers/contributor-ci.md#migration-order)).
 - Look for **Contribution checks**. For code changes it includes unit tests, typechecks and
   builds, on x86_64 and on Arm. Public code PRs also exercise Compose and Chromium on disposable GitHub-hosted
-  runners. A change to CI configuration (`.github/`, `.circleci/`) or documentation alone skips
+  runners. A change to CI configuration (`.github/`) or documentation alone skips
   Compose and the browser tests, since the code they test is unchanged;
   the skipped jobs count as passed. These checks use synthetic accounts and apps. You don’t need
   any project credentials. A maintainer may need to approve the run from a fork.
