@@ -64,7 +64,8 @@ jobs:
             # The code the journeys test is as it was. A change to this file still runs them, and so
             # does a push with no earlier commit to compare, or one git can't find.
             echo "Only CI configuration or documentation changed, so the journeys don't run."
-          elif [[ $ARM_TODAY == true ]]; then
+          elif [[ $ARM_TODAY == true ]] && git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then
+            # A change to this file runs them even so, or it would reach main without ever running.
             echo "The Arm journeys passed today in $(cat .passed/arm), so they run again with tomorrow's first merge."
           else
             arm=true
