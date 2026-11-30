@@ -471,7 +471,8 @@ jobs:
                 name: This machine passed today
                 command: |
                   mkdir -p /tmp/daily-passed
-                  cp /tmp/daily-key "/tmp/daily-passed/<< parameters.browser >>-$CIRCLE_NODE_INDEX"
+                  # The day this machine checked, then how many machines the browser has.
+                  { cat /tmp/daily-key; echo "$CIRCLE_NODE_TOTAL"; } > "/tmp/daily-passed/<< parameters.browser >>-$CIRCLE_NODE_INDEX"
             - persist_to_workspace:
                 root: /tmp/daily-passed
                 paths:
@@ -502,14 +503,23 @@ jobs:
             - run:
                 name: Firefox and WebKit passed today
                 command: |
-                  firefox=$(find /tmp/journeys -maxdepth 1 -name 'firefox-*' | head -n 1)
-                  webkit=$(find /tmp/journeys -maxdepth 1 -name 'webkit-*' | head -n 1)
-                  if [ -z "$firefox" ] || [ -z "$webkit" ]; then
-                    echo "Firefox and WebKit didn't both run here, so there is no pass to record for today."
+                  # Every machine of both browsers ran and passed, and for the same day: around
+                  # midnight UTC one machine can stop for yesterday while another runs for today.
+                  none() {
+                    echo "$1, so there is no pass to record for today."
                     circleci-agent step halt
                     exit 0
-                  fi
-                  cp "$firefox" /tmp/daily-key
+                  }
+                  shopt -s nullglob
+                  for browser in firefox webkit; do
+                    passed=(/tmp/journeys/"$browser"-*)
+                    [ ${#passed[@]} -gt 0 ] || none "No $browser machine ran here"
+                    machines=$(sed -n 2p "${passed[0]}")
+                    [ "${#passed[@]}" = "$machines" ] || none "Only ${#passed[@]} of $machines $browser machines ran"
+                  done
+                  days=$(head -q -n 1 /tmp/journeys/firefox-* /tmp/journeys/webkit-* | sort -u)
+                  [ "$(echo "$days" | wc -l)" = 1 ] || none "The machines ran for different days"
+                  echo "$days" > /tmp/daily-key
                   mkdir -p /tmp/daily
                   echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" | tee /tmp/daily/passed
             - save_cache:
