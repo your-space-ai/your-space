@@ -520,7 +520,8 @@ Level 1 matters most once there are members (journey 004); level 2 is for develo
   (2026-11-20: an app published with a link opens at the link in its pane unless the owner turns
   "Show inside Your Space" off for it; then it opens there in its own tab. Superseded 2026-11-23:
   the switch left with the alpha scope, and the app opens at its link in its pane wherever a browser
-  can show it there.)
+  can show it there. 2026-11-29: a pane hands the app's own origin WebAuthn, so an app that signs in
+  with passkeys runs in one; see the decision record's "UI Integration".)
 - **FR-017**: Your Space must not require apps to change their code, their requests or their sign-in
   to open in a pane. The proxy may change only what every app needs the same way: it replaces an
   app's framing headers so that only Your Space can frame it, and applies FR-014a. It doesn't change

@@ -39,7 +39,7 @@ title: Finance
 interface:
   service: web
   port: 3000
-pane: true                    # false: opens in its own tab
+pane: true                    # false: opens in its own tab. Passkeys work in a pane.
 env:                          # the app's whole environment: each variable, and where its value comes from
   SECRET_KEY_BASE: { generate: { bytes: 64, encoding: hex } }  # generated once, never shown
   POSTGRES_PASSWORD: { generate: true }                         # 32 bytes, base64url

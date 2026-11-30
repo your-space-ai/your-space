@@ -6,7 +6,8 @@ import { createArgosReporterOptions } from "@argos-ci/playwright/reporter";
 const baseURL = process.env.YS_PORT ? `http://space.localhost:${process.env.YS_PORT}` : "http://space.localhost";
 const evidence = process.env.YS_E2E_EVIDENCE === "1";
 
-// The journeys run one at a time against a single Compose stack, which each spec resets.
+// The journeys run one at a time against a single Compose stack, which each spec resets. CI runs
+// several machines at once, each with its own stack and its share of the spec files.
 export default defineConfig({
   testDir: "./tests",
   // Shared reports need test results and screenshots, not private commit metadata or diffs.
@@ -19,6 +20,9 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { open: "never" }],
+    // On CircleCI, each test's name, result and duration, from which it shares the spec files out
+    // among its machines by how long they take.
+    ...(process.env.CIRCLECI ? [["junit", { outputFile: "test-results/junit.xml" }] as const] : []),
     // Uploads each story screenshot to Argos only from CircleCI's x86 e2e job, which sets
     // YS_ARGOS_UPLOAD, so Argos compares one environment's renderings. ARGOS_TOKEN authenticates it.
     ["@argos-ci/playwright/reporter", createArgosReporterOptions({ uploadToArgos: process.env.YS_ARGOS_UPLOAD === "1" })],
