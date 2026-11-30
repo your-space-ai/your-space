@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { evidence } from "./helpers/evidence.ts";
+import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { compose, composeWithInput, createOwner, logs, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -51,7 +51,8 @@ test("the owner installs a kit from a private repository through the GitHub conn
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-whoami.space.localhost", { timeout: 30_000 });
   }
-  await evidence(page, testInfo, "015-private-kit-open");
+  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
+  await evidence(page, testInfo, "015-private-kit-open", { mask: [APP_PANE] });
   // The app records how each file was read (R4).
   expect(await sql("select provenance->'kit', provenance->'compose' from app where name = 'private-whoami'")).toEqual([
     `{"read": "connection", "login": "${LOGIN}"}\t{"read": "anonymous"}`,
