@@ -8,8 +8,6 @@ interface DispatchRequest {
   method: string;
   path: string;
   headers: Record<string, string>;
-  /** A write's body, as the JSON text the agent sent. */
-  body?: string;
 }
 
 /** Resolve the installed interface before taking the credential lock for delivery. */
@@ -38,13 +36,12 @@ export async function resolveAppTarget(call: DispatchRequest): Promise<string> {
 
 /**
  * The app's status and its JSON body. `usable` is false for a 2xx whose body is larger than the
- * result limit or isn't JSON: a write it answers was still applied.
+ * result limit or isn't JSON.
  */
 export function dispatchAppAction(
   call: DispatchRequest,
   target: string,
 ): Promise<{ status: number; body: unknown; usable: boolean }> {
-  const payload = call.body;
   return new Promise((resolve, reject) => {
     const signal = AbortSignal.timeout(15_000);
     const req = request(
@@ -53,11 +50,7 @@ export function dispatchAppAction(
         method: call.method,
         path: call.path,
         signal,
-        headers: {
-          ...call.headers,
-          ...(payload === undefined ? {} : { "content-type": "application/json" }),
-          "x-ys-target": target,
-        },
+        headers: { ...call.headers, "x-ys-target": target },
       },
       (res) => {
         const status = res.statusCode ?? 502;
@@ -89,6 +82,6 @@ export function dispatchAppAction(
       },
     );
     req.on("error", () => reject(new Error("App transport unavailable")));
-    req.end(payload);
+    req.end();
   });
 }

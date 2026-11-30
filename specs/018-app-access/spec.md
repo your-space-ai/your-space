@@ -4,10 +4,15 @@
 
 **Created**: 2026-11-27
 
-**Status**: Proposed. The owner set the model on 2026-11-27 (decisions 1 to 5) and settled
-decisions 6 to 12, all on 2026-11-27. Decision 12 also applies to the current role and route
-gateway. Its binding and delivery behavior is documented in the [gateway contract](../005-owner-agent/contracts/gateway.md).
-The per-app grant and call model remains proposed.
+**Status**: In delivery. The owner set the model on 2026-11-27 (decisions 1 to 12) and simplified it
+on 2026-11-29 (decisions 13 and 14): one app key per agent per app, pasted in the agent's settings,
+with no named credentials or shared bound keys, and route-based access removed outright rather than
+migrated. Decisions 13 and 14 supersede parts of decisions 1, 8, 11 and 12, as marked below. The
+first deliverable is that model for reads: the owner saves a key, the agent discovers the app and
+sends GETs under its declared API path, and roles, routes, their grants and approvals are gone. The
+[gateway contract](../005-owner-agent/contracts/gateway.md) and
+[kit contract](../005-owner-agent/contracts/kit-agent-access.md) describe it. Other methods and routes
+that ask (decisions 4, 6 and 7) remain future work, and build on the same key per agent and app.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per
@@ -23,10 +28,10 @@ applies the actual api key, agent never sees the api key."
 - **Who:** an owner who gives an external agent an app's API, through Your Space, with the app's own
   key held by Your Space.
 - **Done when:** a kit says where the app's API lives and how its key is sent, with no roles or
-  routes; the owner grants an agent an app and picks which bound app key it uses; the agent calls any
+  routes; the owner pastes, for an agent, the app key it uses for an app; the agent calls any
   method and path under the API, and the app key's role in the app is the limit; nothing asks first
-  unless the owner adds a route that does; a kit change keeps app keys and grants; and 017's grants
-  carry over.
+  unless the owner adds a route that does; a kit change keeps app keys; and route-based access is
+  gone.
 - **Not covered:** checking what a call does beyond its path and size; per-route grants; anything the
   bound app key can't already do. In-place kit updates are another spec's; this one makes sure grants
   and app keys survive them.
@@ -35,22 +40,24 @@ applies the actual api key, agent never sees the api key."
 
 | # | Question | Decision or recommendation |
 | --- | --- | --- |
-| 1 | What does an agent get access to? | **Decided:** an app. A grant gives the agent the app's API, under the path the kit names, with the bound app key the owner picks for that agent. The kit lists no roles or routes. Owner: "access is per app, and we can define the api key used by that agent for that app in the config, and your space applies the actual api key, agent never sees the api key." |
+| 1 | What does an agent get access to? | **Decided:** an app. The agent gets the app's API, under the path the kit names, with the app key the owner gives that agent. The kit lists no roles or routes. Owner: "access is per app, and we can define the api key used by that agent for that app in the config, and your space applies the actual api key, agent never sees the api key." Decision 13 settles how the owner gives the key |
 | 2 | What limits an agent's calls? | **Decided:** the app key's own role in the app. For an agent that should do less, the owner makes a narrower key in the app and picks it for that agent |
 | 3 | What stays from 017? | **Decided:** the agent's own Your Space key, Your Space attaching the app's key, the response check, per-agent revocation, and Activity |
 | 4 | When does a call ask the owner first? | **Decided:** never, unless the owner adds a route that asks. Owner: "start with a blank list by default, allow all routes and api key determines access. and if usr wants they can define specific route that triggers approval request." |
 | 5 | What does a kit change do to app keys and grants? | **Decided:** keeps them. A grant is to the app, so a new kit, source, commit or Compose file leaves it and the bound keys in place |
 | 6 | How is a route that asks written? | **Decided:** a method and a path, where `*` stands for one path segment, such as `DELETE /rest/people/*`. Owner: "thats fine" |
 | 7 | Whose list is it? | **Decided:** each agent's, per app, beside the key it uses. Owner: "per agent per app is ok" |
-| 8 | What happens to 017's grants and Ask settings? | **Decided:** each grant carries over working, with its key and its routes that asked; its reach grows to the whole API on that key. Owner, told a read-only grant on a key that can also write would gain those writes: "thats fine" |
+| 8 | What happens to 017's grants and Ask settings? | **Superseded 2026-11-29 by decision 14:** they are not carried over. Decided 2026-11-27: each grant carries over working, with its key and its routes that asked; its reach grows to the whole API on that key. Owner, told a read-only grant on a key that can also write would gain those writes: "thats fine" |
 | 9 | Does removing an app keep its agent access? | **Decided:** no. Removing an app, even keeping its data, ends its grants and app keys; only a kit change keeps them. Owner: "removing an app should remove the agent access yeah" |
-| 10 | What about kits that still list roles and routes? | **Decided:** they are refused, with a message to name `api`; Your Space infers nothing from routes. Owner: "we'll rewrite them, they shouldn't work any more" |
-| 11 | What happens to an installed app whose stored kit lists roles and routes? | **Decided:** nothing is rewritten. Its agent access is unavailable until it runs a rewritten kit, and **Agents** and **Apps** say why and what fixes it. Owner: "Leave them broken" |
-| 12 | What happens to the agents using a bound app key when the owner replaces it? | **Decided:** their grants stay, on the new key only; Your Space never uses the old one again, and tells the owner to revoke it in the app. Owner: "Grants stay"; "old key doesn't continue working tho"; "new ket has the same grants" |
+| 10 | What about kits that still list roles and routes? | **Decided:** they are refused, with a message to name `api` and `key`; Your Space infers nothing from routes. Owner: "we'll rewrite them, they shouldn't work any more" |
+| 11 | What happens to an installed app whose stored kit lists roles and routes? | **Decided:** nothing is rewritten. Its agent access is unavailable until it runs a rewritten kit, and **Agents** says why and what fixes it. Owner: "Leave them broken". Since decision 14 it has no keys or grants left to keep |
+| 12 | What happens when the owner replaces an app key? | **Decided:** access stays, on the new key only; Your Space never uses the old one again, and tells the owner to revoke it in the app. Owner: "Grants stay"; "old key doesn't continue working tho"; "new ket has the same grants". Since decision 13 a key belongs to one agent, so replacing it is pasting a new key for that agent and app |
+| 13 | How does the owner say which key an agent uses? | **Decided 2026-11-29:** by pasting it. In the agent's settings the owner picks an installed app and pastes that app's API key; Your Space uses it for that agent's calls to that app. One key per agent per app: no key types, no named credentials in the kit, and no keys bound to an installation and shared by its agents. The owner found the named keys confusing |
+| 14 | What happens to route-based access? | **Decided 2026-11-29:** it is removed now, not kept beside the new model or migrated. Kit roles, routes and named credentials, role grants, route actions, approvals and the installation's bound credentials all go, and old grants are not preserved. Owner: "just deprecate that and stop supporting it" |
 
-## What Exists Today
+## Role-based installations, removed 2026-11-29
 
-After journey 017 (PRs #141–#143):
+What journey 017 built (PRs #141–#143), for the record of what decision 14 removed:
 
 - **Kit.** `agentAccess` names one `credential` or several `credentials`, roles of routes, and routes
   with a method, a path template, declared path and query fields, an optional `credential` and an
@@ -64,27 +71,30 @@ After journey 017 (PRs #141–#143):
 - **Kit change.** The `retire_agent_binding` trigger deletes an installation's grants and app keys
   and stales its pending requests whenever its kit, source, commit, Compose file or images change,
   or it is removed. The owner binds and grants again.
-- **The owner's live setup** has one agent granted the Editor role on a `records` credential, with
+- **The owner's live setup** had one agent granted the Editor role on a `records` credential, with
   every Editor route set to Allow.
 
 ## What Changes
 
-1. **Kit.** `agentAccess` has `api`, the path the app's API lives under, and one `credential` or
-   several `credentials`, as today. No roles, no routes.
-2. **Grant.** Per agent and installation: access or none, the name of the bound credential it uses,
-   and its routes that ask (decisions 6 and 7). Bindings enable no roles.
-3. **Call.** The agent names an installation, a method (`GET`, `POST`, `PATCH`, `PUT` or `DELETE`)
-   and a path under the API, with an optional query and a JSON body of at most 32 KiB. The gateway
-   checks the path is under the API and well formed, attaches the grant's credential, and checks the
-   response as today. The CLI command is `your-space agent call <installation-id> <METHOD> <path>`,
-   with the body on standard input; `your-space agent apps` lists what the agent can reach.
-4. **Approvals.** A call runs unless it matches one of the grant's routes that ask; then it waits for
-   the owner as today, for 15 minutes.
-5. **Kit change.** The trigger keeps grants and app keys on a kit, source, commit, Compose file or
-   image change, and only stales pending requests. A grant whose credential the new kit no longer
-   names is unavailable until the owner picks another.
-6. **Migration** of 017's grants and settings (decision 8).
-7. **Docs, the fixture kits and the owner's Twenty kit** move to the new format.
+1. **Kit.** `agentAccess` has `api`, the path the app's API lives under, and `key`, the header the
+   app's key is sent in, such as `key: {header: Authorization, scheme: Bearer}`. No roles, no routes,
+   no named credentials.
+2. **App key.** Per agent and installation: the app key the owner pasted for it, or none (decision
+   13). Later, its routes that ask sit beside it (decisions 6 and 7). Nothing is bound to an
+   installation.
+3. **Call.** The agent names an installation, a method and a path under the API, with an optional
+   query. The gateway checks the path is under the API and well formed, attaches the agent's key for
+   that app, and checks the response. The CLI command is `your-space agent call <installation-id>
+   <METHOD> <path>`; `your-space agent apps` lists what the agent can reach. **Delivered for `GET`.**
+   `POST`, `PATCH`, `PUT` and `DELETE`, with a JSON body of at most 32 KiB on standard input, are
+   later work.
+4. **Approvals.** Later work: a call runs unless it matches one of the agent's routes that ask for
+   that app; then it waits for the owner. Until then nothing asks, and only reads exist.
+5. **Kit change.** A change to an installed app's kit, source, commit, Compose file or images keeps
+   its agents' keys. Removing the app ends them.
+6. **Route-based access is removed** (decision 14): its tables, endpoints, commands and screens go,
+   and nothing is migrated.
+7. **Docs, the fixture kit and the owner's Twenty kit** move to the new format.
 
 ## 6. How a Route That Asks Is Written
 
@@ -105,6 +115,9 @@ ok". A grant holds the key the agent uses and its routes that ask: one agent can
 ask the same way.
 
 ## 8. 017's Grants and Ask Settings
+
+**Superseded (2026-11-29)** by [decision 14](#14-route-based-access-is-removed): no grant, Ask setting
+or bound credential is carried over. What follows is the 2026-11-27 decision it replaces.
 
 **Decided (2026-11-27):** each grant carries over working. The owner was told that a 017 grant reached
 only its roles' routes while a 018 grant reaches the whole API on its key, so a read-only grant on a
@@ -155,12 +168,12 @@ An installed app keeps the kit it was installed with. The owner's Twenty was ins
 kit, so after the upgrade its stored kit has routes and no `api`.
 
 **Decided (2026-11-27):** leave them as they are. The owner: "Leave them broken". The upgrade rewrites
-no stored kit. Agent access for an app whose stored kit lists roles or routes, or names no `api`, is
-unavailable: its agents' calls are refused, and **Agents** and **Apps** say that the app's kit is in
-the old format and that agent access returns once the app runs a kit that names `api`. Its bound
-keys and grants stay (decision 5), so an in-place update to a rewritten kit (journey 019) brings the
-access back without binding or granting again. Removing and reinstalling the app instead starts with
-no agent access (decision 9), and **Apps** says so.
+no stored kit. Agent access for an app whose stored kit lists roles or routes, or names no `api` and
+`key`, is unavailable: its agents' calls are denied, it takes no app key, and **Agents** says that
+the app was installed from a kit in the old format and that agent access returns once it is installed
+again from a kit that names `api` and `key`. Since decision 14 its bound credentials and grants are
+gone with the rest of route-based access, so the owner pastes a key for each agent after
+reinstalling.
 
 **Considered:** the migration rewriting each stored kit's agent access once, naming `api` from its
 routes (the recommendation), so the owner's onboarding agent kept working through the upgrade.
@@ -169,78 +182,116 @@ routes (the recommendation), so the owner's onboarding agent kept working throug
 
 **Decided (2026-11-27):** the agents using it keep their grants, on the new key only. The owner:
 "Grants stay", "old key doesn't continue working tho", and "new ket has the same grants" (key). Each key's role in the app is what limits
-its agents, so replacing it is the owner's deliberate choice; the old key stops at once:
+its agents, so replacing it is the owner's deliberate choice; the old key stops at once. Since
+decision 13 a key belongs to one agent and app, so replacing it is pasting a new key there, and the
+same rules hold:
 
 - Your Space keeps no copy of the old key and reads a call's key when it admits the call. Just before
   sending, it checks the key is still the one bound; a call whose key was replaced or removed in
   between is not sent and goes stale. A replacement in the instant after that check, while the call
   is being sent, counts as a call already sent: it finishes, as a call in flight does. Every later
   call uses the new key.
-- Pending approvals go stale, so none resumes with the old key. Your Space retries nothing.
+- Results read with the old key are no longer available to the agent. Your Space retries nothing.
 - Your Space can't revoke a key inside the app, so **Agents** tells the owner, when they replace or
-  disconnect a key, to revoke the old one in the app too.
+  remove a key, to revoke the old one in the app too.
 
 **Considered:** withdrawing the grants that use a replaced key, as journey 017 did, so the owner
 grants again after every rotation.
 
+## 13. One Key per Agent per App
+
+**Decided (2026-11-29).** The first build of this journey kept journey 017's named credentials: a kit
+named key slots such as `records` and `setup`, the owner bound a key to each for the installation,
+and each agent selected a bound key. The owner found the key types confusing and replaced them:
+
+- In **Agents**, under the agent's **App access**, the owner picks an installed app and pastes that
+  app's API key. Your Space uses it for that agent's calls to that app.
+- A kit declares only `api` and one `key` placement. It names no keys.
+- Nothing is bound to an installation or shared between agents. Two agents of one app each have
+  their own key, which the owner makes in the app with the access each should have (decision 2).
+- **Rotate** by pasting a new key for that agent and app. **Withdraw** by removing the key. Disabling
+  the agent or removing the app removes its keys (decision 9).
+- The key per agent and app is the unit later writes and routes that ask attach to (decision 7).
+
+**Considered:** keeping the installation's bound keys with a single unnamed slot. An agent would
+still select rather than paste, and two agents couldn't differ without a second slot.
+
+## 14. Route-Based Access Is Removed
+
+**Decided (2026-11-29).** The owner: "just deprecate that and stop supporting it". Rather than
+running roles and routes beside access per app until a migration (decision 8), this journey's first
+deliverable removes them:
+
+- Kits that list `roles`, `routes`, `credential` or `credentials` are refused (decision 10).
+- Role grants, the roles enabled on an installation, its bound credentials, per-route Ask and Allow,
+  pending approvals and the owner's decision are gone, with `agent actions` and `agent invoke`.
+- The upgrade drops their tables and columns. No grant, approval setting or bound credential is
+  preserved; the owner pastes a key for each agent. Requests stay as the activity history: none
+  stays pending, and no earlier result stays readable.
+- The upgrade and rollback contract is unchanged: a server refuses a database migrated by a newer
+  build, and rolling back restores the database backup taken before the upgrade.
+
+**Considered:** migrating each grant to the credential its roles used (decision 8). There is one
+live setup to carry, and its app must be reinstalled from a rewritten kit anyway (decision 11).
+
 ## Requirements
 
-- **FR-001**: A version 2 kit's `agentAccess` has `api`, a path starting with `/`, and one
-  `credential` or one to eight named `credentials`, as journey 017 has them. A kit that lists `roles`
-  or `routes`, or names no `api`, is refused with a message saying so (decision 10). A kit already
-  stored that lists them leaves its app without agent access, saying why (decision 11).
-- **FR-002**: The owner binds each credential separately, as today; a binding enables no roles.
-  Replacing a bound credential keeps the grants that use it, on the new value only: a call whose
-  credential has changed at the final check before sending goes stale. A call that passes that check
-  may finish. Pending approvals go stale, and **Agents** says to revoke the old key in the app
-  (decision 12).
-- **FR-003**: A grant for an agent and installation names one bound credential, and holds its routes
-  that ask (decisions 6 and 7). Without a grant the agent can't reach the app.
-- **FR-004**: An agent's call names an installation, a method among `GET`, `POST`, `PATCH`, `PUT` and
-  `DELETE`, and a path under the kit's `api`, with an optional query and an optional JSON body of at
-  most 32 KiB; a `GET` has no body. The path is up to 2048 characters of RFC 3986 path characters
+Delivered with the first deliverable unless marked later.
+
+- **FR-001**: A version 2 kit's `agentAccess` has exactly `api`, a path starting with `/`, and
+  `key`, a header among `Authorization` with `scheme: Bearer`, `X-API-Key`, `API-Key` and
+  `SecretKey`. A kit that lists `roles`, `routes`, `credential` or `credentials`, or lacks `api` or
+  `key`, is refused with a message naming the form (decision 10). A kit already stored in the old
+  form leaves its app without agent access, saying why (decision 11).
+- **FR-002**: The owner saves one app key per agent and installation in the agent's settings
+  (decision 13). No response returns it. Saving a different key replaces it: a call whose key has
+  changed at the final check before sending goes stale, a call that passes that check may finish,
+  results read with the old key are no longer available, and **Agents** says to revoke the old key
+  in the app (decision 12). Saving the key already stored changes nothing.
+- **FR-003**: Without a saved key the agent can't see or reach the app. Removing the key, disabling
+  the agent or removing the app withdraws access. Later: the agent's routes that ask for that app
+  sit beside its key (decisions 6 and 7).
+- **FR-004**: An agent's call names an installation, a method, and a path under the kit's `api`, with
+  an optional query. Delivered: `GET`, with no body. Later: `POST`, `PATCH`, `PUT` and `DELETE`,
+  with an optional JSON body of at most 32 KiB. The path is up to 2048 characters of RFC 3986 path characters
   (unreserved, sub-delimiters other than `;`, `:`, `@` and percent-encoded octets) and `/`. A `;`,
   which some apps read as starting path parameters they strip before routing, is refused, so the
   gateway and the app see the same path. Percent-encoding is
   decoded once to check and match the path: a segment that decodes to `.` or `..`, or contains an
   encoded `/`, `\`, `;` or NUL, is refused, as is an empty segment other than a trailing one. The path is
-  sent as given, and is under the `api` and matched against routes that ask by its decoded segments,
+  sent as given, and is under the `api` (and, later, matched against routes that ask) by its decoded segments,
   so an encoding can't move a call outside the API or past a route that asks; the API's path matches
   whole segments, so `/rest` doesn't admit `/restricted`. A segment that still
   contains `%` after that one decode is refused, so an app that decodes again can't be led to a path
   the gateway didn't check. The path may end with a query after `?`; the gateway parses it and sends
-  it encoded again, repeated names kept, and doesn't match it. A route that asks matches its literal segments ignoring letter case and
+  it encoded again, repeated names kept, and doesn't match it. Later: a route that asks matches its literal segments ignoring letter case and
   a trailing `/`, so an app that routes case-insensitively or ignores a trailing slash can't be
   reached past it; matching too much only asks the owner once more.
-- **FR-005**: The gateway sends the call with the grant's credential only. The response check, the
-  outcomes and the result are journey 017's.
-- **FR-006**: A call that matches a route that asks waits for the owner, as a pending request does
-  today; any other call runs directly.
+- **FR-005**: The gateway sends the call with that agent's key for that app only. The response is
+  passed on unchanged as JSON of at most 256 KiB, and withheld when it contains an app key saved for
+  that app by any agent.
+- **FR-006**: Later: a call that matches a route that asks waits for the owner; any other call runs
+  directly. Until then every call runs directly.
 - **FR-007**: A change to an installed app's kit, source, commit, Compose file or images keeps its
-  bound credentials and grants, and stales its pending requests. A grant whose credential isn't bound
-  is unavailable until the owner picks another; a credential the new kit no longer names stays
-  stored, not deleted. Bound credentials no longer depend on a stamp of the kit they were bound under.
-  Removing an app ends them (decision 9). Journey 019's in-place kit updates rely on this and change
-  no trigger of their own.
-- **FR-008**: The migration gives each 017 grant the credential its roles used, and turns its routes
-  that asked into routes that ask (decision 8). It keeps only the roles the owner had enabled on the
-  binding, and a grant that reached nothing through them is dropped. A migrated grant works once its
-  app runs a kit that names `api` (decision 11). A grant whose roles used
-  several credentials takes none and is unavailable until the owner picks one. Bindings' enabled roles, grants' roles and route
-  overrides stay in the database, unread.
+  agents' keys (decision 5). Removing an app ends them (decision 9). Journey 019's in-place kit
+  updates rely on this and change no trigger of their own.
+- **FR-008**: The migration drops route-based access (decision 14): the installation bindings, their
+  credentials and the role grants, and the request columns that held approval previews and revisions.
+  Pending requests become stale and saved results are cleared. Nothing is carried over.
 - **FR-009**: Activity records each call's method and path, without its query.
 - **FR-010**: The CLI has `your-space agent apps`, `your-space agent call <installation-id> <METHOD>
-  <path> [--body-stdin]` and `your-space agent request <id>`; `invoke` and `actions` are gone.
-- **FR-011**: Tests cover a call under and outside the API, malformed paths, a route that asks and
-  one that doesn't, the grant's credential sent alone, a kit change that keeps the grant, removal
-  that ends it, the migration from a 017 grant, including one on two credentials, refusing a kit with roles or routes,
-  and an app whose stored kit is in the old format, refused with its reason shown.
+  <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone. Later: `--body-stdin`
+  for a write's body.
+- **FR-011**: Tests cover a call under and outside the API, malformed paths, each agent's key sent
+  alone, replacing and removing a key before and after the handoff, a kit change that keeps the key,
+  removal that ends it, the upgrade from a workspace with route-based grants, refusing a kit with
+  roles, routes or named credentials, and an app whose stored kit is in the old format, without
+  access and saying why. Later: a route that asks and one that doesn't.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
-  kits and the owner's Twenty kit describe the new model.
-- **FR-013**: Acceptance repeats journey 017's live run on the owner's installation through `agent
-  call`, using the grant carried over by the upgrade. Move the app to its rewritten kit with
-  journey 019's in-place update and verify the call before reinstalling or granting again. A
-  separate reinstall, bind and grant run verifies fresh access only.
+  kit and the owner's Twenty kit describe the new model.
+- **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
+  keeping its data, paste a key for the agent and read through `agent call`. Journey 017's live
+  write run repeats once writes are delivered.
 
 ## Sources
 

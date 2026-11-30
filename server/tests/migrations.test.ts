@@ -171,10 +171,9 @@ it("upgrades a populated 0005 workspace in place without granting agent access",
   const authority = await t.pool.query(`select
     (select count(*)::int from external_agent) as agents,
     (select count(*)::int from agent_key) as keys,
-    (select count(*)::int from agent_binding) as bindings,
-    (select count(*)::int from agent_grant) as grants,
+    (select count(*)::int from agent_app_key) as "appKeys",
     (select count(*)::int from agent_request) as requests`);
-  expect(authority.rows).toEqual([{ agents: 0, keys: 0, bindings: 0, grants: 0, requests: 0 }]);
+  expect(authority.rows).toEqual([{ agents: 0, keys: 0, appKeys: 0, requests: 0 }]);
 
   const upgraded = await startServer(t.db, { publicUrl: PUBLIC_URL });
   try {
@@ -183,8 +182,8 @@ it("upgrades a populated 0005 workspace in place without granting agent access",
     expect(await session.json()).toMatchObject({ session: { id: before.sessions[0]!.id }, user: { id: owner.userId } });
     const dashboard = await upgraded.request("/api/agents/dashboard", { headers: { cookie } });
     expect(dashboard.status).toBe(200);
-    expect(await dashboard.json()).toMatchObject({ agents: [], installations: [], requests: [], events: [] });
-    expect((await upgraded.request("/api/agent/actions", { headers: { cookie } })).status).toBe(401);
+    expect(await dashboard.json()).toMatchObject({ agents: [], installations: [], events: [] });
+    expect((await upgraded.request("/api/agent/apps", { headers: { cookie } })).status).toBe(401);
   } finally {
     await upgraded.close();
   }

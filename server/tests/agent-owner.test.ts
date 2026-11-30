@@ -63,7 +63,7 @@ it("lets the owner issue and retire keys while keeping the dashboard free of sec
   const dashboard = await server.request("/api/agents/dashboard", { headers: { cookie } });
   expect(dashboard.status).toBe(200);
   const view = (await dashboard.json()) as { agents: { keys: { id: string; revoked: boolean }[] }[] };
-  expect(view.agents).toEqual([{ id, name: "Researcher", disabled: false, grants: [], keys: expect.any(Array) }]);
+  expect(view.agents).toEqual([{ id, name: "Researcher", disabled: false, apps: [], keys: expect.any(Array) }]);
   expect(view.agents[0]!.keys).toHaveLength(2);
   expect(view.agents[0]!.keys).toEqual(expect.arrayContaining([{ id: first.id, revoked: true }, { id: next.id, revoked: true }]));
   expect((await change(agent, "PATCH", { disabled: true })).status).toBe(200);
@@ -75,16 +75,9 @@ it("lets the owner issue and retire keys while keeping the dashboard free of sec
   expect((await change("/api/agents", "POST", { name: "Another" })).status).toBe(403);
 });
 
-it("binds an app without granting access and rejects a stale grant or binding revision", async () => {
+it("saves an app key for one agent, shows only that it has one, and clears it", async () => {
   const owner = (await database.pool.query("select id from actor where kind='human'")).rows[0].id;
-  const kit = parseKit(JSON.stringify({
-    kit: 2,
-    agentAccess: {
-      credential: { binding: "catalog", inject: { location: "header", name: "X-API-Key" } },
-      roles: { reader: { title: "Reader", routes: ["list"] } },
-      routes: { list: { method: "GET", path: "/items", effect: "read" } },
-    },
-  }));
+  const kit = parseKit(JSON.stringify({ kit: 2, agentAccess: { api: "/items", key: { header: "X-API-Key" } } }));
   const [installation] = await database.db.insert(app).values({
     name: "catalog", title: "Catalog", sourceUrl: "https://example.test/catalog", repo: "sample/catalog",
     path: "compose.yaml", ref: "main", commit: "a".repeat(40), compose: "{}", images: {}, adaptations: [],
@@ -92,34 +85,30 @@ it("binds an app without granting access and rejects a stale grant or binding re
   }).returning({ id: app.id });
   const install = installation!.id;
   const secret = "synthetic-catalog-key";
-  const binding = "/api/agents/installations/" + install;
-  const bound = await change(binding, "PUT", { revision: 0, enabledRoles: ["reader"], credential: secret });
-  expect(bound.status).toBe(200);
-  expect(await bound.json()).toEqual({ revision: 1 });
-  const created = await change("/api/agents", "POST", { name: "Reader" });
-  expect(created.status).toBe(200);
-  const { id } = (await created.json()) as { id: string };
-  const overview = await server.request("/api/agents/dashboard", { headers: { cookie } });
-  expect(overview.status).toBe(200);
-  const view = await overview.text();
-  expect(view).not.toContain(secret);
-  expect(JSON.parse(view)).toMatchObject({
-    agents: [{ id, grants: [] }], installations: [{ id: install, bound: true, enabledRoles: ["reader"] }],
+  const { id } = (await (await change("/api/agents", "POST", { name: "Reader" })).json()) as { id: string };
+  const { id: other } = (await (await change("/api/agents", "POST", { name: "Other" })).json()) as { id: string };
+  const view = async () => (await server.request("/api/agents/dashboard", { headers: { cookie } })).text();
+  expect(JSON.parse(await view())).toMatchObject({
+    agents: [{ id: other, apps: [] }, { id, apps: [] }],
+    installations: [{ id: install, name: "catalog", title: "Catalog", api: "/items" }],
+    events: [],
   });
 
-  const path = "/api/agents/" + id + "/grants/" + install;
-  const policy = { revision: 0, bindingRevision: 1, roles: ["reader"], overrides: {} };
-  const granted = await change(path, "PUT", policy);
-  expect(granted.status).toBe(200);
-  expect(await granted.json()).toEqual({ revision: 1 });
-  expect((await change(path, "PUT", { ...policy, roles: [] })).status).toBe(409);
-  expect((await change(binding, "PUT", { revision: 1, enabledRoles: ["reader"] })).status).toBe(200);
-  expect((await change(path, "PUT", { ...policy, revision: 1, roles: [] })).status).toBe(409);
-  const current = await server.request("/api/agents/dashboard", { headers: { cookie } });
-  expect(await current.json()).toMatchObject({
-    agents: [{ id, grants: [{ installationId: install, revision: 1, roles: ["reader"] }] }],
-  });
+  const path = "/api/agents/" + id + "/apps/" + install;
+  expect((await change(path, "PUT", { key: "two words" })).status).toBe(400);
+  expect((await change(path, "PUT", {})).status).toBe(400);
+  expect((await change("/api/agents/" + id + "/apps/" + id, "PUT", { key: secret })).status).toBe(403);
+  const saved = await change(path, "PUT", { key: secret });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({ access: true });
+  const after = await view();
+  expect(after).not.toContain(secret);
+  expect(JSON.parse(after)).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [install] }] });
+  expect(await (await change(path, "PUT", { key: null })).json()).toEqual({ access: false });
+  expect(JSON.parse(await view())).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [] }] });
+  // A disabled agent takes no key.
+  expect((await change("/api/agents/" + id, "PATCH", { disabled: true })).status).toBe(200);
+  expect((await change(path, "PUT", { key: secret })).status).toBe(403);
   const activity = await server.request("/api/agents/activity", { headers: { cookie } });
-  expect(activity.status).toBe(200);
   expect(await activity.json()).toEqual({ events: [], nextCursor: null });
 });

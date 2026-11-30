@@ -1,19 +1,19 @@
 # Candidate acceptance walkthrough
 
-**Alpha scope (2026-11-23).** Agents only read, so steps 3 to 5 use reads only. The write steps from before wait under [Deferred until agents write](#deferred-until-agents-write) ([decision](../../docs/architecture/decisions.md#alpha-scope)).
+**Access per app (2026-11-29).** The owner saves one app API key per agent per app, and the agent reads under the API path the app's kit declares; there are no roles, routes or approvals ([decision](../../docs/architecture/decisions.md#agent-writes)). Agents only read, so steps 3 to 5 use reads only. The write steps wait under [Deferred until agents write](#deferred-until-agents-write).
 
 Use a disposable workspace, an independent app installation and synthetic records. Record exact platform commit, integration build, app image and external agent version in local test evidence. Keep credentials and private app data out of evidence.
 
-1. Open the web dashboard, install the pinned app, complete app-side owner linking, and inspect the roles declared by its kit. Create an agent named “Test agent” and issue its own key.
+1. Open the web dashboard, install the pinned app, complete app-side owner linking, and create two API keys in the app, each with only the access one agent should have. Create an agent named “Test agent” and issue its own key.
 2. The owner injects the key into the selected external agent’s private environment as `YOUR_SPACE_AGENT_KEY` and sets `YOUR_SPACE_URL`. Give the agent the CLI and a reachable workspace address. Supply no personal login, app token, model secret from another system, or operator access. Redact the secret from tool traces, command echo and diagnostics. Keep each agent’s key independent.
-3. Try discovery with zero grants. Grant a role with only the list route for one installation. Ask the real agent to list records and to call a route its role doesn't grant. Record the permitted read and the denied call.
-4. Grant a kit role with a list route and a read the kit marks Ask. Ask the agent to list records, then to read one record. Verify the list runs directly and the read is pending. Approve the exact read once in Your Space and verify the agent gets the app's response unchanged. Check the owner-visible activity records match the agent and app.
-5. Ask the agent for another read and deny it; verify the agent sees the denial and another agent cannot approve it. Set the read to Allow and verify it runs directly. Verify that a second role cannot bypass the same route policy and no agent result exposes the app credential. Confirm another installation and another agent cannot access the record. Reduce the grant while the original agent is running and repeat. Rotate its key, then disable the agent; verify the old key, then all keys, lose access as expected.
-6. Repeat gateway access on localhost and over remote HTTPS. Exercise browser-published app access separately: it must confer no agent authority. Recheck grants after restart and uninstall/reinstall. Revoke the test credentials and remove them from the agent environment. Record observed outcomes and unsupported paths alongside synthetic CI results.
+3. Try `your-space agent apps` with no app key saved: the list is empty and a call is denied. In **Agents**, open the app under the agent's **App access** and paste the first app key. Ask the real agent to list its apps, list records, and call a path outside the app's API path. Record the permitted read and the refused call.
+4. Ask the agent to read one record. Verify it gets the app's response unchanged and can read the result again by its request ID. Check the owner-visible activity records match the agent, the app, and the method and path called.
+5. Verify no agent result or dashboard response exposes the app key. Create a second agent with the second app key and confirm each agent's calls carry its own key, and that neither reads the other's results. Confirm an agent without a key for another installation cannot reach it. Replace the first agent's app key while it is running and repeat; then remove it and verify the app is no longer listed. Rotate the agent's own key, then disable the agent; verify the old key, then all keys, lose access as expected.
+6. Repeat gateway access on localhost and over remote HTTPS. Exercise browser-published app access separately: it must confer no agent authority. Recheck app keys after restart, and verify uninstalling the app removes them and a reinstall starts with none. Revoke the test credentials and remove them from the agent environment. Record observed outcomes and unsupported paths alongside synthetic CI results.
 
 ## Deferred until agents write
 
-The walkthrough before 2026-11-23 also covered writes. They return when agents write again:
+The walkthrough before 2026-11-23 also covered writes. They return with [journey 018](../018-app-access/spec.md)'s other methods and routes that ask:
 
-- Grant a kit role permitting create and edit, configure direct create and Ask on edit, create one synthetic record and edit a field on it. Verify the pending edit, one stable record ID after approval, the new field value and preserved unrelated fields. Repeat after a simulated lost response with the same operation ID and verify exactly one record.
-- Enable Ask for all writes and confirm it overrides direct create. Reject one write and verify no upstream change. Make a competing edit in the human UI and verify the stale agent edit conflicts.
+- Create one synthetic record and edit a field on it with an app key that can write. Verify the new field value and preserved unrelated fields.
+- Add a route that asks, verify the matching call waits for the owner, approve one and reject another, and verify the rejected one changes nothing upstream.

@@ -16,8 +16,8 @@ import {
   transaction,
   uuid,
 } from "./store.ts";
-import { bind, createAgent, editAgent, grant, manageKey } from "./owner.ts";
-import { decide, discover, discoverApps, invoke, requestOutcome } from "./invoke.ts";
+import { createAgent, editAgent, manageKey, setAppKey } from "./owner.ts";
+import { callApp, discoverApps, requestOutcome } from "./call.ts";
 
 function verifier(req: Request) {
   const value = req.get("Authorization");
@@ -36,7 +36,7 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
       } catch (err) {
         if (err instanceof AgencyError) res.status(err.status).json({ error: err.code, message: err.message });
         else if (err instanceof AgentKitError)
-          res.status(400).json({ error: "invalid_input", message: "The action input does not match its route." });
+          res.status(400).json({ error: "invalid_input", message: "Supply a valid path within the app API." });
         else next(err);
       }
     };
@@ -58,7 +58,7 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     });
   router.get(
     "/agents/dashboard",
-    ownerRoute((c, id) => dashboard(c, id, dataKey)),
+    ownerRoute((c, id) => dashboard(c, id)),
   );
   router.get(
     "/agents/activity",
@@ -85,31 +85,14 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     ownerRoute((c, id, r) => manageKey(c, id, uuid(r.params.id), uuid(r.params.keyId), true)),
   );
   router.put(
-    "/agents/installations/:id",
-    ownerRoute((c, _id, r) => bind(c, uuid(r.params.id), object(r.body), dataKey)),
-  );
-  router.put(
-    "/agents/:id/grants/:installationId",
-    ownerRoute((c, id, r) => grant(c, id, uuid(r.params.id), uuid(r.params.installationId), object(r.body))),
-  );
-  router.post(
-    "/agents/requests/:id/decision",
-    route(async (r, res) => {
-      res.json(await decide(db, dataKey, await owner(r), uuid(r.params.id), r.body));
-    }),
+    "/agents/:id/apps/:installationId",
+    ownerRoute((c, id, r) => setAppKey(c, id, uuid(r.params.id), uuid(r.params.installationId), object(r.body), dataKey)),
   );
   router.get(
     "/agent/apps",
     route(async (r, res) => {
       const key = verifier(r);
       res.json(await transaction(db, async (c) => discoverApps(c, await identity(c, key))));
-    }),
-  );
-  router.get(
-    "/agent/actions",
-    route(async (r, res) => {
-      const key = verifier(r);
-      res.json(await transaction(db, async (c) => discover(c, await identity(c, key))));
     }),
   );
   router.get(
@@ -120,11 +103,11 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     }),
   );
   router.post(
-    "/agent/invoke",
+    "/agent/call",
     route(async (r, res) => {
       if (!r.is("application/json")) invalid();
-      const outcome = await invoke(db, dataKey, verifier(r), r.body);
-      const status = { pending: 202, denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
+      const outcome = await callApp(db, dataKey, verifier(r), r.body);
+      const status = { denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
       if (outcome.status === "denied") {
         res.status(403).json({ error: "denied", status: "denied" });
       } else {
