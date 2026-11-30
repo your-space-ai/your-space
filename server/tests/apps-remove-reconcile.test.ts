@@ -90,18 +90,27 @@ describe("an app removed while the regular check of the apps is under way", () =
     await runtime.removing.reached;
 
     // The check reads the app as installed with nothing running, then is busy with the first app
-    // while the removal finishes.
+    // while the removal finishes. It asks whether an app is busy as it comes to each one, which
+    // shows the order: this test needs it to come to the removed app after the removal.
+    const busy = (server.apps as unknown as { busy: Set<string> }).busy;
+    const has = busy.has.bind(busy);
+    let reachedApps = 0;
+    busy.has = (id) => {
+      reachedApps++;
+      return has(id);
+    };
     runtime.checking = gate();
     const check = server.apps!.reconcile();
     await runtime.checking.reached;
+    expect(reachedApps).toBe(1);
     runtime.removing.open();
     expect((await waitForJob(await removal)).state).toBe("succeeded");
     // The job reports success just before the app stops counting as busy, and the check skips a
     // busy app, which would pass here without the write this test is about.
-    const busy = (server.apps as unknown as { busy: Set<string> }).busy;
     await vi.waitFor(() => expect(busy.size).toBe(0));
     runtime.checking.open();
     await check;
+    expect(reachedApps).toBe(2);
 
     const list = (await (await api("/api/apps")).json()) as { apps: { name: string }[]; retained: { name: string }[] };
     expect(list.apps.map((a) => a.name)).toEqual(["first"]);
