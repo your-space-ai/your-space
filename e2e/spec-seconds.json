@@ -1,0 +1,24 @@
+{
+  "specs": {
+    "agent-transport.spec.ts": { "chromium": 26, "others": 26 },
+    "agents.spec.ts": { "chromium": 55, "others": 55 },
+    "appearance.spec.ts": { "chromium": 24, "others": 24 },
+    "apps.spec.ts": { "chromium": 285, "others": 285 },
+    "cli-upgrade.spec.ts": { "chromium": 93, "others": 0 },
+    "cli.spec.ts": { "chromium": 305, "others": 0 },
+    "github.spec.ts": { "chromium": 15, "others": 15 },
+    "kit-link.spec.ts": { "chromium": 26, "others": 26 },
+    "logs.spec.ts": { "chromium": 23, "others": 23 },
+    "pane-layouts.spec.ts": { "chromium": 9, "others": 9 },
+    "private-apps.spec.ts": { "chromium": 37, "others": 37 },
+    "private-images.spec.ts": { "chromium": 46, "others": 46 },
+    "private-kits.spec.ts": { "chromium": 41, "others": 41 },
+    "proxy.spec.ts": { "chromium": 1, "others": 0 },
+    "secrets.spec.ts": { "chromium": 115, "others": 0 },
+    "setups.spec.ts": { "chromium": 1, "others": 0 },
+    "us1-create-owner.spec.ts": { "chromium": 22, "others": 22 },
+    "us2-sign-in.spec.ts": { "chromium": 30, "others": 30 },
+    "us3-restart.spec.ts": { "chromium": 45, "others": 45 },
+    "us4-recover.spec.ts": { "chromium": 17, "others": 17 }
+  }
+}
