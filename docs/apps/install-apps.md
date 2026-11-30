@@ -82,6 +82,11 @@ the first time. A browser that blocks an app's cookies inside Your Space, as Web
 can on this machine's plain-HTTP setup, can't keep you signed in to the app in a pane; the pane then
 offers a link to open the app in its own tab.
 
+An app that signs in with passkeys works in a pane: Your Space lets the app, and only the app, ask
+your browser for a passkey there. Safari, and every browser on iPhone and iPad, sign in with a
+passkey in a pane but don't create one there: create it in the app's own tab, which the pane's
+**Open in its own tab** opens, then sign in with it in the pane.
+
 ## Private Kits
 
 Your Space can keep a GitHub connection: a token that can only read the repositories you choose,

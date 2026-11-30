@@ -32,6 +32,26 @@ async function asOwner(page: Page): Promise<void> {
   ownerCookies = await page.context().cookies();
 }
 
+/** What a pane's frame hands to the app at this origin: asking for a passkey and creating one. */
+const passkeysFor = (origin: string) => `publickey-credentials-get ${origin}; publickey-credentials-create ${origin}`;
+const PASSKEYS_ALLOWED = { get: true, create: true, others: [] as string[] };
+
+/**
+ * Whether the page in the pane may use passkeys, as the browser itself answers there, and which of
+ * the other features a frame must be handed it may use. Chromium only: it alone has `featurePolicy`.
+ */
+async function passkeysIn(page: Page): Promise<typeof PASSKEYS_ALLOWED> {
+  const frame = await (await page.locator('[data-testid="app-pane"]').elementHandle())!.contentFrame();
+  return frame!.evaluate(() => {
+    const policy = (document as unknown as { featurePolicy: { allowsFeature(name: string): boolean } }).featurePolicy;
+    return {
+      get: policy.allowsFeature("publickey-credentials-get"),
+      create: policy.allowsFeature("publickey-credentials-create"),
+      others: ["camera", "microphone", "geolocation", "display-capture"].filter((name) => policy.allowsFeature(name)),
+    };
+  });
+}
+
 async function waitForJob(page: Page): Promise<void> {
   const job = page.locator("section.job");
   await expect(job).toHaveAttribute("data-job-state", /succeeded|failed/, { timeout: 120_000 });
@@ -115,6 +135,8 @@ test("the app opens in a pane on its own origin, only for the signed-in owner", 
   await asOwner(page);
   await page.goto("/open/whoami");
   const pane = page.frameLocator('[data-testid="app-pane"]');
+  // The pane hands passkeys to the app's own origin, and nothing else to anyone (decision 2026-11-29).
+  await expect(page.locator('[data-testid="app-pane"]')).toHaveAttribute("allow", passkeysFor("http://whoami.space.localhost"));
   let echoed: string;
   if (browserName === "webkit") {
     // WebKit treats each *.localhost name as its own site and blocks the app's cookies in a pane,
@@ -127,6 +149,7 @@ test("the app opens in a pane on its own origin, only for the signed-in owner", 
   } else {
     await expect(pane.locator("body")).toContainText("Hostname", { timeout: 30_000 });
     echoed = (await pane.locator("body").textContent()) ?? "";
+    if (browserName === "chromium") expect(await passkeysIn(page)).toEqual(PASSKEYS_ALLOWED);
   }
   // whoami echoes the request it received: its own host, and none of Your Space's cookies.
   expect(echoed).toContain("Host: whoami.space.localhost");
@@ -257,7 +280,7 @@ test("the owner sees each service, its logs and limits, and the engine", async (
   await expect(page.locator('tr[data-app="whoami"]')).toBeVisible();
 });
 
-test("the owner publishes an app on a port of this machine, for their own proxy or tunnel", async ({ page }, testInfo) => {
+test("the owner publishes an app on a port of this machine, for their own proxy or tunnel", async ({ page, browserName }, testInfo) => {
   await asOwner(page);
   await page.goto("/apps/whoami");
   const publishing = page.locator("section", { has: page.getByRole("heading", { name: "Publishing" }) });
@@ -313,6 +336,9 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   // At an address that carries the ID of the app's Caddy, so the browser never shows a page cached before.
   await expect(pane.locator('[data-testid="app-pane"]')).toHaveAttribute("src", /^http:\/\/127\.0\.0\.1:18781\/\?ys-pane=[0-9a-f]{12}$/);
   await expect(page.frameLocator('[data-testid="app-pane"]').locator("body")).toContainText("Host: 127.0.0.1:18781", { timeout: 30_000 });
+  // At its link the app is on another origin again, and passkeys go to that one.
+  await expect(pane.locator('[data-testid="app-pane"]')).toHaveAttribute("allow", passkeysFor("http://127.0.0.1:18781"));
+  if (browserName === "chromium") expect(await passkeysIn(page)).toEqual(PASSKEYS_ALLOWED);
   await expect(pane.getByRole("link", { name: "Open in its own tab" })).toHaveAttribute("href", "http://127.0.0.1:18781");
 
   // An app that refuses to be framed shows in its pane too: its Caddy lets only Your Space's origin
