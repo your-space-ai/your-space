@@ -38,8 +38,9 @@ export default defineConfig({
     // On CircleCI, each test's name, result and duration, from which it shares the spec files out
     // among its machines by how long they take.
     ...(process.env.CIRCLECI ? [["junit", { outputFile: "test-results/junit.xml" }] as const] : []),
-    // Uploads each story screenshot to Argos only from CircleCI's x86 e2e job, which sets
-    // YS_ARGOS_UPLOAD, so Argos compares one environment's renderings. ARGOS_TOKEN authenticates it.
+    // Uploads each story screenshot to Argos only from the Browser tests workflow's Chromium
+    // runners on x86_64, which set YS_ARGOS_UPLOAD, so Argos compares one environment's renderings.
+    // GitHub's OIDC token authenticates it.
     ["@argos-ci/playwright/reporter", createArgosReporterOptions({ uploadToArgos: process.env.YS_ARGOS_UPLOAD === "1" })],
   ],
   use: {
