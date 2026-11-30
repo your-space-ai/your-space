@@ -1,9 +1,9 @@
 version: 2.1
 
-# The browser tests on x86_64, which upload the story screenshots to Argos, and the checks on Linux
-# on Arm (aarch64), the other architecture Your Space ships for. GitHub Actions runs the typecheck,
-# server tests and build, and the Compose setups checks. The x86_64 browser tests run on several
-# machines at once, so adding journeys adds machines, not waiting.
+# The browser tests on x86_64, which upload the story screenshots to Argos, and the browser tests on
+# Linux on Arm (aarch64), the other architecture Your Space ships for. GitHub Actions runs the
+# typecheck, tests and build on both architectures, and the Compose setups checks. The x86_64
+# browser tests run on several machines at once, so adding journeys adds machines, not waiting.
 
 commands:
   node26:
@@ -256,30 +256,6 @@ commands:
                   - /tmp/last-pass
 
 jobs:
-  check-arm64:
-    machine:
-      image: ubuntu-2404:current
-    resource_class: arm.medium
-    steps:
-      - ready-pull-request
-      - checkout
-      - product-changes:
-          since-last-pass: true
-      - run:
-          name: PostgreSQL 18
-          command: |
-            uname -m
-            docker run -d --name pg -p 127.0.0.1:5432:5432 \
-              -e POSTGRES_USER=yourspace -e POSTGRES_PASSWORD=yourspace -e POSTGRES_DB=yourspace postgres:18
-            until docker exec pg pg_isready -U yourspace; do sleep 1; done
-      - run:
-          name: npm ci, typecheck, the tests, and the CLI's ARM executable on Node 26
-          command: |
-            docker run --rm --network host -v "$PWD":/repo -w /repo -e CI=true \
-              -e TEST_DATABASE_URL=postgres://yourspace:yourspace@127.0.0.1:5432/yourspace \
-              node:26-slim sh -c 'npm ci && npm run typecheck && npm test && npm run build --workspace cli && cli/scripts/executable.sh arm64 && cli/dist/your-space-linux-arm64 --version'
-      - remember-pass
-
   journeys:
     description: >-
       The browser journeys in one browser, split across this job's machines. Each machine builds
@@ -663,11 +639,6 @@ workflows:
             - journeys-chromium
             - journeys-firefox
             - journeys-webkit
-  arm64:
-    unless:
-      equal: [true, << pipeline.event.github.pull_request.draft >>]
-    jobs:
-      - check-arm64
   # The Arm browser tests are slow, so they run after the first merge to main of each day (UTC)
   # rather than on every pull request or every merge. Start them on a branch, or on main whatever
   # the day, by triggering a pipeline with arm-e2e set to true.
