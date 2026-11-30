@@ -211,9 +211,9 @@ last one.
 - An app whose machine uses a DNS server inside the range of the app's second network. The
   reasoning in [section 5](#5-an-address-that-doesnt-change) says that app's lookups would fail,
   and nothing was run to show it.
-- An app moved to a new pool after the owner changes the setting. An earlier probe showed Compose
-  replacing a network whose range changed when nothing outside the project was attached, and the
-  second network was not put through it.
+- An app moved to a new pool after the owner changes the setting was not part of the spike. The
+  build's first try showed that Compose v5.8.0 keeps the network and then fails to place `ys-dns`,
+  which is why section 5 has the runtime remove the network first.
 - Many apps at once. Each app adds one more bridge, and no limit was looked for.
 - The engine restart ran only in the disposable engines, and not on the machine with the real
   installation.
@@ -431,10 +431,11 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   The runtime reads it from the network at each apply, so nothing new is stored and the file never
   asks Compose to change the network.
 - **After the owner changes the pool,** an app whose range lies outside the new pool gets a new
-  range from it at its next apply. Compose then replaces the `lookup` network, which restarts the
-  app's containers once. Nothing from outside the app is attached to that network, so Compose can
-  replace it where it could not replace `app`. Restarting the app is therefore the whole recovery
-  for an owner who had to change the pool.
+  range from it at its next apply. Compose keeps a network whose range changed, so the runtime
+  takes the app's containers off the old `lookup` network and removes it, and `up` then creates it
+  on the new range and restarts the app's containers once. Only the app's own containers are on
+  that network, which is why the runtime can remove it where it could not remove `app`. Restarting
+  the app is therefore the whole recovery for an owner who had to change the pool.
 - **A new app, an app from before this change, or one whose network is gone** gets the lowest `/24`
   of the pool that overlaps no range of any network Docker has. The runtime lists those ranges
   before it writes the file. Runtipi allocates a range for each of its apps the same way.
