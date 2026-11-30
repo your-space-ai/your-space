@@ -361,9 +361,10 @@ jobs:
 
   e2e:
     description: >-
-      Records that a pull request's journeys passed, once every machine of the journeys job has, so
-      the same code, or a later change to CI configuration or documentation alone, doesn't run
-      them again. Records nothing when the journeys stopped early.
+      Passes once every journeys job before it has, so one status says the browser tests passed:
+      Release draft looks for it on main. On a pull request it also records the pass, so the same
+      code, or a later change to CI configuration or documentation alone, doesn't run the journeys
+      again. It records nothing when the journeys stopped early, or on main, which always runs them.
     docker:
       - image: cimg/base:current
     resource_class: small
@@ -374,7 +375,7 @@ jobs:
           name: Every machine passed
           command: |
             if [ ! -f /tmp/journeys/0/machines ]; then
-              echo "The journeys stopped early, so there is no pass to record."
+              echo "No pass to record: the journeys stopped early, or this run always runs them."
               circleci-agent step halt
               exit 0
             fi
@@ -474,6 +475,11 @@ workflows:
           name: journeys-webkit
           browser: webkit
           machines: 2
+      - e2e:
+          requires:
+            - journeys-chromium
+            - journeys-firefox
+            - journeys-webkit
   arm64:
     jobs:
       - check-arm64
