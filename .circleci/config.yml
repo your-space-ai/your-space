@@ -461,11 +461,13 @@ jobs:
             and:
               - equal: [main, << pipeline.git.branch >>]
               - not: << pipeline.parameters.all-browsers >>
+              - not: << pipeline.parameters.arm-e2e >>
               - not:
                   equal: [chromium, << parameters.browser >>]
           steps:
             - run:
-                # For the e2e job, which records that both browsers passed today.
+                # For the e2e job, which records that both browsers passed today. The same
+                # conditions as once-a-day, which wrote the key.
                 name: This machine passed today
                 command: |
                   mkdir -p /tmp/daily-passed
