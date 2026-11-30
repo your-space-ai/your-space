@@ -204,6 +204,37 @@ commands:
               circleci-agent step halt
             fi
 
+  once-a-day:
+    description: >-
+      On main, stops the job early, as passed, when it already passed today (UTC): the first merge
+      of a day runs it, and later ones that day don't. A pipeline started with all-browsers or
+      arm-e2e runs it whatever the day.
+    parameters:
+      what:
+        description: What passed today, as the cache marker names it.
+        type: string
+    steps:
+      - when:
+          condition:
+            and:
+              - equal: [main, << pipeline.git.branch >>]
+              - not: << pipeline.parameters.all-browsers >>
+              - not: << pipeline.parameters.arm-e2e >>
+          steps:
+            - run:
+                name: Today
+                command: echo "<< parameters.what >> $(date -u +%F)" | tee /tmp/daily-key
+            - restore_cache:
+                keys:
+                  - daily-v1-{{ checksum "/tmp/daily-key" }}
+            - run:
+                name: Skip if it passed today
+                command: |
+                  if [ -f /tmp/daily/passed ]; then
+                    echo "This passed today in $(cat /tmp/daily/passed), so it runs again with tomorrow's first merge."
+                    circleci-agent step halt
+                  fi
+
   remember-pass:
     description: >-
       Saves the commit that passed the job, for product-changes with since-last-pass to compare the
@@ -282,6 +313,13 @@ jobs:
             - product-changes:
                 since-last-pass: true
                 job: e2e
+      # Chromium runs on every merge to main, and Firefox and WebKit on the first of each day.
+      - unless:
+          condition:
+            equal: [chromium, << parameters.browser >>]
+          steps:
+            - once-a-day:
+                what: firefox and webkit
       - unless:
           condition:
             or:
@@ -418,19 +456,79 @@ jobs:
                 root: /tmp/journeys
                 paths:
                   - "*"
+      - when:
+          condition:
+            and:
+              - equal: [main, << pipeline.git.branch >>]
+              - not: << pipeline.parameters.all-browsers >>
+              - not: << pipeline.parameters.arm-e2e >>
+              - not:
+                  equal: [chromium, << parameters.browser >>]
+          steps:
+            - run:
+                # For the e2e job, which records that both browsers passed today. The same
+                # conditions as once-a-day, which wrote the key.
+                name: This machine passed today
+                command: |
+                  mkdir -p /tmp/daily-passed
+                  # The day this machine checked, then how many machines the browser has.
+                  { cat /tmp/daily-key; echo "$CIRCLE_NODE_TOTAL"; } > "/tmp/daily-passed/<< parameters.browser >>-$CIRCLE_NODE_INDEX"
+            - persist_to_workspace:
+                root: /tmp/daily-passed
+                paths:
+                  - "*"
 
   e2e:
     description: >-
       Passes once every journeys job before it has, so one status says the browser tests passed:
       Release draft looks for it on main. On a pull request it also records the pass, so the same
       code, or a later change to CI configuration or documentation alone, doesn't run the journeys
-      again. It records nothing when the journeys stopped early, or on main, which always runs them.
+      again. It records nothing when the journeys stopped early. On main, where Chromium always
+      runs, it records instead that Firefox and WebKit passed today, so they run again with
+      tomorrow's first merge.
+    parameters:
+      main:
+        description: Whether this is main's workflow, with the three browsers' jobs before it.
+        type: boolean
+        default: false
     docker:
       - image: cimg/base:current
     resource_class: small
     steps:
       - attach_workspace:
           at: /tmp/journeys
+      - when:
+          condition: << parameters.main >>
+          steps:
+            - run:
+                name: Firefox and WebKit passed today
+                command: |
+                  # Every machine of both browsers ran and passed, and for the same day: around
+                  # midnight UTC one machine can stop for yesterday while another runs for today.
+                  none() {
+                    echo "$1, so there is no pass to record for today."
+                    circleci-agent step halt
+                    exit 0
+                  }
+                  shopt -s nullglob
+                  for browser in firefox webkit; do
+                    passed=(/tmp/journeys/"$browser"-*)
+                    [ ${#passed[@]} -gt 0 ] || none "No $browser machine ran here"
+                    machines=$(sed -n 2p "${passed[0]}")
+                    [ "${#passed[@]}" = "$machines" ] || none "Only ${#passed[@]} of $machines $browser machines ran"
+                  done
+                  days=$(head -q -n 1 /tmp/journeys/firefox-* /tmp/journeys/webkit-* | sort -u)
+                  [ "$(echo "$days" | wc -l)" = 1 ] || none "The machines ran for different days"
+                  echo "$days" > /tmp/daily-key
+                  mkdir -p /tmp/daily
+                  echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" | tee /tmp/daily/passed
+            - save_cache:
+                key: daily-v1-{{ checksum "/tmp/daily-key" }}
+                paths:
+                  - /tmp/daily
+            - run:
+                name: Nothing else to record on main
+                command: circleci-agent step halt
       - run:
           name: Every machine passed
           command: |
@@ -467,6 +565,8 @@ jobs:
           condition: << pipeline.parameters.arm-e2e >>
           steps:
             - product-changes
+      - once-a-day:
+          what: e2e-arm64
       - node26:
           arch: arm64
       - run: npm ci
@@ -484,6 +584,22 @@ jobs:
           working_directory: e2e
           no_output_timeout: 30m
       - failed-journeys
+      - when:
+          condition:
+            and:
+              - equal: [main, << pipeline.git.branch >>]
+              - not: << pipeline.parameters.all-browsers >>
+              - not: << pipeline.parameters.arm-e2e >>
+          steps:
+            - run:
+                name: Remember it passed today
+                command: |
+                  mkdir -p /tmp/daily
+                  echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" | tee /tmp/daily/passed
+            - save_cache:
+                key: daily-v1-{{ checksum "/tmp/daily-key" }}
+                paths:
+                  - /tmp/daily
 
 parameters:
   arm-e2e:
@@ -518,9 +634,11 @@ workflows:
       - e2e:
           requires:
             - journeys-chromium
-  # Every push to main: the journeys in Firefox and WebKit too, so a bug only those browsers show
-  # turns up after the merge. Start it on a branch by triggering a pipeline with all-browsers set
-  # to true. Each browser is its own job, so they run at the same time.
+  # Every push to main: the journeys in Chromium, and on the first push of each day (UTC) in
+  # Firefox and WebKit too, so a bug only those browsers show turns up with the next day's first
+  # merge.
+  # Start all three on a branch, or on main whatever the day, by triggering a pipeline with
+  # all-browsers set to true. Each browser is its own job, so they run at the same time.
   e2e-all-browsers:
     when:
       or:
@@ -540,6 +658,7 @@ workflows:
           browser: webkit
           machines: 2
       - e2e:
+          main: true
           requires:
             - journeys-chromium
             - journeys-firefox
@@ -549,8 +668,9 @@ workflows:
       equal: [true, << pipeline.event.github.pull_request.draft >>]
     jobs:
       - check-arm64
-  # The Arm browser tests are slow, so they run after a merge to main rather than on every pull
-  # request. Start them on a branch by triggering a pipeline with arm-e2e set to true.
+  # The Arm browser tests are slow, so they run after the first merge to main of each day (UTC)
+  # rather than on every pull request or every merge. Start them on a branch, or on main whatever
+  # the day, by triggering a pipeline with arm-e2e set to true.
   arm64-e2e:
     when:
       or:
