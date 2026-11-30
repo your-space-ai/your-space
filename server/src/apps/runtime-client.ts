@@ -75,7 +75,7 @@ export interface CheckAnswer {
 
 export interface ServiceState {
   name: string;
-  role: "app" | "egress" | "publish";
+  role: "app" | "egress" | "publish" | "dns";
   state: string;
   health?: string;
   exitCode?: number;

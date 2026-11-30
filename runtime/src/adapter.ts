@@ -3,6 +3,7 @@
 // the rules are tested without Docker.
 import { createHash } from "node:crypto";
 import type { RegistryCredential } from "./engine.ts";
+import { lookupConfig, lookupLayout } from "./lookup.ts";
 
 export interface AppSpec {
   /** Stable server installation ID for a kit with agent access; identifies its declared interface. */
@@ -78,6 +79,21 @@ export const EGRESS_IMAGE = "ubuntu/squid";
 const EGRESS_MEMORY = 64 * 1024 * 1024;
 const EGRESS_CPUS = 0.25;
 const EGRESS_FILES = 4096;
+/** The app's lookup service, which answers lookups of the hosts approved for the app and no others. */
+export const DNS_SERVICE = "ys-dns";
+/**
+ * CoreDNS 1.15.0, the official image run unmodified, named by the digest of its index for every
+ * processor type. The digest is fixed here, and not looked up, so that applying an app that is
+ * already installed never needs its registry. A release of Your Space moves it.
+ */
+export const DNS_IMAGE = "coredns/coredns@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26";
+/** The lookup service's own memory is about 8 MB; the rest is room for the kernel's file cache. */
+const DNS_MEMORY = 32 * 1024 * 1024;
+const DNS_CPUS = 0.1;
+/** The app's second sealed network, which carries its lookups to `ys-dns` (see lookup.ts for why). */
+export const LOOKUP_NETWORK = "lookup";
+/** Labels a one-time service's container with a hash of its definition without Your Space's lookup additions. */
+export const OWN_DEFINITION_LABEL = "ai.your-space.own-definition";
 export const PUBLISH_SERVICE = "ys-publish";
 /** The port a published app's Caddy listens on inside its container. */
 export const PUBLISH_TARGET = 8080;
@@ -419,6 +435,11 @@ export function runsOnce(restart: string): boolean {
   return restart === "no" || restart.startsWith("on-failure");
 }
 
+/** The hosts approved for the app, each once and in lower case, in a fixed order. */
+export function approvedHosts(spec: Pick<AppSpec, "egress">): string[] {
+  return [...new Set((spec.egress ?? []).map((h) => h.toLowerCase()))].sort();
+}
+
 /** The Squid configuration for an app's egress proxy (FR-019). */
 export function egressConfig(hosts: string[]): string {
   const lines = [
@@ -473,7 +494,7 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
   if (Object.keys(services).length === 0) {
     refusals.push({ service: "", setting: "services", reason: "The file defines no services that run by default." });
   }
-  for (const reserved of [EGRESS_SERVICE, PUBLISH_SERVICE]) {
+  for (const reserved of [EGRESS_SERVICE, PUBLISH_SERVICE, DNS_SERVICE]) {
     if (reserved in services) {
       refusals.push({ service: reserved, setting: "services", reason: `The service name ${reserved} is reserved for Your Space.` });
     }
@@ -553,8 +574,7 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     outServices[name] = out;
   }
 
-  const egressHosts = [...new Set((spec.egress ?? []).map((h) => h.toLowerCase()))].sort();
-  const egress = egressConfig(egressHosts);
+  const egress = egressConfig(approvedHosts(spec));
   outServices[EGRESS_SERVICE] = {
     image: spec.pins?.[`${EGRESS_IMAGE}:latest`] ? pinnedImage(EGRESS_IMAGE, spec.pins[`${EGRESS_IMAGE}:latest`]!) : `${EGRESS_IMAGE}:latest`,
     restart: "unless-stopped",
@@ -577,6 +597,8 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     security_opt: ["no-new-privileges:true"],
   };
   adaptations.push({ service: EGRESS_SERVICE, kind: "added", detail: "Added Your Space's outbound proxy, which lets the app reach only approved hosts." });
+  // `withLookups` builds the service once the app's lookup range is known; the review names it here.
+  adaptations.push({ service: DNS_SERVICE, kind: "added", detail: "Added Your Space's lookup service, which lets the app look up only approved hosts." });
 
   const networks: Json = {
     app: {
@@ -638,4 +660,98 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     configs: { egress: { content: escapeDollars(egress) } },
   };
   return { services: summaries, adaptations, refusals, adapted };
+}
+
+/** A hash of one service's definition, for telling whether the app's own settings for it changed. */
+function definitionHash(service: unknown): string {
+  return createHash("sha256").update(JSON.stringify(service)).digest("hex").slice(0, 32);
+}
+
+/** The hash `withLookups` labels each one-time service with, per service of the file `adapt` built. */
+export function ownDefinitions(adapted: Record<string, unknown>): Record<string, string> {
+  const services = isObject(adapted.services) ? adapted.services : {};
+  return Object.fromEntries(Object.entries(services).map(([name, service]) => [name, definitionHash(service)]));
+}
+
+/**
+ * Adds approved host lookups (journey 020) to the file `adapt` built, once the app's lookup range is
+ * known. It leaves the app's existing `app` network exactly as it is, and adds beside it:
+ *
+ * - A second sealed network, `lookup`, with the range Your Space chose written into the file. It is
+ *   `internal` and in Docker's isolated gateway mode, as `app` is. Without that mode its bridge would
+ *   get an address on the machine, and an app could reach services the machine listens on.
+ * - `ys-dns` on that network at the last usable address of the range, and on `egress`, where it asks
+ *   the machine's resolver. Docker hands the app's own containers addresses from the lower half only,
+ *   so none can take the lookup service's address.
+ * - On every service of the app: membership of `lookup`, the lookup service's address as its DNS
+ *   server, no search domains, and a start after `ys-dns`. Docker sends a container's lookups to its
+ *   DNS server from the container's own networks, which is why each service joins the network.
+ *   Docker still answers service names itself, so they resolve as before.
+ *
+ * Why a second network, and not a fixed address on `app`: Docker takes a DNS server as an address, so
+ * `ys-dns` needs one that never changes. A fixed address inside the range Docker picked for `app` is
+ * allowed only from Docker Engine 29.0.4, and Your Space supports 28.3.3. Writing a range for `app`
+ * into the file makes Compose replace that network, which stops the app and fails while Your Space's
+ * Caddy is attached to it. A network of its own has neither problem. The decision is recorded under
+ * "Approved host lookups" in docs/architecture/decisions.md.
+ *
+ * A one-time service, such as a migration, is labelled with a hash of its definition as `adapt` built
+ * it, so the runtime can tell that nothing of the app's own changed when only these additions did,
+ * and leave a finished one finished.
+ */
+export function withLookups(adapted: Record<string, unknown>, spec: Pick<AppSpec, "installation" | "app" | "egress">, range: string): Record<string, unknown> {
+  const layout = lookupLayout(range);
+  const own = ownDefinitions(adapted);
+  const labels = { "ai.your-space.installation": spec.installation, "ai.your-space.app": spec.app };
+  const services: Json = {};
+  for (const [name, raw] of Object.entries(adapted.services as Json)) {
+    const service = raw as Json;
+    // Your Space's own services stay off the lookup network: the proxy resolves names itself.
+    if (name === EGRESS_SERVICE || name === PUBLISH_SERVICE) {
+      services[name] = service;
+      continue;
+    }
+    services[name] = {
+      ...service,
+      networks: { ...(service.networks as Json), [LOOKUP_NETWORK]: {} },
+      dns: [layout.resolver],
+      // No search domains: the machine's own would turn one lookup into several refused names.
+      dns_search: ["."],
+      depends_on: { ...(isObject(service.depends_on) ? service.depends_on : {}), [DNS_SERVICE]: { condition: "service_started", required: true } },
+      ...(runsOnce(String(service.restart ?? "")) ? { labels: { ...(service.labels as Json), [OWN_DEFINITION_LABEL]: own[name] } } : {}),
+    };
+  }
+  const config = escapeDollars(lookupConfig(approvedHosts(spec))) as string;
+  services[DNS_SERVICE] = {
+    image: DNS_IMAGE,
+    command: ["-conf", "/etc/coredns/Corefile"],
+    restart: "unless-stopped",
+    // The image's own user. Its binary listens on port 53, which needs this one capability.
+    user: "65532:65532",
+    cap_drop: ["ALL"],
+    cap_add: ["NET_BIND_SERVICE"],
+    networks: { [LOOKUP_NETWORK]: { ipv4_address: layout.resolver }, egress: {} },
+    configs: [{ source: "dns", target: "/etc/coredns/Corefile" }],
+    // Compose doesn't recreate a container when only its inline config changes; a label does.
+    labels: { ...labels, "ai.your-space.role": "dns", "ai.your-space.dns-config": createHash("sha256").update(config).digest("hex").slice(0, 16) },
+    mem_limit: DNS_MEMORY,
+    cpus: DNS_CPUS,
+    oom_score_adj: 500,
+    security_opt: ["no-new-privileges:true"],
+  };
+  return {
+    ...adapted,
+    services,
+    networks: {
+      ...(adapted.networks as Json),
+      [LOOKUP_NETWORK]: {
+        internal: true,
+        driver: "bridge",
+        driver_opts: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
+        labels,
+        ipam: { config: [{ subnet: layout.subnet, ip_range: layout.handedOut }] },
+      },
+    },
+    configs: { ...(adapted.configs as Json), dns: { content: config } },
+  };
 }

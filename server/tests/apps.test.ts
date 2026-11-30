@@ -334,6 +334,13 @@ describe("the access gate's parts", () => {
     expect(stateFromServices([{ name: "web", role: "app", state: "running" }]).state).toBe("running");
     expect(stateFromServices([{ name: "db", role: "app", state: "running", health: "starting" }]).state).toBe("starting");
     expect(stateFromServices([])).toEqual({ state: "stopped", reason: "Not running." });
+    // Your Space's own services alone, the lookup service among them, never make an app count as running.
+    expect(
+      stateFromServices([
+        { name: "ys-dns", role: "dns", state: "running" },
+        { name: "ys-egress", role: "egress", state: "running" },
+      ]),
+    ).toEqual({ state: "stopped", reason: "Not running." });
     const oom = stateFromServices([
       { name: "web", role: "app", state: "running" },
       { name: "worker", role: "app", state: "exited", exitCode: 137, oomKilled: true },
