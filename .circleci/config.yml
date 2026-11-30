@@ -210,8 +210,8 @@ commands:
       of a day runs it, and later ones that day don't. A pipeline started with all-browsers or
       arm-e2e runs it whatever the day.
     parameters:
-      name:
-        description: What passed, which the job that records the pass names too.
+      what:
+        description: What passed today, as the cache marker names it.
         type: string
     steps:
       - when:
@@ -223,7 +223,7 @@ commands:
           steps:
             - run:
                 name: Today
-                command: echo "<< parameters.name >> $(date -u +%F)" | tee /tmp/daily-key
+                command: echo "<< parameters.what >> $(date -u +%F)" | tee /tmp/daily-key
             - restore_cache:
                 keys:
                   - daily-v1-{{ checksum "/tmp/daily-key" }}
@@ -319,7 +319,7 @@ jobs:
             equal: [chromium, << parameters.browser >>]
           steps:
             - once-a-day:
-                name: firefox and webkit
+                what: firefox and webkit
       - unless:
           condition:
             or:
@@ -554,7 +554,7 @@ jobs:
           steps:
             - product-changes
       - once-a-day:
-          name: e2e-arm64
+          what: e2e-arm64
       - node26:
           arch: arm64
       - run: npm ci
