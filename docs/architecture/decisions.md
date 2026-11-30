@@ -134,6 +134,23 @@ The return must answer the three reasons the connection was cut: no operator reg
 
 **Decision update (2026-11-24):** At the owner's decision, an agent's read passes the app's JSON response through unchanged, and kits no longer declare `outputFields`. The field listed the top-level scalar fields the gateway returned from a record or a list of records. Real REST APIs don't fit it: Twenty, for example, wraps a list as `{data: {companies: [...]}, pageInfo, totalCount}` and nests fields such as `name.firstName`, so the gateway returned empty rows or refused the response. The gateway keeps its safety checks: the response must be JSON of at most 256 KiB, and one that contains the app credential, raw or JSON-escaped, anywhere in it is refused with a generic outcome and nothing saved. A kit that declares `outputFields` is refused with a message saying the response is passed through; a kit stored before keeps it on record, and the gateway ignores it. What a granted route returns is now limited by the app credential's own scope, not by the kit. This supersedes the "allowed output" of each route in [journey 005](https://github.com/your-space-ai/your-space/blob/main/specs/005-owner-agent/spec.md) and its [kit contract](https://github.com/your-space-ai/your-space/blob/main/specs/005-owner-agent/contracts/kit-agent-access.md#declaration).
 
+### Approved host lookups
+
+**Direction (2026-11-27, accepted, not built).** An app must be able to look up the internet hosts approved for it. Today an app's sealed network resolves only container names, so an app that checks a URL's address before it fetches the URL can use none of its approved hosts. The fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed the same approved hosts as its egress proxy, that answers those names with their real addresses and answers every other name "no such name" without forwarding it. Opening DNS to every name was rejected, because lookups would then carry data out of the app. Requests still reach the internet only through the proxy.
+
+**Owner decision (2026-11-30, not built). The responder's address comes from a second sealed network.** Docker takes a DNS server as an address and not a name, so the responder needs an address that survives its own recreation and an engine restart. Each app gets a second network beside its existing one, sealed the same way, whose address range Your Space sets in the app's Compose file. The responder sits at the last address of that range, Docker hands the app's services addresses from the lower half only, and every app service joins the network and uses the responder's address as its DNS server. Your Space takes a range for each app from a pool the owner can change, and checks it against the ranges of the networks Docker already has.
+
+The reasoning is that this works the same on every supported Docker Engine and never touches the network an app already has. Two alternatives were considered.
+
+- **A fixed address inside the range Docker picked for the existing network.** It needs no second network and no pool. Docker allows it only from Engine 29.0.4 and refused it in a check on 28.3.3, which Your Space supports, so it would have needed an engine check, a mode without lookups on older engines and a newer engine in CI. The Compose specification says a fixed address needs a range set in the file, and the Docker change that allows it restored an accident as a bug fix, so nothing promises the behaviour stays.
+- **Setting the range on the existing network.** It works on every engine and is what other platforms do for a network they create. Every installed app already has that network, and Compose replaces a network whose range changes. It can't remove one while Your Space's Caddy is attached, so each app would have been stopped while its network was detached from Caddy, replaced and attached again, with the app unreachable if that failed part way.
+
+What the decision costs is one more network for each app, two network interfaces in every app container, a pool of ranges that Your Space owns for good, and one restart of an app's containers at its first apply after the change. A pool that overlaps the owner's own network does no harm to the machine, because a sealed network in Docker's isolated gateway mode puts no address and no route on it. The one harmful case is a machine whose own DNS server has an address inside an app's range, and the pool setting is the remedy.
+
+Established projects that reserve an address for an infrastructure container, such as Home Assistant Supervisor, Runtipi, Umbrel, Cloudron and Kubernetes, all set the range themselves, so the pattern is common. No project that was read carries the resolver on a second network, so that placement is this project's own variation. A spike on Docker Engine 28.0.4, 28.3.3 and 29 and on installed apps, including PinePods 0.9.2, is the evidence for it, and the [approved host lookups journey](https://github.com/your-space-ai/your-space/blob/main/specs/020-approved-host-lookups/spec.md) records it with the prior art.
+
+**Awaiting the owner's confirmation.** Three choices in that journey are recommendations and not yet decisions. They are that the responder runs in a container of its own from the unmodified CoreDNS image, that a refused lookup becomes an access request, and that an app installed earlier gets lookups at its next apply and not at an update of Your Space.
+
 ### Knowledge bases
 
 **Owner decisions, 2026-11-25.** Apps share files through knowledge bases: named volumes that belong
@@ -938,18 +955,10 @@ has no route out at all. Smokescreen was rejected because it publishes no image 
 clients by TLS certificate, and a custom proxy because it is security code to maintain. Squid uses
 about 16 MB of memory per app. See [research R3](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/research.md#r3-what-building-the-journey-showed).
 
-**Decision update (2026-11-27, direction accepted, not built):** An app must be able to look up the
-internet hosts approved for it. Today an app's sealed network resolves only container names, so an
-app that checks a URL's address before it fetches the URL can use none of its approved hosts. The
-fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed
-the same approved hosts as its egress proxy, that answers those names with their real addresses and
-answers every other name "no such name" without forwarding it. Opening DNS to every name was
-rejected, because lookups would then carry data out of the app. Requests still reach the internet
-only through the proxy. Until this is built, the statement above stands as it is. Four choices are
-still open, which are where the responder runs, whether a refused lookup becomes an access request,
-how the responder gets an address that doesn't change, and when apps installed earlier get lookups.
-The [approved host lookups journey](https://github.com/your-space-ai/your-space/blob/main/specs/020-approved-host-lookups/spec.md)
-gives the options and what was checked.
+**Decision update (2026-11-27 and 2026-11-30, decided, not built):** An app will be able to look up
+the internet hosts approved for it, through a responder of its own on a second sealed network. Until
+that is built, the statement above stands as it is. See
+[Approved host lookups](#approved-host-lookups) for the decision, the reasoning and the alternatives.
 
 **Decision update (2026-11-14):** An app reaches only the internet hosts approved for it. Its
 installation kit names starter hosts, the ones it needs to work at all; the install review lists

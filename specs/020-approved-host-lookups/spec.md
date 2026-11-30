@@ -2,12 +2,14 @@
 
 **Feature Branch**: `020-approved-host-lookups`
 
-**Created**: 2026-11-27. Revised 2026-11-30 against a real app and the current `main`.
+**Created**: 2026-11-27. Revised 2026-11-30 against a real app and the current `main`, and again the
+same day for the owner's decision on the resolver's address.
 
 **Status**: Draft. The direction is agreed. Each app gets a small DNS responder of its own, driven
 by the app's approved hosts, that answers those names and refuses every other name without
-forwarding it. Decisions 1 to 4 are open, and the [build plan](#build-plan) follows the
-recommendation for each.
+forwarding it. The owner decided decision 3 on 2026-11-30. Decisions 1, 2 and 4 are recommendations
+that await the owner's confirmation when this specification merges, and the
+[build plan](#build-plan) follows them.
 
 **Input**: The owner, on 2026-11-27, after an app that looks a host name up before it fetches the
 URL could use none of its approved hosts, because its sealed network resolves only container names.
@@ -54,22 +56,25 @@ kit's starter hosts and on the app's page for every other host.
 - **Advanced.** The app's services list gains the lookup service beside the outbound proxy, with its
   state, logs and limits.
 - **Apps installed earlier.** An app installed before this change gets lookups the next time it is
-  restarted or changed, and its page says so until then (decision 4). An app on a Docker Engine
-  older than 29.0.4 keeps working as it does today, and its page says which engine lookups need
-  (decision 3).
+  restarted or changed, and its page says so until then (decision 4). That first time restarts the
+  app's containers once and keeps its data.
+- **Every supported engine.** Lookups work the same on every Docker Engine and Compose version Your
+  Space supports. There is no setting for the owner unless the address range Your Space uses for
+  lookups collides with the machine's own DNS server, which
+  [section 5](#5-an-address-that-doesnt-change) covers.
 
 ## Decisions
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| 1 | Where does the responder run? | In a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The other options are an `ys-egress` image that Your Space builds with a DNS server added, and a container that shares `ys-egress`'s network. See [section 1](#1-where-the-responder-runs). |
-| 2 | Does a refused lookup become an access request? | Yes, merged with the proxy's refusals. In the real app checked here, an unapproved feed host was refused at the lookup and never reached the proxy, so without this the owner would never be shown the host to approve. See [section 2](#2-refused-lookups-become-access-requests). |
-| 3 | How does the responder get an address that doesn't change? | Take the last usable address of the range Docker already picked for the app's network, which changes nothing about an existing network. Docker allows that from Engine 29.0.4 and refused it here on 28.3.3, the current minimum, so on an older engine the app keeps today's behaviour and its page says so. The other option sets the range in the app's Compose file, which works on every supported engine and replaces every existing app's network once. GitHub's hosted runners ship Engine 28.0.4 today, so with the recommendation the end-to-end check needs a newer engine installed in its job. See [section 5](#5-an-address-that-doesnt-change). |
-| 4 | When do apps installed before this change get lookups? | At the app's next apply for any reason, such as a restart, a settings change or a host approval. That apply restarts the app's own containers once. The other option applies every app once after an update of Your Space, which restarts every app at the update. See [section 6](#6-apps-installed-before-this-change). |
+| # | Question | Answer | State |
+| --- | --- | --- | --- |
+| 1 | Where does the responder run? | In a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The other options are an `ys-egress` image that Your Space builds with a DNS server added, and a container that shares `ys-egress`'s network. See [section 1](#1-where-the-responder-runs). | Recommended. Awaits the owner's confirmation at merge. |
+| 2 | Does a refused lookup become an access request? | Yes, merged with the proxy's refusals. In the real app checked here, an unapproved feed host was refused at the lookup and never reached the proxy, so without this the owner would never be shown the host to approve. See [section 2](#2-refused-lookups-become-access-requests). | Recommended. Awaits the owner's confirmation at merge. |
+| 3 | How does the responder get an address that doesn't change? | Each app gets a second sealed network whose address range Your Space sets in the app's Compose file. `ys-dns` sits on it at a fixed address, and every app service joins it. The app's existing network is left exactly as it is. Two alternatives were considered and set aside, which are a fixed address inside the range Docker picked for the existing network (option A) and setting the range on the existing network (option B). See [section 5](#5-an-address-that-doesnt-change). | Decided by the owner, 2026-11-30, after the [spike](#the-second-network-on-three-engines-2026-11-30). |
+| 4 | When do apps installed before this change get lookups? | At the app's next apply for any reason, such as a restart, a settings change or a host approval. That apply restarts the app's own containers once. The other option applies every app once after an update of Your Space, which restarts every app at the update. See [section 6](#6-apps-installed-before-this-change). | Recommended. Awaits the owner's confirmation at merge. |
 
 ## What Exists Today
 
-Checked against `main` at `302986a` (2026-11-30).
+Checked against `main` at `302986a` (2026-11-30). `main` at `99eb4ee`, which the second round of checks ran on, changes none of it.
 
 - **Sealed network.** Each app is a Compose project whose services are only on its `app` network.
   That network is `internal`, in Docker's isolated gateway mode, with an address range Docker picks
@@ -135,62 +140,169 @@ is a separate approval because approvals are exact names.
 
 The hand-set resolver in that check also showed why app services must keep Docker's resolver for
 service names. Asked directly, a responder on both networks answered `ys-egress` with its address
-on the egress network, which the app can't reach. [Section 4](#4-how-apps-use-it) avoids that.
+on the egress network, which the app can't reach. [Section 4](#4-how-apps-use-it) avoids that. This
+first run pointed the PinePods container at a throwaway responder by hand. The
+[later run](#installed-apps-moved-to-the-second-network-2026-11-30) repeats it with the design
+itself.
 
-### The design on throwaway projects (2026-11-30, Engine 29.6.2)
+### The second network on three engines (2026-11-30)
 
-Throwaway Compose projects shaped like an app's, with an internal network in isolated gateway mode
-and a normal egress network. The first table is the recommended path of decision 3, run as one
-project with the runtime image's Compose v5.8.0 and no range in the file.
+This is the spike for decision 3. A throwaway Compose project shaped like an app's ran inside three
+disposable engines. Each had the app's sealed network with a range Docker picked, a second sealed
+network with the range `10.201.7.0/27` set in the file and its lower half for Docker to hand out,
+`ys-dns` on the second network at `10.201.7.30` and on a normal egress network, two app services on
+both sealed networks with `dns` set to that address, and a stand-in for the proxy on the first
+sealed network and the egress network. The engines were Docker Engine 28.3.3 with Compose 2.39.2
+and with Compose 2.26.0, which are the supported minimums, Engine 28.0.4 with Compose 2.35.0, which
+is what GitHub's hosted runners ship, and Engine 29.10.0 with Compose 5.7.1. Every row below held
+on all three engines unless it names the engines it ran on. The run with Compose 2.26.0 covered
+the first four rows.
 
 | Check | Result |
 | --- | --- |
-| `docker compose create ys-egress` with the app's file as it is today | Compose creates both networks and the proxy's container, and Docker picks the app network's range. |
-| `up` with the full file, which adds `ys-dns` at the last usable address of that range and `dns`, `dns_search` and `depends_on` on the app services | The network and the proxy's container are kept. `ys-dns` starts at that address, and each app container is created once with the resolver already set. A second `up` changes nothing. |
-| The app service's `resolv.conf` | It still names 127.0.0.11 and has no `search` line. |
-| Lookups from the app service, with the Corefile of [section 3](#3-what-the-responder-answers) as an inline Compose config in CoreDNS 1.15.0 as user 65532 with every capability dropped but `NET_BIND_SERVICE`, 32 MB of memory and 0.1 CPU | `db` and `ys-egress` resolve to their addresses on the app's network. An approved name answers in either letter case with its real addresses. A subdomain of an approved name and an unapproved name get `NXDOMAIN`. A TXT lookup of an approved name gets an empty answer. |
-| A direct connection from the app service to a public address | Still fails with "Network unreachable". |
-| `ys-dns` stopped, then started | While it is stopped, outside lookups fail and service names still resolve. Nothing falls back to another resolver. It comes back at the same address. |
+| `up` with the fixed address on the network whose range the file sets | Every service starts and `ys-dns` is at `10.201.7.30`. |
+| The app service's `resolv.conf` and routes | It names 127.0.0.11 and has no `search` line. The only routes are the two sealed ranges, with no default route. |
+| Service names from an app service | `db` and `ys-egress` resolve to their addresses on the app's first network, and a connection to each answers. |
+| Outside names from an app service | An approved name answers in either letter case with its real addresses. A subdomain of an approved name and an unapproved name get `NXDOMAIN`, and each refused name is in the responder's log. A TXT lookup of an approved name gets an empty answer. |
+| A way out or to the host | A direct connection to a public address fails with "Network unreachable". Neither sealed network's bridge has an address on the host, and the host has no route for the second network's range. |
+| `ys-dns` recreated alone | It comes back at the same address, the app container is kept, and lookups work again without touching the app. |
+| The app service restarted (Engine 28.3.3 and 29.10.0) | Lookups work as before. |
+| The engine restarted (Engine 28.3.3 and 29.10.0) | Every container comes back and `ys-dns` is at the same address. On Engine 28.3.3 another container came back at a different address on the first network, which is why the responder needs a fixed one. |
+| A second `up` (Engine 28.3.3 and 29.10.0) | Nothing is created or recreated. |
+| Another network on the same range | Docker refuses it as overlapping. |
+| The full file applied to a running project of the earlier shape while another network holds the range (Engine 29.10.0) | Compose fails to create the second network and stops there. The running containers are the same containers, still running. |
+| The second network made without the isolated gateway mode (Engine 29.10.0) | Its bridge gets an address on the host, and a container on it reaches a service the host listens on at that address. With the isolated mode the same connection fails. The second network must use the same mode as the first. |
+| A sealed, isolated network on a range the host already routes (Engine 29.10.0) | Docker accepts it and adds no route, and the host keeps its connection. Docker does not check a range set in a file against the host's own routes. |
 
-The second table holds the checks around that path.
+### Installed apps moved to the second network (2026-11-30)
+
+A new installation of the canary build `0.1.0-alpha.1.canary.20261130.35`, which is `main` at
+`99eb4ee`, on Docker Engine 29.6.2 on Linux arm64. PinePods 0.9.2 was installed as above with its
+feed's hosts approved, and so was a fixture app with a one-time service that counts its runs in a
+volume and a web service that waits for it. Both were installed as `main` installs apps today. The
+change was then applied by hand, because no build of it exists. A script took the Compose file the
+runtime had written for each app, added the second network with a `/24` range, `ys-dns` at its last
+usable address and the settings of [section 4](#4-how-apps-use-it), and ran `up` with the runtime
+image's own Compose v5.8.0, leaving out a finished one-time service whose container still matched
+the earlier definition, as [section 6](#6-apps-installed-before-this-change) specifies.
 
 | Check | Result |
 | --- | --- |
-| Adding a service at a fixed address to a running project whose network has a range Docker picked, with Compose v5.2.0 and v5.8.0 | Compose starts the service at that address and leaves the network and the running container as they were. |
-| The same on Docker Engine 28.3.3 with Compose 2.39.2, on a network created since the engine started | Docker refuses it with "user specified IP address is supported only when connecting to networks with user configured subnets". |
-| The addresses Docker hands out on such a network | The lowest free address each time, so the last usable address stays free until the network is full. |
-| The same lookups with the range set in the file (`ipam` with a subnet and a lower half for Docker to hand out), with Compose v5.2.0 | The same answers, and refused names are logged. This is the other option of decision 3 for a new project. |
+| The first apply, for both apps | Each app container is recreated once. The app's first network keeps its identity and its range, Your Space's Caddy keeps the same attachment to it and still reaches the app, and the proxy's container is not touched. |
+| The one-time service | Its definition's hash changes with the additions, so Compose alone would run it again. Left out as section 6 specifies, it stays finished and its counter stays at one, through that apply and a second one. |
+| A second apply | Nothing is recreated. |
+| PinePods with no hand-set resolver | Service names resolve to the first network, an approved feed host resolves to its real addresses, and a direct connection out fails. The feed is added, 355 episodes are imported, and one episode downloads as a 26 MB file through the four redirect hosts, each a tunnel in the proxy's log. |
+| A feed on a host that is not approved | PinePods answers 400 at once with "Name does not resolve". The refused name is in the responder's log and not in the proxy's. |
+| That host approved afterwards | Only the proxy and `ys-dns` are recreated, `ys-dns` keeps its address, the PinePods container is kept, and the feed is added. |
+| The responder's memory | About 8 MB of its own. `docker stats` read up to 31 MB of the 32 MB limit, because it counts cached file pages the kernel takes back when it needs them. The responder was never restarted or killed for memory. |
+| The `local` log driver with one file | Docker refuses to start the container, because that driver compresses rotated files and needs at least two. The first apply of the script failed there and left the app's new containers created and not started, as any failed apply does. With two files it works. |
 
-Docker's release notes give the engine versions. Engine 29.0.4 and every later release "allow
-creation of a container with a specific IP address when its networks were not configured with a
-specific subnet" ([moby#51583](https://github.com/moby/moby/pull/51583)). That change's description
+### What was not checked
+
+- A Mac engine, which the build checks once before the change is released (FR-012).
+- Rootless Docker, a host firewall such as firewalld, and IPv6 on the second network.
+- An app whose machine uses a DNS server inside the range of the app's second network. The
+  reasoning in [section 5](#5-an-address-that-doesnt-change) says that app's lookups would fail,
+  and nothing was run to show it.
+- Many apps at once. Each app adds one more bridge, and no limit was looked for.
+- The engine restart ran only in the disposable engines, and not on the machine with the real
+  installation.
+- The engine on CircleCI's machine image was not established.
+
+### Checks for the alternatives to decision 3
+
+These checks were made for the two alternatives before the owner's decision, and they are kept
+because the comparison in section 5 rests on them.
+
+| Check | Result |
+| --- | --- |
+| Option A as one throwaway project on Engine 29.6.2 with Compose v5.8.0. `docker compose create ys-egress` made the networks, and `up` then added `ys-dns` at the last usable address of the range Docker had picked | The network and the proxy's container are kept, `ys-dns` starts at that address, and lookups behave as in the tables above. |
+| Option A on Docker Engine 28.3.3 with Compose 2.39.2, on a network created since the engine started | Docker refuses it with "user specified IP address is supported only when connecting to networks with user configured subnets". |
+| The addresses Docker hands out on a network | The lowest free address each time, so the last usable address stays free until the network is full. |
+| Option B, adding the range Docker had picked to an existing app's network in the file (2026-11-27, Engine 29.1.3, not run again) | Compose stops the app's containers, recreates the network on the same range, and starts the same containers again. |
+| The same, with a container from outside the project attached to the network, as Your Space's Caddy is (2026-11-27, not run again) | Compose stops the app's containers, then can't remove the network and leaves the app stopped. |
+
+Docker's release notes give the engine versions for option A. Engine 29.0.4 and every later release
+"allow creation of a container with a specific IP address when its networks were not configured with
+a specific subnet" ([moby#51583](https://github.com/moby/moby/pull/51583)). That change's description
 says the refusal often didn't apply on Engine 28 and older, where the engine copied a network's
-range into its configuration when it restarted. The refusal seen here on 28.3.3 was on a network
-made since the engine started. The report that change answers shows Engine 29.0.2 refusing it.
+range into its configuration when it restarted. The report that change answers shows Engine 29.0.2
+refusing it.
 
-### Earlier probes, not run again (2026-11-27, Engine 29.1.3, Compose v5.8.0)
-
-These came with the first draft. They matter mostly to the second option of decision 3.
+### Earlier probes of the responder (2026-11-27, Engine 29.1.3, Compose v5.8.0, not run again)
 
 | Check | Result |
 | --- | --- |
-| Adding the range Docker had picked to an existing app's network in the file (`ipam`) | Compose stops the app's containers, recreates the network on the same range, and starts the same containers again. The next `up` changes nothing. |
-| The same, with a container from outside the project attached to the network, as Your Space's Caddy is | Compose stops the app's containers, then can't remove the network and leaves the app stopped. |
-| A range already used by another network | Docker refuses it as overlapping. |
 | CoreDNS sharing `ys-egress`'s network (`network_mode: service:`) | It works, but recreating `ys-egress` alone leaves it answering on a network that's gone. |
 | CoreDNS with every capability dropped | It can't start. The image's binary needs `NET_BIND_SERVICE` in the bounding set. |
 | An inline Compose config in a `read_only` service | Compose refuses it, so the responder's root stays writable. CoreDNS writes nothing. |
 | CoreDNS's `view` plugin with `expr name() in ['a.example.com.', …]` | It matches exact names only. Double quotes in the expression break the Corefile, and single quotes work. |
-| A fixed address for the responder on a network whose range Docker picked | It worked with `docker run --ip`, and the draft recorded that Compose needed the range in the file. The checks above, on Engine 29.6.2, found that Compose starts the service without the range in the file. The earlier result was not reproduced, and how that check differed is not known. |
 
 Docker forwards from an internal network to a DNS server inside it since Engine 26.1.3
-([moby#47832](https://github.com/moby/moby/pull/47832)). No check ran on a Mac engine, and the build
-runs the end-to-end check there once before the change is released (FR-012). The other option of
-decision 3 was not run on Engine 28.3.3 here.
+([moby#47832](https://github.com/moby/moby/pull/47832)).
 
-CI's engines matter to decision 3. GitHub's hosted Ubuntu 24.04 runners, which run the Compose and
-Chromium checks on pull requests, ship Docker Engine 28.0.4 today. The engine on CircleCI's machine
-image was not established.
+## Prior Art
+
+Other projects were read for how they give an infrastructure container an address that doesn't
+change, and for how they pair a domain allow-list with DNS. Each link is pinned to a commit.
+
+**Projects that reserve an address define the range themselves.** None was found that reserves an
+address inside a range Docker picked.
+
+- Home Assistant Supervisor creates its network with a range it sets, tells Docker to hand out only
+  half of it, and puts its DNS plugin at a fixed address in the other half
+  ([const.py](https://github.com/home-assistant/supervisor/blob/3c77d3672b6b6df1417538d77710299295a82cfa/supervisor/const.py#L66-L70),
+  [network.py](https://github.com/home-assistant/supervisor/blob/3c77d3672b6b6df1417538d77710299295a82cfa/supervisor/docker/network.py#L193-L195)).
+  Its containers are created with that address as their DNS server
+  ([manager.py](https://github.com/home-assistant/supervisor/blob/3c77d3672b6b6df1417538d77710299295a82cfa/supervisor/docker/manager.py#L446-L449)).
+- Runtipi allocates a range for each app, by scanning the ranges Docker's networks and its own apps
+  already use, stores it with the app, and writes it into the app's Compose file
+  ([subnet-manager.service.ts](https://github.com/runtipi/runtipi/blob/e1ca0d72c14b61261104ae5c937cd443eb27c909/packages/backend/src/modules/network/subnet-manager.service.ts#L72-L114),
+  [compose.builder.ts](https://github.com/runtipi/runtipi/blob/e1ca0d72c14b61261104ae5c937cd443eb27c909/packages/backend/src/modules/docker/builders/compose.builder.ts#L219-L225)).
+  It pins no address inside the range.
+- Umbrel defines one network with a range and writes fixed addresses for its services
+  ([docker-compose.yml](https://github.com/getumbrel/umbrel/blob/1cd9cd68ca46854fbeb5fbe02d89edba984c3fa4/packages/umbreld/source/modules/apps/legacy-compat/docker-compose.yml#L12-L21)).
+  Cloudron defines one network, a part of it for Docker to hand out, and fixed addresses outside
+  that part ([constants.js](https://git.cloudron.io/platform/box/-/blob/d938281376bb821dc492f58a7d29f2d252a16e3c/src/constants.js#L42)).
+- Kubernetes derives the cluster DNS address from the service range the operator sets
+  ([k3s server.go](https://github.com/k3s-io/k3s/blob/9b575d910f0ac0052a199f8b86e0c6ccc7c22e47/pkg/cli/server/server.go#L379-L380),
+  [kubeadm constants.go](https://github.com/kubernetes/kubernetes/blob/ce9710e510979a14cdbe27f70fd695cf5a703db7/cmd/kubeadm/app/constants/constants.go#L679-L688)).
+
+**Docker's own documents tie a fixed address to a range the user sets.** The Compose specification
+says of `ipv4_address` that "the corresponding network configuration in the top-level networks
+section must have an `ipam` attribute with subnet configurations covering each static address"
+([spec.md](https://github.com/compose-spec/compose-spec/blob/6b3a2a93e77c30ded1aa8264307e74d1208a6eae/spec.md?plain=1#L1893-L1898)).
+Docker's CLI reference says that "one way to guarantee that the IP address is available is to
+specify an `--ip-range` when creating the network, and choose the static IP address(es) from outside
+that range"
+([network_connect.md](https://github.com/docker/cli/blob/2ca2ee70dcb304f61be9558818aa770f6b911dd4/docs/reference/commandline/network_connect.md?plain=1#L92-L97)).
+
+**The behaviour option A leans on began as an accident.** A fixed address on a range Docker picked
+worked on Engine 28 because of how the engine stored a network's range, stopped working in 29.0,
+and was restored in 29.0.4 as a bug fix with a test
+([moby#51583](https://github.com/moby/moby/pull/51583),
+[moby#51569](https://github.com/moby/moby/issues/51569)). The pull request describes it as something
+users did by inspecting or guessing the range.
+
+**A filtering resolver is the normal companion of a domain allow-list.** Cilium enforces its domain
+rules with a DNS proxy that sees every answer
+([layer3.rst](https://github.com/cilium/cilium/blob/8d5f0d24e0f6b5900a77937e9bbef35f2df01b20/Documentation/security/policy/layer3.rst#L447-L463)).
+StepSecurity's harden-runner puts a DNS proxy in front of a CI runner's containers and answers only
+allowed names with their real addresses
+([dnsconfig.go](https://github.com/step-security/agent/blob/7c29a9409b6586319880e44f5a3c81427fb55228/dnsconfig.go#L24-L49),
+[dnsproxy.go](https://github.com/step-security/agent/blob/7c29a9409b6586319880e44f5a3c81427fb55228/dnsproxy.go#L215-L235)).
+A design that leaves lookups of any name open leaves DNS itself as a way to carry data out.
+
+**What is ours.** No project that was read uses a second network to carry the resolver. Option C
+takes the common pattern, a range the platform sets with a fixed address inside it, and applies it
+to a new network beside the app's existing one so that the existing one is never replaced. That
+placement is this project's own variation, and the spike above is the evidence for it. Other
+projects may do the same without having been found.
+
+The projects that put the resolver at the bridge's own address on the host, such as Podman's
+aardvark-dns, can't be copied here, because a network in Docker's isolated gateway mode gives the
+bridge no address
+([port-publishing.md](https://github.com/docker/docs/blob/5fb731be8195bac20d63f145bec4b81205e7ece7/content/manuals/engine/network/port-publishing.md?plain=1#L186-L192)).
 
 ## 1. Where the Responder Runs
 
@@ -199,9 +311,10 @@ Each app gets a second Your Space service, `ys-dns`, beside `ys-egress`.
 - **Image.** The official CoreDNS image (`coredns/coredns`, a CNCF project, published for amd64,
   arm64 and more), run unmodified, with its digest looked up and stored with the app's images as
   Squid's is.
-- **Networks.** On `app` at an address that doesn't change ([section 5](#5-an-address-that-doesnt-change)),
-  and on `egress`, so it can ask the machine's resolver through Docker's resolver on that network.
-  Nothing else runs on `egress` but the two Your Space services.
+- **Networks.** On the app's second sealed network, `lookup`, at an address that doesn't change
+  ([section 5](#5-an-address-that-doesnt-change)), and on `egress`, so it can ask the machine's
+  resolver through Docker's resolver on that network. It is not on `app`. Nothing else runs on
+  `egress` but the two Your Space services.
 - **Limits.** 32 MB of memory and 0.1 CPU, user 65532 as the image sets, every capability dropped
   but `NET_BIND_SERVICE`, `no-new-privileges`, and restart `unless-stopped`.
 - **Configuration.** A Corefile Your Space writes from the approved hosts, given as an inline
@@ -209,7 +322,8 @@ Each app gets a second Your Space service, `ys-dns`, beside `ys-egress`.
   Corefile is built only from names that pass `HOST`, which allows letters, digits, hyphens and
   dots, so no name can change the file's meaning.
 - **Log.** With decision 2, only refused names are logged, and the log is capped with Compose
-  `logging`, so a chatty app can't fill the disk. Without it, `ys-dns` logs nothing.
+  `logging`, so a chatty app can't fill the disk. The `local` driver needs at least two files.
+  Without decision 2, `ys-dns` logs nothing.
 
 The owner asked about putting the responder inside `ys-egress`. That image has no DNS server, so it
 would mean an image Your Space builds and maintains for both processor types, against the decision
@@ -251,69 +365,125 @@ answers `NXDOMAIN` with a `template`.
 
 ## 4. How Apps Use It
 
-Every app service gets three settings.
+Every app service gets four additions.
 
+- Membership of the `lookup` network beside `app`, because Docker sends a container's lookups to its
+  DNS server from the container's own networks. It gets whatever address Docker hands it there.
 - `dns` with `ys-dns`'s address. Its `resolv.conf` keeps 127.0.0.11, so Docker still answers
-  container and service names itself with their addresses on the app's network, and forwards every
-  other name to `ys-dns`.
+  container and service names itself, and forwards every other name to `ys-dns`.
 - `dns_search` set to `.`, so the machine's search domains don't reach the app or turn one lookup
   into several refused names.
 - `depends_on` for `ys-dns` with `service_started`. The CoreDNS image has no shell, so it has no
   Docker healthcheck. A lookup in the moment before it listens fails, as a lookup does when any DNS
   server is briefly away, and what happens next is up to the app.
 
+Nothing else about a service's place on `app` changes. The interface keeps its alias there, Your
+Space's Caddy reaches it there, and the proxy is reached there. `ys-egress` and a published app's
+Caddy do not join `lookup`.
+
 A Compose file's own `dns`, `dns_search` and `dns_opt` stay dropped, as every setting outside the
-allowed list is. `ys-dns` joins the service names a Compose file may not use.
+allowed list is. `ys-dns` joins the service names a Compose file may not use, and `lookup` is a
+network name of Your Space's own.
 
 ## 5. An Address That Doesn't Change
 
 `dns` takes an address and not a name, so `ys-dns` needs the same address every time it is
-recreated. Decision 3 chooses between two ways to give it one.
+recreated, and after the engine restarts. The owner decided how on 2026-11-30.
 
-**Recommended. Use the range Docker picked.** `ys-dns` takes the last usable address of the app
-network's range.
+### The decision. A second sealed network with a range Your Space sets
 
-- **An app whose network exists** keeps it untouched. The runtime reads the range from the network
-  at each apply, so nothing new is stored.
-- **A new app, or one whose network is gone**, has Compose create the app's networks first, from the
-  same definition the final file has, and the runtime reads the range before it writes the address
-  into the file.
-- **Collisions.** Docker hands out the lowest free address, so the last one is free unless the
-  network is full. When Docker reports the address in use, the apply fails with a message that says
-  the app's network has no free address for the lookup service, and changes nothing else.
-- **Older engines.** Docker allows a fixed address on such a network from Engine 29.0.4. On an older
-  engine, the runtime leaves `ys-dns` and the three settings of section 4 out, so the app runs as it
-  does today, and the app's page says that looking up approved hosts needs Docker Engine 29.0.4 or
-  newer. The minimum engine for Your Space itself doesn't change.
-- **Why this one.** It never touches an existing network, and its cost shrinks by itself as older
-  engines go away. The other option's network handling stays in Your Space for good.
-- **CI.** GitHub's hosted runners ship Engine 28.0.4 today, so the end-to-end check installs Engine
-  29.0.4 or newer in its job. The journeys that run on the runner's own engine then show that an app
-  on an older engine still installs and runs as it does today.
+Each app's Compose project gets a second network, `lookup`, beside `app`.
 
-**The other option. Set the range in the file.** Your Space writes the network's range into the
-app's Compose file (`ipam`), limits the addresses Docker hands out to the lower half, and puts
-`ys-dns` at the top. This works on Engine 28.3.3. It costs a one-time replacement of every existing
-app's network. Compose stops the app to recreate the network, and can't remove the network while
-Your Space's Caddy is attached, so the runtime must disconnect Caddy, replace the network, and
-reconnect it. Before it stops anything it must check that the app's containers fit in the lower
-half, and a new app needs a free range found before its first start. Since Docker hands out the
-lowest free address, the lower half and its check may not be needed. The earlier draft specified
-this path, and its probes are kept above. It needs no engine check and runs on CI's engines as they
-are. It is a larger and riskier change, and it would be its own pull request in the build plan.
+- **Sealed like the first.** It is `internal` and in Docker's isolated gateway mode, exactly as
+  `app` is. Without that mode its bridge gets an address on the host and an app could reach
+  services the host listens on, as the spike showed.
+- **Its range is in the file.** Your Space writes the range into the app's Compose file with `ipam`,
+  which is what the Compose specification asks for with a fixed address.
+- **A fixed address at the top.** `ys-dns` takes the last usable address of the range. Docker hands
+  out only the lower half to the app's services (`ip_range`), so no container can take the
+  responder's address first. Home Assistant Supervisor reserves half of its network the same way.
+- **The existing network is not touched.** `app` keeps the range Docker picked, its containers'
+  aliases and Your Space's Caddy. Nothing detaches, replaces or re-creates it.
+
+### Planning the ranges
+
+- **The pool.** Your Space takes ranges from `10.201.0.0/16` by default. An installation setting,
+  `YS_LOOKUP_POOL`, names another pool for an owner whose machine already uses that one.
+- **The size.** Each app gets a `/24`. The lower `/25` is Docker's to hand out, which gives 126
+  addresses for the app's containers, and `ys-dns` is at the last usable address, such as
+  `10.201.7.254`. One size for every app keeps the allocation simple, and the default pool holds
+  256 apps. Every container of the app needs an address there, so a small range would turn away
+  apps with many services.
+- **An app whose `lookup` network exists** keeps its range. The runtime reads it from the network at
+  each apply, so nothing new is stored and the file never asks Compose to change the network.
+- **A new app, an app from before this change, or one whose network is gone** gets the lowest `/24`
+  of the pool that overlaps no range of any network Docker has. The runtime lists those ranges
+  before it writes the file. Runtipi allocates a range for each of its apps the same way.
+- **Two applies at once.** Docker refuses a network on a range another network holds, and Compose
+  then stops before it touches a container, as the spike showed. The runtime takes the next free
+  range and tries again, a few times at most.
+- **No free range.** The apply fails before it changes anything, and its message says that Your
+  Space found no free address range for the app's lookups and names the setting that chooses
+  another pool.
+- **Too many containers.** An app with more containers than the lower half holds is refused before
+  anything changes, with a message that says so.
+
+### The machine's own networks
+
+The runtime has no network and can't see the machine's routes, so it does not detect a pool that
+overlaps the owner's LAN or VPN. That overlap is mostly harmless, for three reasons the spike
+checked. The network puts no address and no route on the host, so the host's own traffic is
+unaffected. Docker accepts such a range. An app has no route to the LAN or the VPN in any case.
+
+One case does harm. `ys-dns` reaches the machine's resolver through the `egress` network. When the
+machine's DNS server has an address inside an app's `lookup` range, `ys-dns` would send its
+questions into the sealed network, and that app's outside lookups would fail. The proxy is not on
+`lookup` and is not affected. The install guide says this, and the remedy is the pool setting.
+This case was reasoned and not run.
+
+### Alternatives considered
+
+**Option A. A fixed address inside the range Docker picked for `app`.** It adds no network and no
+pool, and it leaves the existing network alone. It lost for three reasons. Docker allows it only
+from Engine 29.0.4 and refused it here on 28.3.3, so Your Space would need an engine check, a mode
+without lookups on older engines, a note on the app's page, and a newer engine installed in CI,
+whose runners ship 28.0.4. The Compose specification says a fixed address needs a range in the
+file, so nothing promises the behaviour stays. No project that was read does it, and Docker's
+change that allows it restored an accident as a bug fix.
+
+**Option B. Set the range on the existing `app` network.** It works on every supported engine and
+is the pattern Home Assistant Supervisor and others use for a network they create. It lost because
+the network already exists for every installed app. Compose replaces a network whose range changes,
+which stops the app, and it can't remove a network while Your Space's Caddy is attached, so the
+runtime would have to detach Caddy, replace the network and attach it again, and an apply that
+failed in between would leave the app unreachable. That is the riskiest step any option has.
+
+**What option C costs.** It is stated plainly so the trade is on record.
+
+- One more network, and so one more bridge on the machine, for each app.
+- Every app container has two network interfaces. `app` is the first. An app that picks an address
+  of its own to announce to its other services could pick the one on `lookup`, which those services
+  can also reach.
+- Your Space owns a pool of ranges for good, and the pool can overlap an owner's network in the one
+  harmful way described above. Option A had no pool.
+- An app's containers are recreated once at its next apply. Options A and B cost the same.
+- It is this project's own variation. The pattern of a range the platform sets with a fixed address
+  in it is common, and carrying the resolver on a second network was not found elsewhere.
 
 ## 6. Apps Installed Before This Change
 
-Adding the three settings of section 4 changes every app service's definition, so the first apply
-after the change recreates the app's own containers once. That is a restart of the app and keeps its
-data. Two rules make it safe.
+The additions of section 4 change every app service's definition, so the first apply after the
+change creates the `lookup` network and recreates the app's own containers once. That is a restart
+of the app and keeps its data. Two rules make it safe, and the spike checked both on installed
+apps.
 
 - **Finished one-time services stay finished.** A service that ran once and finished successfully,
   and whose definition differs from the one it ran with only by what this change adds, is left out
   of `up` as it is today. The runtime compares the container's hash with the hash of the definition
   both with and without the additions. A real change to the service's own settings still runs it
   again, as today.
-- **Nothing else moves.** The app's network, volumes and other Your Space services stay as they are.
+- **Nothing else moves.** The app's `app` network keeps its identity and its range, Your Space's
+  Caddy stays attached to it, and the proxy's container and the app's volumes stay as they are.
 
 Decision 4 chooses when that first apply happens. The recommendation is to leave it to the app's
 next apply for any reason, and to say on the app's page until then that restarting the app turns on
@@ -334,7 +504,8 @@ because the proxy refuses the host.
 `ys-dns` joins it wherever Your Space names its own services. Those places are the reserved service
 names refused in a Compose file, the container role (`egress`, `publish`, and now `dns`), the
 services whose logs and limits the app page shows, the services `up` names when it leaves out a
-finished one-time service, and removal. The role matters for more than display, because a container
+finished one-time service, and removal. Removing an app removes its `lookup` network with its other
+networks, which frees the range. The role matters for more than display, because a container
 without a role counts as the app itself when Your Space decides whether the app is running.
 
 ## User Scenarios
@@ -357,19 +528,20 @@ without a role counts as the app itself when Your Space decides whether the app 
 
 ## Requirements
 
-- **FR-001**: Every app on Docker Engine 29.0.4 or newer runs `ys-dns` (section 1) from the CoreDNS
-  image, pinned by digest like the egress image. An app installed before the change gets the digest
+- **FR-001**: Every app, on every supported Docker Engine and Compose version, runs `ys-dns`
+  (section 1) from the CoreDNS image, pinned by digest like the egress image. An app installed before the change gets the digest
   looked up and stored at its next apply.
 - **FR-002**: `ys-dns` answers A and AAAA lookups of each approved host, matched exactly and in any
   letter case, with the machine resolver's answer unchanged, and other types of those names with an
   empty answer.
 - **FR-003**: `ys-dns` answers every other name `NXDOMAIN` without forwarding it.
 - **FR-004**: Every app service resolves outside names through `ys-dns` (section 4) and still
-  resolves the app's service and container names to addresses on the app's network. No app service
-  gets a route out, a DNS server outside the app, or the machine's search domains.
-- **FR-005**: `ys-dns` keeps one address on the app's network for as long as the network lives
-  (section 5, decision 3). Giving it that address never stops or recreates an app's containers by
-  itself.
+  resolves the app's service and container names to addresses it can reach. No app service gets a
+  route out or to the host, a DNS server outside the app, or the machine's search domains.
+- **FR-005**: Each app has a second sealed network, in the same gateway mode as the first, whose
+  range Your Space sets in the file. `ys-dns` keeps the last usable address of that range through
+  its own recreation, an app restart and an engine restart (section 5, decision 3). The app's first
+  network is never replaced, and Your Space's Caddy is never detached from it, to make this work.
 - **FR-006**: Approving or removing a host changes what `ys-dns` answers in the same apply that
   changes Squid, without recreating the app's own containers. The one exception is an app installed
   before the change, whose first apply recreates them once, whatever started it (section 6).
@@ -382,58 +554,72 @@ without a role counts as the app itself when Your Space decides whether the app 
 - **FR-010**: A one-time service that finished before the change doesn't run again because of the
   change (section 6).
 - **FR-011**: The install guide's internet access paragraph says an app can look up the hosts
-  approved for it and no others, and names the engine version that needs. A decision record
-  supersedes the 2026-11-14 one where it says apps resolve only container names. The architecture
+  approved for it and no others, and names the pool setting and the one case that needs it. The
+  decision record's entry is updated from decided to built, and it supersedes the 2026-11-14 one
+  where it says apps resolve only container names. The architecture
   overview and the DeepWiki page plan name the new service.
 - **FR-012**: Tests cover the Corefile for no hosts, several hosts and mixed case, the adapted
-  Compose file (`dns`, `dns_search`, `ys-dns`'s address, labels and limits), the engine too old for a
-  fixed address, and refused-lookup access requests. An end-to-end check in CI, on Engine 29.0.4 or
-  newer, shows that an app service resolves an approved host and a service name, gets `NXDOMAIN` for
-  an unapproved one, and still can't connect directly out. The same end-to-end check runs once on a Mac engine
+  Compose file (the `lookup` network and its range, `dns`, `dns_search`, `ys-dns`'s address, labels
+  and limits), the choice of a range beside taken ones, no free range, too many containers, and
+  refused-lookup access requests. An end-to-end check in CI, on the engines CI already has, shows
+  that an app service resolves an approved host and a service name, gets `NXDOMAIN` for an
+  unapproved one, and still can't connect directly out. The same end-to-end check runs once on a Mac engine
   before the change is released.
-- **FR-013**: A test exercises an app with a finished one-time service that increments a persistent
-  counter and a running service that depends on it. The counter stays at one through the first apply
-  after the change and the next ordinary apply. A real change to the one-time service's command
+- **FR-013**: A test exercises an app from before the change, with a finished one-time service that
+  increments a persistent counter and a running service that depends on it. The counter stays at one
+  through the first apply after the change and the next ordinary apply, and the app's first network
+  and Caddy's attachment to it are the same before and after. A real change to the one-time service's command
   runs it again.
-- **FR-014**: Acceptance repeats the PinePods check above on an installation built from `main` with
-  no hand-set resolver. A feed on an approved host is added, an episode downloads, and an unapproved
+- **FR-014**: Acceptance repeats the PinePods check above on an installation built from `main`, with
+  the change applied by Your Space itself and not by hand. A feed on an approved host is added, an episode downloads, and an unapproved
   feed host shows up as an access request.
+- **FR-015**: The range comes from a pool the owner can change, overlaps no range of any network
+  Docker has, and is kept for as long as the network lives. When no range is free, or the app has
+  more containers than the range gives it, the apply fails before it changes anything and says why
+  (section 5).
+- **FR-016**: The code that writes the second network and the fixed address carries a comment, in
+  plain complete sentences, that says what it does and why this approach was chosen over a fixed
+  address in the range Docker picked and over replacing the app's existing network. The comment
+  points to [Approved host lookups](../../docs/architecture/decisions.md#approved-host-lookups) in
+  the decision record. The code that picks the range carries a comment that says where the pool and
+  the size come from and what happens when no range is free.
 
 ## Build Plan
 
 The build is four pull requests, in this order. Each merges by itself and leaves `main` working, and
-each is small enough to review in one sitting. The plan follows the recommendation for each
-decision, and each entry says what changes if a decision goes the other way. The next one starts
-only after the one before it has merged.
+each is meant to be reviewed in one sitting. The plan follows decision 3 as decided and the
+recommendation for decisions 1, 2 and 4, and each entry says what changes if one of those three goes
+the other way. The next one starts only after the one before it has merged.
 
 ### 1. Apps look up their approved hosts
 
-- **Goal.** An app started or applied on Docker Engine 29.0.4 or newer resolves its approved hosts
-  and nothing else. This is the behaviour of sections 1 and 3 to 8, without the refusal log and
+- **Goal.** An app started or applied resolves its approved hosts and nothing else, on every
+  supported engine. This is the behaviour of sections 1 and 3 to 8, without the refusal log and
   access requests of section 2.
-- **Includes.** The Corefile written from the approved hosts. The `ys-dns` service in the adapted
-  file with its image pin, limits, address and config label. The three settings on every app
-  service. The network created before the address is read. The older engine, where the app runs as
-  today. The `dns` role in the runtime, the server and the web client, so the lookup service shows
-  in the app page's Advanced list and never counts as the app running. The reserved service name.
-  The rule that keeps finished one-time services finished. The install guide paragraph, the decision
-  record, the architecture overview and the DeepWiki page plan.
-- **Size.** This is the largest of the four. The role and the one-time service rule can't move to a
-  later pull request, because without the role a running `ys-dns` makes a stopped app count as
-  running, and without the rule the first apply runs finished migrations again.
+- **Includes.** The Corefile written from the approved hosts. The `lookup` network in the adapted
+  file, sealed like `app`, with its range. The choice of that range from the pool, the pool setting,
+  and the two refusals when no range is free or the app has too many containers. The `ys-dns`
+  service with its image pin, limits, fixed address and config label. The four additions on every
+  app service. The `dns` role in the runtime, the server and the web client, so the lookup service
+  shows in the app page's Advanced list and never counts as the app running. The reserved service
+  name. The rule that keeps finished one-time services finished. The comments FR-016 asks for. The
+  install guide paragraph, the decision record's entry, the architecture overview and the DeepWiki
+  page plan.
+- **Size.** This is the largest of the four, and it can't be cut further without leaving `main`
+  half-wired. The range is needed before the network can be written. Without the role, a running
+  `ys-dns` makes a stopped app count as running. Without the one-time service rule, the first apply
+  runs finished migrations again. Its commits follow that order, so a reviewer can read the range
+  choice, the adapted file, and the rule one after another.
 - **Leaves for later.** Reading refused lookups (pull request 2). Any new text on the app's page
   (pull request 3). The Mac engine run and the PinePods acceptance (pull request 4).
 - **Existing and new apps.** A new app gets lookups at install. An existing app is untouched until
-  its next apply, which restarts its containers once and leaves its finished one-time services
-  alone. On an older engine both run exactly as today.
-- **Verified by.** Unit tests for the Corefile and the adapted file, the one-time service test of
-  FR-013, and the end-to-end check of FR-012 in a CI job that installs Engine 29.0.4 or newer. The
-  existing journeys on the runner's own, older engine show that apps there run as today.
-- **Depends on.** This specification, with decisions 1, 3 and 4 settled.
-- **If a decision goes the other way.** With decision 3's other option, this pull request sets the
-  range in the file for new apps only and needs no engine check, and a second pull request right
-  after it carries the one-time network replacement for existing apps with its Caddy handling. With decision
-  4's other option, the once-per-app apply after an update is added in pull request 3.
+  its next apply, which adds its second network, restarts its containers once and leaves its
+  finished one-time services, its first network and Caddy's attachment alone.
+- **Verified by.** Unit tests for the Corefile, the adapted file and the range choice, the test of
+  FR-013, and the end-to-end check of FR-012 on CI's own engines, with no engine installed for it.
+- **Depends on.** This specification, with decisions 1 and 4 confirmed.
+- **If a decision goes the other way.** With decision 4's other option, the once-per-app apply after
+  an update is added in pull request 3.
 
 ### 2. Refused lookups become access requests
 
@@ -445,23 +631,27 @@ only after the one before it has merged.
 - **Leaves for later.** Nothing of this journey. Approving a host with its subdomains is other
   work.
 - **Existing and new apps.** `ys-dns` is recreated once at the app's next apply, because its
-  Corefile gains the log line. The app's own containers keep running.
+  Corefile gains the log line. It keeps its address, and the app's own containers keep running.
 - **Verified by.** Unit tests for parsing and merging, and an end-to-end check that a lookup of an
   unapproved host appears as a request and that approving it makes the lookup answer.
 - **Depends on.** Pull request 1. Dropped if decision 2 is no.
 
 ### 3. Tell the owner when an app isn't using lookups yet
 
-- **Goal.** The owner of an app that can't look up its approved hosts yet can see why and what to
-  do.
-- **Includes.** Whether an app's containers have the lookup service, reported by the runtime. One
-  line in the app's internet access section, either that restarting the app turns lookups on or
-  that lookups need Docker Engine 29.0.4 or newer. The same note in `your-space engine check`.
+- **Goal.** The owner of an app installed before the change can see that it doesn't look up its
+  approved hosts yet, and what to do.
+- **Includes.** Whether an app's containers have the lookup service, reported by the runtime and
+  passed on by the server. One line in the app's internet access section that says restarting the
+  app turns lookups on, with the restart beside it. The line goes away once the app has been
+  applied.
+- **Size.** This is the smallest of the four. It stays apart from pull request 1 because it is the
+  only one that changes what the owner reads, and it depends on decision 4.
 - **Leaves for later.** Nothing of this journey.
 - **Existing and new apps.** No app's containers change.
 - **Verified by.** Server and web tests for both states, and a browser journey that installs an
   app, sees no note, and sees the note for an app without the service.
-- **Depends on.** Pull request 1.
+- **Depends on.** Pull request 1. With decision 4's other option it carries the once-per-app apply
+  after an update, and the note covers only the time until that apply has run.
 
 ### 4. Acceptance on a real app and a second engine
 
@@ -487,6 +677,7 @@ only after the one before it has merged.
   https://github.com/madeofpendletonwool/PinePods/blob/0.9.2/deployment/docker/compose-files/docker-compose-postgres/docker-compose.yml
 - Docker Engine 26.1 release notes, on forwarding to a DNS server inside an internal network, at
   https://docs.docker.com/engine/release-notes/26.1/ and https://github.com/moby/moby/pull/47832
+- The projects and documents under [Prior Art](#prior-art), each linked there at a pinned commit.
 - Docker Engine 29 release notes, on a fixed address on a network with no configured subnet
   (29.0.4), at https://docs.docker.com/engine/release-notes/29/ and
   https://github.com/moby/moby/pull/51583
