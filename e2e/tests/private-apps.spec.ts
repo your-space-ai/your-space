@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { evidence } from "./helpers/evidence.ts";
+import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { composeWithInput, createOwner, logs, resetStack, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -72,7 +72,8 @@ test("the owner installs kits whose Compose file is in a private repository", as
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-app.space.localhost", { timeout: 30_000 });
   }
-  await evidence(page, testInfo, "015-private-app-open");
+  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
+  await evidence(page, testInfo, "015-private-app-open", { mask: [APP_PANE] });
 
   // A private kit naming a Compose file in another private repository: both are labelled, with the line.
   await review(page, PRIVATE_KIT);
