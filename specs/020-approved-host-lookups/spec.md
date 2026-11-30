@@ -211,6 +211,9 @@ last one.
 - An app whose machine uses a DNS server inside the range of the app's second network. The
   reasoning in [section 5](#5-an-address-that-doesnt-change) says that app's lookups would fail,
   and nothing was run to show it.
+- An app moved to a new pool after the owner changes the setting. An earlier probe showed Compose
+  replacing a network whose range changed when nothing outside the project was attached, and the
+  second network was not put through it.
 - Many apps at once. Each app adds one more bridge, and no limit was looked for.
 - The engine restart ran only in the disposable engines, and not on the machine with the real
   installation.
@@ -424,8 +427,14 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   such as `10.201.7.254`. One size for every app keeps the allocation simple, and the default pool holds
   256 apps. Every container of the app needs an address there, so a small range would turn away
   apps with many services.
-- **An app whose `lookup` network exists** keeps its range. The runtime reads it from the network at
-  each apply, so nothing new is stored and the file never asks Compose to change the network.
+- **An app whose `lookup` network exists** keeps its range while that range lies inside the pool.
+  The runtime reads it from the network at each apply, so nothing new is stored and the file never
+  asks Compose to change the network.
+- **After the owner changes the pool,** an app whose range lies outside the new pool gets a new
+  range from it at its next apply. Compose then replaces the `lookup` network, which restarts the
+  app's containers once. Nothing from outside the app is attached to that network, so Compose can
+  replace it where it could not replace `app`. Restarting the app is therefore the whole recovery
+  for an owner who had to change the pool.
 - **A new app, an app from before this change, or one whose network is gone** gets the lowest `/24`
   of the pool that overlaps no range of any network Docker has. The runtime lists those ranges
   before it writes the file. Runtipi allocates a range for each of its apps the same way.
@@ -448,8 +457,9 @@ unaffected. Docker accepts such a range. An app has no route to the LAN or the V
 One case does harm. `ys-dns` reaches the machine's resolver through the `egress` network. When the
 machine's DNS server has an address inside an app's `lookup` range, `ys-dns` would send its
 questions into the sealed network, and that app's outside lookups would fail. The proxy is not on
-`lookup` and is not affected. The install guide says this, and the remedy is the pool setting.
-This case was reasoned and not run.
+`lookup` and is not affected. The install guide says this. The remedy is to set another pool and
+restart the app, which moves it to a range in the new pool as described above. This case, and the
+move to a new pool, were reasoned and not run.
 
 ### Alternatives considered
 
@@ -584,7 +594,9 @@ without a role counts as the app itself when Your Space decides whether the app 
   the change applied by Your Space itself and not by hand. A feed on an approved host is added, an episode downloads, and an unapproved
   feed host shows up as an access request.
 - **FR-015**: The range comes from a pool the owner can change, overlaps no range of any network
-  Docker has, and is kept for as long as the network lives. When no range is free, or the app has
+  Docker has, and is kept for as long as the network lives and the range lies inside the pool. After
+  the pool changes, an app's next apply moves it to a range in the new pool, and a test covers that
+  move. When no range is free, or the app has
   more containers than the range gives it, the apply fails before it changes anything and says why
   (section 5).
 - **FR-016**: The code that writes the second network and the fixed address carries a comment, in
