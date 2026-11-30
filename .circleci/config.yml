@@ -635,7 +635,8 @@ workflows:
           requires:
             - journeys-chromium
   # Every push to main: the journeys in Chromium, and on the first push of each day (UTC) in
-  # Firefox and WebKit too, so a bug only those browsers show turns up within a day of the merge.
+  # Firefox and WebKit too, so a bug only those browsers show turns up with the next day's first
+  # merge.
   # Start all three on a branch, or on main whatever the day, by triggering a pipeline with
   # all-browsers set to true. Each browser is its own job, so they run at the same time.
   e2e-all-browsers:
