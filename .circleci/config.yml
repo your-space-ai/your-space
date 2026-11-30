@@ -322,8 +322,9 @@ jobs:
             specs=$(ls tests | grep '[.]spec[.]ts$' |
               circleci tests split --split-by=timings --timings-type=classname | sed 's|^|tests/|')
             if [ -z "$specs" ]; then
-              echo "There are more machines than spec files, so this one has nothing to run."
-              exit 0
+              # It would pass with nothing run, and Argos would wait for a part that never comes.
+              echo "This machine got no spec files: the job has more machines than spec files." >&2
+              exit 1
             fi
             echo "$specs"
             # shellcheck disable=SC2086
