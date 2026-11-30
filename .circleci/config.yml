@@ -508,7 +508,8 @@ workflows:
       or:
         - equal: [main, << pipeline.git.branch >>]
         - << pipeline.parameters.all-browsers >>
-        - << pipeline.event.github.pull_request.draft >>
+        # Only the value true: anything else runs, and the job's own check stops a draft.
+        - equal: [true, << pipeline.event.github.pull_request.draft >>]
     jobs:
       - journeys:
           name: journeys-chromium
@@ -544,7 +545,8 @@ workflows:
             - journeys-firefox
             - journeys-webkit
   arm64:
-    unless: << pipeline.event.github.pull_request.draft >>
+    unless:
+      equal: [true, << pipeline.event.github.pull_request.draft >>]
     jobs:
       - check-arm64
   # The Arm browser tests are slow, so they run after a merge to main rather than on every pull
