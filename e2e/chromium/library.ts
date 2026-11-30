@@ -1,6 +1,5 @@
-// Where the tests' setup builds the library that Chromium loads (README.md), per user, so two
-// people on one machine don't share a file.
-import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+// Where the tests' setup builds the library that Chromium loads (README.md): in this checkout, which
+// only its owner writes to, not in a folder that other accounts on the machine share.
+import { fileURLToPath } from "node:url";
 
-export const NO_ROUTE_NETLINK = join(tmpdir(), `ys-e2e-no-route-netlink-${userInfo().uid}.so`);
+export const NO_ROUTE_NETLINK = fileURLToPath(new URL(".build/no-route-netlink.so", import.meta.url));

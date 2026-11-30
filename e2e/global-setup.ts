@@ -2,7 +2,8 @@
 // YS_E2E_SKIP_BUILD=1), and the library that keeps Chromium from failing requests when Docker
 // changes the machine's network interfaces (chromium/README.md).
 import { execFileSync } from "node:child_process";
-import { renameSync } from "node:fs";
+import { mkdirSync, renameSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NO_ROUTE_NETLINK } from "./chromium/library.ts";
 import { compose } from "./tests/helpers/stack.ts";
@@ -11,9 +12,12 @@ function buildNoRouteNetlink(): void {
   if (process.platform !== "linux") return;
   const source = fileURLToPath(new URL("chromium/no-route-netlink.c", import.meta.url));
   try {
-    // Built beside its final name and moved into place, so a browser never loads half a file.
-    execFileSync("cc", ["-shared", "-fPIC", "-O2", "-o", `${NO_ROUTE_NETLINK}.new`, source, "-ldl"], { stdio: "pipe" });
-    renameSync(`${NO_ROUTE_NETLINK}.new`, NO_ROUTE_NETLINK);
+    // Built under a name of this run's own and moved into place, so a browser never loads half a
+    // file, even when two runs build at once.
+    mkdirSync(dirname(NO_ROUTE_NETLINK), { recursive: true });
+    const staging = `${NO_ROUTE_NETLINK}.${process.pid}.new`;
+    execFileSync("cc", ["-shared", "-fPIC", "-O2", "-o", staging, source, "-ldl"], { stdio: "pipe" });
+    renameSync(staging, NO_ROUTE_NETLINK);
   } catch (error) {
     console.warn(`Chromium can still fail requests with net::ERR_NETWORK_CHANGED: the library that prevents it wasn't built (${(error as Error).message.split("\n")[0]}). See e2e/chromium/README.md.`);
   }
