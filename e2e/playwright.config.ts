@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { createArgosReporterOptions } from "@argos-ci/playwright/reporter";
+import { existsSync } from "node:fs";
+import { NO_ROUTE_NETLINK } from "./chromium/library.ts";
 
 // The stack runs this machine's setup at http://space.localhost; YS_PORT moves it when port 80 is
 // taken. Browsers resolve *.localhost themselves (RFC 6761).
@@ -45,7 +47,13 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 720 },
         // Same text rendering on every machine, so screenshots don't differ by font smoothing.
-        launchOptions: { args: ["--disable-lcd-text", "--font-render-hinting=none"] },
+        launchOptions: {
+          args: ["--disable-lcd-text", "--font-render-hinting=none"],
+          // Docker changes the machine's network interfaces all through the journeys, and Chromium
+          // fails waiting requests when one changes. The library the setup built keeps Chromium
+          // from hearing of it (chromium/README.md). The tests read this once the setup has run.
+          ...(existsSync(NO_ROUTE_NETLINK) ? { env: { ...(process.env as Record<string, string>), LD_PRELOAD: NO_ROUTE_NETLINK } } : {}),
+        },
       },
     },
     { name: "firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1280, height: 720 } } },
