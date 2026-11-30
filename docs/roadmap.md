@@ -45,6 +45,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 - [x] Let only people signed in to Your Space reach an app's origin, through an access gate at the built-in proxy; Your Space's cookies never reach apps, and apps' cookies never reach Your Space or each other. (2026-11-17, [PR #27](https://github.com/your-space-ai/your-space/pull/27))
 - [x] Open several apps side by side in one layout on larger screens; show one app at a time on phones. (2026-11-17, [PR #30](https://github.com/your-space-ai/your-space/pull/30))
 - [x] Open any app in its own browser tab or window when it cannot run in a pane. (2026-11-17, [PR #27](https://github.com/your-space-ai/your-space/pull/27))
+- [x] Let an app in a pane sign in with a passkey and create one: the pane hands WebAuthn to the app's own origin only. Safari and browsers on iPhone and iPad create a passkey only in the app's own tab. Chromium tested. (2026-11-29, [PR #166](https://github.com/your-space-ai/your-space/pull/166))
 
 </details>
 

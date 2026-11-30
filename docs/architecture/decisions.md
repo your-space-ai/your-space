@@ -1047,6 +1047,29 @@ real domain, Your Space and its apps are one site in WebKit too. Safari on macOS
 cookie stack and is still to check. See
 [research R3](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/research.md#cookies-and-panes-on-the-local-setup).
 
+**Decision update (2026-11-29):** An app that signs in with passkeys runs in a pane. A browser keeps
+WebAuthn from a frame on another origin unless the page that frames it hands it over, so a pane
+that handed over nothing sent such an app to its own tab. The pane's frame now hands the app's own
+origin, and no other, the two WebAuthn features: `publickey-credentials-get`, to sign in with a
+passkey, and `publickey-credentials-create`, to make one. It is the frame's `allow` attribute, at
+an app's built-in address and at a published app's link alike. Neither Caddy changes: Your Space
+sends no `Permissions-Policy` header, which leaves its own pages free to hand a feature on, and an
+app's header passes through, so an app that turns WebAuthn off for itself keeps it off.
+
+- Every app in a pane gets it, with no kit field and no setting: the kit's `pane` stays the one
+  thing a kit says about panes. A passkey belongs to the app's own address, never to the page around
+  it, so in a pane an app can ask for and make exactly the passkeys it can in its own tab. The
+  browser's own prompt names the app's address.
+- Nothing else is handed over. Camera, microphone, location and the rest stay refused in a pane, and
+  a page of another origin that the app's frame goes to gets neither WebAuthn feature.
+- The browser tells the app it is framed: the signed data carries `crossOrigin: true`. An app that
+  refuses that has to be opened in its own tab, or say `pane: false` in its kit.
+- Safari, and every browser on iPhone and iPad, since they all run WebKit, sign in with a passkey in
+  a frame on another origin (Safari 15.5 on) but refuse to make one there. In those browsers the
+  owner makes the passkey in the app's own tab, which each pane offers, and signs in with it in the
+  pane afterwards. Chromium browsers (84 to sign in, 123 to make one) and Firefox (118, 123) do both.
+  Chromium is tested here; Safari and Firefox are as their vendors document them.
+
 #### Running Apps and Reaching Them
 
 **Decision update (2026-11-19):** Your Space runs apps; the owner's network setup reaches them. Your
@@ -1410,6 +1433,7 @@ all 68 traced ones.
 
 - A job that already passed today stops early, as passed, so `main` still reports every status. The marker is in CircleCI's cache under the UTC date. For Firefox and WebKit the `e2e` job saves it once both passed; the Arm job saves its own. A day's first run that fails saves nothing, so the next merge runs it again.
 - A pipeline started with `all-browsers` or `arm-e2e` runs them on any commit whatever the day. Before a release, start both on the commit to tag unless they ran on it.
+- A push to a draft pull request starts no CircleCI machine; a pipeline started by hand, such as one with `all-browsers`, still runs on a draft's branch. The workflows read the draft state from the pipeline's event (`pipeline.event.github.pull_request.draft`) instead of starting every machine to ask GitHub and stop. A draft therefore shows no CircleCI status; marking it ready starts the tests as before.
 
 **Decision update (2026-11-14):** Journeys are delivered in slices under one specification, each
 ending with something the owner can see working, tested end to end in the browser. The spec records
