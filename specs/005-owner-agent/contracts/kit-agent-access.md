@@ -1,49 +1,31 @@
 # Installation kit extension for agent access
 
-Extend the [002 installation kit](../../002-install-an-app/contracts/kit-format.md). Version 1 keeps its current behavior and grants zero agent routes. A new version adds declarative role and route tables. Older servers reject unsupported versions atomically. Registration stores the exact source revision or local digest. App-specific declarations live in the independent kits repository.
+Extend the [002 installation kit](../../002-install-an-app/contracts/kit-format.md). Version 1 keeps its current behavior and offers agents nothing. Version 2 adds `agentAccess`, which is required in it. Older servers reject unsupported versions atomically. Registration stores the exact source revision or local digest. App-specific declarations live in the independent kits repository.
 
-To add these declarations to an installed app, remove the app, keeping its data, and install it again with the version 2 kit. (Superseded 2026-11-23: `your-space app upgrade-agent-kit` upgraded a local version 1 kit in place, a one-off for installs from before version 2 kits and labelled interfaces. It left the alpha with no release depending on it; see the [alpha scope](../../../docs/architecture/decisions.md#alpha-scope).)
+To add the declaration to an installed app, remove the app, keeping its data, and install it again with the version 2 kit.
 
-
-Illustrative format for a neutral fixture. A role refers to route IDs so a method/path definition and approval setting are shared by all roles.
+## Declaration
 
 ```yaml
 kit: 2
 agentAccess:
-  credential:
-    binding: app-api
-    inject: {location: header, name: Authorization, scheme: Bearer}
-  roles:
-    viewer: {title: Viewer, routes: [list-items]}
-    inspector: {title: Inspector, routes: [list-items, show-item]}
-  routes:
-    list-items:
-      method: GET
-      path: /items
-      effect: read
-      approval: allow
-      queryFields: {limit: integer}
-    show-item:
-      method: GET
-      path: /items/{id}
-      effect: read
-      approval: ask
-      pathParams: {id: uuid}
+  api: /rest
+  key: {header: Authorization, scheme: Bearer}
 ```
 
-The credential entry is a binding name and injection recipe. The owner supplies or authorizes the credential through the platform. Resolve it only for this installation and registered service. Accept reviewed authentication header names/schemes; reject routing, cookie and hop-by-hop headers, arbitrary hosts, redirects, raw paths and caller-supplied headers. Match one canonical method and relative path template; validate and encode each parameter and allowlisted query field. Reject ambiguous routes, unknown role references and unsupported fields. Pass the app's JSON response to the agent unchanged, and refuse one that contains the app credential; never pass on provider errors.
+`agentAccess` has exactly two fields ([journey 018](../../018-app-access/spec.md), 2026-11-29):
 
-Present kit origin and review status separately from owner authorization. Vetted status requires evidence tied to the exact revision from a trusted review source, never a self-asserted kit flag. Use the recorded kit recommendations as initial preferences; expose effective policy and overrides in ordinary language. An owner must review permission expansions and weaker defaults on upgrade. Previously issued grants stay bound to their accepted route set pending that decision.
+- `api`: the path of the app's API that an agent may read. It starts with `/`, is at most 256 characters, uses literal path segments with no `.`, `..`, empty segment, query or percent-encoding, and may end in a slash, which is dropped. `/` is the whole interface. The validated path limits the agent's GET by whole segments; the [gateway contract](gateway.md#calls) describes calls and discovery.
+- `key`: the header the app's API key is sent in. `header` is `Authorization` with `scheme: Bearer`, or `X-API-Key`, `API-Key` or `SecretKey` with no `scheme`. Other headers, such as routing, cookie and hop-by-hop headers, and other schemes are refused. Additional formats require a contract change.
 
-Writes are back (2026-11-26, [journey 017](../../017-agent-writes/spec.md)): a write route is a `POST`, `PATCH`, `PUT` or `DELETE` that declares no effect and no body fields, and a write without an approval setting asks first. The rest of this paragraph is the 2026-11-23 rule it replaces. Agents only read (2026-11-23, [alpha scope](../../../docs/architecture/decisions.md#alpha-scope)). A route that declares `effect: write`, a method other than GET, `bodyFields`, `operationId`, `expectedRevision` or `receipt` is refused, and the message says agents only read. A kit stored before then keeps its write routes on record, but the gateway leaves them out of every role. (Superseded: write routes declared an upstream operation ID, an edit's expected revision and an optional receipt lookup, which only a fixture ever exercised.)
+The kit holds no key value and names no keys. The owner saves one app key for each agent and installation in Your Space, and the gateway sends it only to that installation's registered interface. The gateway never follows redirects and passes on no provider errors. The agent gets the app's JSON response as the app returned it: any shape, of at most 256 KiB. A response that isn't JSON, is larger, or contains an app key saved for that installation, raw or JSON-escaped, fails with a generic outcome and nothing is saved.
 
+Your Space doesn't look up reviews of a kit, and a kit can't assert that it is vetted.
 
-## Supported declarations
+## Removed forms
 
-Use a distinct lowercase ID for each role and route. Every route is `method: GET` with `effect: read`. A role references route IDs in its own installation. Define scalar fields as `string`, `uuid`, `integer` or `boolean`. Path parameters are required, limited to one URL segment and declared in `pathParams`; query fields are optional and allowlisted.
+A kit whose `agentAccess` lists `roles`, `routes`, `credential` or `credentials` is refused, with a message that says access through roles, routes and named credentials is no longer supported and names `api` and `key`. Your Space infers nothing from routes. A kit with any other field, or without both `api` and `key`, is refused naming the same form.
 
-The credential recipe supports an Authorization bearer token or a raw key in `X-API-Key`, `API-Key` or `SecretKey`. Choose a mechanism the target service actually supports. Configure the credential value separately in Your Space. The agent gets the app's JSON response as the app returned it: any shape, of at most 256 KiB. A response that isn't JSON, is larger, or contains the app credential, raw or JSON-escaped, fails with a generic error and nothing is saved. Additional credential formats require a contract change.
+An installed app keeps the kit it was installed with. One whose stored kit is in a removed form has no agent access: it is listed for the owner without an API path, takes no app key, and isn't listed for or callable by agents. It gets access again when it is removed, keeping its data, and installed from a kit in the current form.
 
-A route declares no output (2026-11-24, [decision](../../../docs/architecture/decisions.md#kit-defined-roles-server-held-credentials-and-approvals)). A route that declares `outputFields` is refused, and the message says the app's response is passed through. A kit stored before then keeps `outputFields` on record, and the gateway ignores it. Limit what a granted route returns with the bound credential's scope in the app. (Superseded 2026-11-24: each route listed `outputFields`, and the gateway returned only those top-level scalar fields of a record or a list of records. Real REST APIs such as Twenty's wrap lists, as in `{data: {companies: [...]}, pageInfo, totalCount}`, and nest fields such as `name.firstName`, which flat scalar fields can't describe, so the gateway returned empty rows or refused the response.)
-
-Your Space doesn't look up reviews of a kit. (Superseded 2026-11-23: a kit directory set with `YS_KITS_REPOSITORY` could hold review records under `reviews/sha256/<kit-file-sha256>.json`, and Agents showed a link to a matching record or "No verified review for this kit revision." No directory or review records exist, so the line suggested vetting that isn't there. Both left the alpha; see the [alpha scope](../../../docs/architecture/decisions.md#alpha-scope).)
+Superseded 2026-11-29, for the record: version 2 kits declared roles as sets of route IDs, and routes with a method, a path template, declared path and query fields, an optional approval setting and, with several named credentials, the credential each was sent with (journeys 005 and 017). Before that, routes also listed `outputFields` (removed 2026-11-24) and write routes declared operation IDs and revisions (removed 2026-11-23). The [decision record](../../../docs/architecture/decisions.md#agent-writes) has the reasons.

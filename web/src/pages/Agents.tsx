@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage } from "../apps-api.ts";
 import { agentPath, useAgentAction, type ActivityEntry, type Agent, type AgentDashboard } from "../agents-api.ts";
-import { ActionFeedback, AppConnection, GrantEditor } from "../components/AgentAccess.tsx";
+import { ActionFeedback, AppAccess } from "../components/AgentAccess.tsx";
 
 export function Agents() {
   const dashboard = useQuery({
@@ -31,7 +31,6 @@ export function Agents() {
         <p>Loading agents…</p>
       ) : (
         <>
-          <Requests data={data} />
           <section className="card" aria-label="Manage agents">
             <form
               className="inline"
@@ -67,25 +66,7 @@ export function Agents() {
                 <AgentSettings key={agent.id} agent={agent} data={data} />
               </>
             ) : (
-              <p className="muted">Create an agent to issue a key and grant app access.</p>
-            )}
-          </section>
-          <section className="card" aria-label="App connections">
-            <h2>App connections</h2>
-            {data.installations.length ? (
-              <>
-                <p className="muted">
-                  Choose which kit roles you can grant. Your Space supplies the app credential when an agent calls
-                  an allowed route.
-                </p>
-                {data.installations.map((app) => (
-                  <AppConnection key={app.id + ":" + app.revision} app={app} />
-                ))}
-              </>
-            ) : (
-              <p className="muted">
-                No installed app offers agent routes. Install an app with an agent-enabled kit to connect it here.
-              </p>
+              <p className="muted">Create an agent to issue it a key and give it access to your apps.</p>
             )}
           </section>
           <Activity data={data} />
@@ -139,7 +120,7 @@ function AgentSettings({ agent, data }: { agent: Agent; data: AgentDashboard }) 
             className="danger-outline"
             disabled={action.busy}
             onClick={() => {
-              if (window.confirm("Disable this agent and stop all its keys from working?"))
+              if (window.confirm("Disable this agent? Its keys stop working and its app access is removed."))
                 void action.run(async () => {
                   await api("PATCH", path, { disabled: true });
                   setSecret("");
@@ -173,7 +154,7 @@ function AgentSettings({ agent, data }: { agent: Agent; data: AgentDashboard }) 
                     className="danger-outline"
                     disabled={action.busy}
                     onClick={() => {
-                      if (window.confirm("Revoke this key? Other keys and app grants stay active."))
+                      if (window.confirm("Revoke this key? Other keys and app access stay active."))
                         void action.run(async () => {
                           await api("POST", path + "/keys/" + encodeURIComponent(key.id) + "/revoke", {});
                           setSecret("");
@@ -229,99 +210,18 @@ function AgentSettings({ agent, data }: { agent: Agent; data: AgentDashboard }) 
       <ActionFeedback action={action} />
       <h3>App access</h3>
       {data.installations.length ? (
-        data.installations.map((app) => {
-          const grant = agent.grants.find((item) => item.installationId === app.id);
-          return (
-            <GrantEditor
-              key={[agent.id, app.id, app.revision, grant?.revision ?? 0].join(":")}
-              agent={agent}
-              app={app}
-              grant={grant}
-            />
-          );
-        })
+        <>
+          <p className="muted">
+            Choose an app and paste the API key this agent uses for it. Each agent has its own key for each app.
+          </p>
+          {data.installations.map((app) => (
+            <AppAccess key={agent.id + ":" + app.id} agent={agent} app={app} />
+          ))}
+        </>
       ) : (
-        <p className="muted">This agent has no app access.</p>
+        <p className="muted">This agent has no app access. Install an app whose kit offers agent access to add it here.</p>
       )}
     </>
-  );
-}
-
-function Requests({ data }: { data: AgentDashboard }) {
-  const action = useAgentAction();
-  return (
-    <section className="card" aria-label="Pending approvals">
-      <h2>Pending approvals{data.requests.length > 0 && <span className="badge">{data.requests.length}</span>}</h2>
-      {data.requests.length ? (
-        data.requests.map((request) => {
-          const app = data.installations.find((item) => item.id === request.installationId);
-          const agent = data.agents.find((item) => item.id === request.agentId);
-          const route = app?.routes[request.actionId];
-          function decide(approve: boolean) {
-            void action.run(
-              async () => {
-                await api("POST", agentPath + "/requests/" + encodeURIComponent(request.id) + "/decision", {
-                  approve,
-                  revision: request.revision,
-                });
-              },
-              approve ? "Approval recorded. Check activity for the result." : "Request denied.",
-            );
-          }
-          return (
-            <details className="agent-details" key={request.id + ":" + request.revision}>
-              <summary>
-                {agent?.name ?? request.agentId} · {app?.title || app?.name || request.installationId} ·{" "}
-                {request.actionId}
-              </summary>
-              <dl className="small">
-                <dt>Request</dt>
-                <dd>
-                  <code>{request.id}</code>
-                </dd>
-                {route && (
-                  <>
-                    <dt>Route</dt>
-                    <dd>
-                      <code>
-                        {route.method} {route.path}
-                      </code>
-                    </dd>
-                  </>
-                )}
-                {request.credentialId && (
-                  <>
-                    <dt>Key ID</dt>
-                    <dd>
-                      <code>{request.credentialId}</code>
-                    </dd>
-                  </>
-                )}
-                {request.expiresAt && (
-                  <>
-                    <dt>Expires</dt>
-                    <dd>{new Date(request.expiresAt).toLocaleString()}</dd>
-                  </>
-                )}
-              </dl>
-              <h3>Request input</h3>
-              <pre>{JSON.stringify(request.input, null, 2)}</pre>
-              <div className="actions">
-                <button disabled={action.busy} onClick={() => decide(true)}>
-                  Approve once
-                </button>
-                <button className="danger-outline" disabled={action.busy} onClick={() => decide(false)}>
-                  Deny
-                </button>
-              </div>
-            </details>
-          );
-        })
-      ) : (
-        <p className="muted">No requests awaiting approval.</p>
-      )}
-      <ActionFeedback action={action} />
-    </section>
   );
 }
 
@@ -363,7 +263,7 @@ function Activity({ data }: { data: AgentDashboard }) {
                   {" · "}
                   {data.agents.find((a) => a.id === event.agentId)?.name ?? event.agentId}
                   {" · "}
-                  {event.actionId}
+                  {event.call}
                   {" · "}
                   {event.status}
                 </summary>

@@ -120,8 +120,8 @@
       "parent": null
     },
     {
-      "title": "Agent Store, Grants and Gateway",
-      "purpose": "Kit-defined read-only roles, grants, approvals, the gateway and attribution. Agents only read: kits can't declare write routes.",
+      "title": "Agent App Keys and Gateway",
+      "purpose": "One app API key per agent per app, saved by the owner; the kit's API path and key header; the GET-only gateway, response checks, receipts and attribution. Kits declare no roles or routes.",
       "parent": "Agent Delegation"
     },
     {

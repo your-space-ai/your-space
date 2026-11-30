@@ -83,6 +83,7 @@ export interface Adaptation {
 
 export interface Kit {
   kit: 1 | 2;
+  /** A kit stored before 2026-11-29 may hold the route-based form: read it with storedAgentAccess. */
   agentAccess?: AgentAccess;
   /**
    * The app's Compose file on GitHub, at the exact commit Your Space reads it at. Required, except in a
@@ -281,50 +282,24 @@ export const agentKey = pgTable("agent_key", {
   verifier: text("verifier").unique().notNull(),
   revoked: boolean("revoked").notNull().default(false),
 });
-export const agentBinding = pgTable("agent_binding", {
-  appId: uuid("app_id")
-    .primaryKey()
-    .references(() => app.id, { onDelete: "cascade" }),
-  /** Unset since spec 017: the credentials are in agent_credential. */
-  credential: text("credential"),
-  enabledRoles: text("enabled_roles").array().notNull(),
-  kitDigest: text("kit_digest").notNull(),
-  /** Earliest request revision admitted under the present upstream authority. */
-  credentialRevision: integer("credential_revision").notNull().default(1),
-  revision: integer("revision").notNull(),
-});
 /**
- * The app credentials bound to an installation, one per name its kit declares (spec 017): a kit with
- * one `credential` has one, named by its binding. Encrypted under the data key and moved by its rotation.
+ * The app API key the owner saved for one agent to use with one installed app (spec 018), encrypted
+ * under the data key and moved by its rotation. Each saved key gets a new ID, which a request records,
+ * so a receipt is readable only while the key it was sent with is still the one saved.
  */
-export const agentCredential = pgTable(
-  "agent_credential",
+export const agentAppKey = pgTable(
+  "agent_app_key",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    appId: uuid("app_id")
-      .notNull()
-      .references(() => agentBinding.appId, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    credential: text("credential").notNull(),
-  },
-  (t) => [unique("agent_credential_name").on(t.appId, t.name)],
-);
-export const agentGrant = pgTable(
-  "agent_grant",
-  {
-    appId: uuid("app_id")
-      .notNull()
-      .references(() => agentBinding.appId, { onDelete: "cascade" }),
     agentId: uuid("agent_id")
       .notNull()
-      .references(() => externalAgent.id),
-    roles: text("roles").array().notNull(),
-    // Unread since 2026-11-23: Ask for all writes is gone (spec 017); new grants store false.
-    askAllWrites: boolean("ask_all_writes").notNull(),
-    overrides: jsonb("overrides").notNull(),
-    revision: integer("revision").notNull(),
+      .references(() => externalAgent.id, { onDelete: "cascade" }),
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => app.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.appId, t.agentId] })],
+  (t) => [unique("agent_app_key_agent_app").on(t.agentId, t.appId)],
 );
 export const agentRequest = pgTable(
   "agent_request",
@@ -337,21 +312,16 @@ export const agentRequest = pgTable(
       .notNull()
       .references(() => agentKey.id),
     appId: uuid("app_id").notNull(),
+    /** The saved app key the call was sent with; unset for a denied attempt. Not a reference: activity outlives the key. */
+    appKeyId: uuid("app_key_id"),
+    /** The method and path called, without the query. */
     route: text("route").notNull(),
-    // Unset since 2026-11-23: Your Space keeps no operation ID (spec 017).
-    operationId: text("operation_id"),
-    fingerprint: text("fingerprint"),
-    input: text("input"),
     result: text("result"),
     status: text("status").notNull(),
-    bindingRevision: integer("binding_revision").notNull(),
-    grantRevision: integer("grant_revision").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revision: integer("revision").notNull().default(1),
   },
   (t) => [
-    unique("agent_operation").on(t.agentId, t.appId, t.route, t.operationId),
     index("agent_denied_samples").on(t.agentId, t.createdAt.desc(), t.id.desc()).where(sql`${t.status} = 'denied'`),
   ],
 );

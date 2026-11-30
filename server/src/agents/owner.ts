@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { encrypt } from "../apps/settings.ts";
-import { credentialNames, roleCredential } from "../apps/agent-kit.ts";
-import { catalog, conflict, forbidden, hash, invalid, object, owned, roles } from "./store.ts";
+import { decrypt, encrypt } from "../apps/settings.ts";
+import { AgencyError, forbidden, hash, installation, invalid, owned } from "./store.ts";
 
 function name(input: unknown) {
   if (typeof input !== "string" || !input.trim() || input.trim().length > 80)
@@ -25,10 +24,8 @@ export async function editAgent(client: pg.PoolClient, owner: string, id: string
   if (body.disabled === true) {
     await client.query("update external_agent set disabled=true where id=$1", [id]);
     await client.query("update agent_key set revoked=true where agent_id=$1", [id]);
-    await client.query(
-      "update agent_request set status='revoked', input=null, revision=revision+1 where agent_id=$1 and status='pending'",
-      [id],
-    );
+    // A disabled agent can't be enabled again, so its app keys go with it.
+    await client.query("delete from agent_app_key where agent_id=$1", [id]);
   } else await client.query("update external_agent set name=$2 where id=$1", [id, name(body.name)]);
   return { id };
 }
@@ -39,11 +36,7 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
       "update agent_key set revoked=true where agent_id=$1 and id=$2 and not revoked",
       [id, oldId],
     );
-    if (!changed.rowCount) conflict();
-    await client.query(
-      "update agent_request set status='revoked', input=null, revision=revision+1 where key_id=$1 and status='pending'",
-      [oldId],
-    );
+    if (!changed.rowCount) throw new AgencyError(409, "conflict", "The record changed. Refresh and try again.");
     if (revokeOnly) return { id: oldId };
   }
   const key = "ysa_" + randomBytes(32).toString("base64url");
@@ -54,100 +47,42 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
   return { id: result.rows[0].id, key };
 }
 /**
- * Binds an installation's app credentials and the roles it delegates. A kit with one `credential`
- * takes `credential`; a kit with named `credentials` takes `credentials`, a value or null for each name
- * it changes. Replacing a bound value keeps the grants that use it (spec 018, decision 12).
+ * Saves, replaces or clears the app API key one agent uses for one installed app (spec 018). A
+ * replacement gets a new ID, so a call admitted with the old key isn't sent and its receipts stop
+ * being readable; saving the key already stored changes nothing. `key: null` withdraws access.
  */
-export async function bind(client: pg.PoolClient, id: string, body: Record<string, unknown>, dataKey: string) {
-  const { row, access, digest, current, bound } = await catalog(client, id);
-  if (body.revision !== (row.revision ?? 0)) conflict();
-  const enabled = roles(body.enabledRoles, Object.keys(access.roles));
-  const names = credentialNames(access);
-  let supplied: Record<string, unknown> = {};
-  if (access.credentials) {
-    if (Object.hasOwn(body, "credential")) invalid("This kit names its credentials: supply credentials.");
-    if (body.credentials !== undefined) supplied = object(body.credentials);
-    if (Object.keys(supplied).some((name) => !names.includes(name))) invalid("Supply only the credentials this kit names.");
-  } else {
-    if (Object.hasOwn(body, "credentials")) invalid("This kit has one credential: supply credential.");
-    if (Object.hasOwn(body, "credential")) supplied = { [names[0]!]: body.credential };
-  }
-  for (const value of Object.values(supplied))
-    if (value !== null && (typeof value !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(value)))
-      invalid("Enter a valid app credential.");
-  const next: Record<string, string> = { ...bound };
-  for (const [name, value] of Object.entries(supplied)) {
-    if (value === null) delete next[name];
-    else next[name] = encrypt(dataKey, value as string);
-  }
-  for (const role of enabled) {
-    const needs = roleCredential(access, role);
-    if (needs && !Object.hasOwn(next, needs))
-      invalid(access.credentials ? `Supply the ${needs} credential before enabling a role that uses it.` : "Supply an app credential before enabling roles.");
-  }
-  const changed = Object.keys(supplied);
-  const revision = (row.revision ?? 0) + 1;
-  const credentialRevision = current && !changed.length ? row.credential_revision : revision;
-  await client.query(
-    `insert into agent_binding(app_id,credential,enabled_roles,kit_digest,revision,credential_revision) values ($1,null,$2,$3,$4,$5)
-    on conflict(app_id) do update set credential=null,enabled_roles=excluded.enabled_roles,kit_digest=excluded.kit_digest,revision=excluded.revision,credential_revision=excluded.credential_revision`,
-    [id, enabled, digest, revision, credentialRevision],
-  );
-  await client.query("delete from agent_credential where app_id=$1 and not (name = any($2))", [id, Object.keys(next)]);
-  for (const name of current ? changed : Object.keys(next)) {
-    if (!Object.hasOwn(next, name)) continue;
-    await client.query(
-      `insert into agent_credential(app_id,name,credential) values ($1,$2,$3)
-      on conflict(app_id,name) do update set credential=excluded.credential`,
-      [id, name, next[name]],
-    );
-  }
-  // A replacement keeps the grant. A disconnected credential or a disabled role still withdraws access.
-  const disconnected = changed.filter((name) => supplied[name] === null);
-  const affected = Object.keys(access.roles).filter((role) => disconnected.includes(roleCredential(access, role) ?? ""));
-  if (!current || (disconnected.length && (!access.credentials || affected.length === Object.keys(access.roles).length)))
-    await client.query("delete from agent_grant where app_id=$1", [id]);
-  else
-    await client.query(
-      `update agent_grant set roles=array(select x from unnest(roles) as x where x=any($2) and not x=any($3)), revision=revision+1
-    where app_id=$1 and (not roles <@ $2::text[] or roles && $3::text[])`,
-      [id, enabled, affected],
-    );
-  await client.query(
-    "update agent_request set status='stale',input=null,revision=revision+1 where app_id=$1 and status='pending'",
-    [id],
-  );
-  return { revision };
-}
-export async function grant(
+export async function setAppKey(
   client: pg.PoolClient,
   owner: string,
   id: string,
   appId: string,
   body: Record<string, unknown>,
+  dataKey: string,
 ) {
   await owned(client, id, owner);
-  const { row, access, current, bound } = await catalog(client, appId);
-  if (!current || !Object.keys(bound).length) forbidden();
-  if (body.bindingRevision !== row.revision) conflict();
-  const selected = roles(body.roles, row.enabled_roles);
-  const prior = (await client.query("select revision from agent_grant where agent_id=$1 and app_id=$2", [id, appId]))
-    .rows[0];
-  if (body.revision !== (prior?.revision ?? 0)) conflict();
-  const overrides = object(body.overrides);
-  if (Object.entries(overrides).some(([k, v]) => !Object.hasOwn(access.routes, k) || (v !== "ask" && v !== "allow")))
-    invalid();
-  const revision = (prior?.revision ?? 0) + 1;
-  // Ask for all writes is gone (spec 017): nothing reads ask_all_writes, and new grants store false.
-  await client.query(
-    `insert into agent_grant(app_id,agent_id,roles,ask_all_writes,overrides,revision) values($1,$2,$3,false,$4,$5)
-    on conflict(app_id,agent_id) do update set roles=excluded.roles,ask_all_writes=false,overrides=excluded.overrides,revision=excluded.revision`,
-    [appId, id, selected, overrides, revision],
-  );
-  // Pending reviews are exact. A new policy cannot auto-release an earlier request.
-  await client.query(
-    "update agent_request set status='stale',input=null,revision=revision+1 where agent_id=$1 and app_id=$2 and status='pending'",
-    [id, appId],
-  );
-  return { revision };
+  if (Object.keys(body).some((k) => k !== "key")) invalid();
+  // Clearing needs nothing of the app: a key is removable whatever its app offers now.
+  if (body.key === null) {
+    await client.query("delete from agent_app_key where agent_id=$1 and app_id=$2", [id, appId]);
+    return { access: false };
+  }
+  const { access } = await installation(client, appId);
+  if (!access)
+    invalid("This app's kit is in a format that no longer gives agent access. Install the app again from a kit that names api and key.");
+  if (typeof body.key !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(body.key))
+    invalid("Enter the app's API key, up to 4096 characters with no spaces.");
+  const stored = (await client.query("select key from agent_app_key where agent_id=$1 and app_id=$2", [id, appId])).rows[0];
+  let same = false;
+  try {
+    same = !!stored && decrypt(dataKey, stored.key) === body.key;
+  } catch {
+    // A stored key no data key here reads is replaced.
+  }
+  if (!same)
+    await client.query(
+      `insert into agent_app_key(agent_id,app_id,key) values ($1,$2,$3)
+      on conflict(agent_id,app_id) do update set id=gen_random_uuid(),key=excluded.key`,
+      [id, appId, encrypt(dataKey, body.key)],
+    );
+  return { access: true };
 }

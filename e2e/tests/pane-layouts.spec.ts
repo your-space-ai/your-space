@@ -1,6 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { SavedView, ViewComposition } from "../../shared/workspace-layout/model.mjs";
 import { builtInThemes } from "../../shared/appearance/theme.mjs";
+import { resetStack } from "./helpers/stack.ts";
+
+// The fixture answers the API, but the stack serves the web client. Start it here rather than
+// count on the spec file that ran before, which is another one on each of CI's machines.
+test.beforeAll(async () => {
+  test.setTimeout(300_000);
+  await resetStack();
+});
 
 // Isolate layout behavior from the app installer. Each fixture app is a distinct document and origin.
 async function fixture(page: Page) {

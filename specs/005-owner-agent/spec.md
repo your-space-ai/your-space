@@ -2,6 +2,8 @@
 
 **Journey specification · 2026-11-21.** See the [delivery checklist](tasks.md) for tested behavior and outstanding acceptance. [Plan](plan.md) · [Tasks](tasks.md) · [Integration findings](research.md) · [Acceptance walkthrough](quickstart.md)
 
+**Access per app (2026-11-29).** Kit roles, routes, role grants and approvals are removed. The owner saves one app API key per agent per app, and the agent reads under the API path the app's kit declares. Agent identities, their keys, revocation, the gateway holding the app's key, and activity stay. Scenarios and requirements below that speak of roles, routes or approval are the record of what was built before; [journey 018](../018-app-access/spec.md) and the [contracts](contracts/gateway.md) describe what runs now. [Decision](../../docs/architecture/decisions.md#agent-writes)
+
 **Alpha scope (2026-11-23).** Agents only read, with approvals. Writes had run only against a fixture, and most app APIs ignore `Idempotency-Key` and `If-Match`, so the alpha claims reads alone. Scenario 3, the write parts of scenarios 4 to 6, FR-07, "Ask for all writes" in FR-11 and the receipt parts of FR-08 are out of the alpha; reads with Ask or Allow, grants, keys, revocation and activity stay. [Decision](../../docs/architecture/decisions.md#alpha-scope)
 
 ## Owner review

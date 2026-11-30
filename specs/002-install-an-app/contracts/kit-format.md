@@ -39,7 +39,7 @@ title: Finance
 interface:
   service: web
   port: 3000
-pane: true                    # false: opens in its own tab
+pane: true                    # false: opens in its own tab. Passkeys work in a pane.
 env:                          # the app's whole environment: each variable, and where its value comes from
   SECRET_KEY_BASE: { generate: { bytes: 64, encoding: hex } }  # generated once, never shown
   POSTGRES_PASSWORD: { generate: true }                         # 32 bytes, base64url
@@ -99,6 +99,11 @@ file: the values stay encrypted in its database and reach Compose only as its en
 refused with a message that names `env`. Apps installed before keep their settings: Your Space reads
 their stored kits' fields as `env`. Older Your Space versions refuse a kit with `env` as an unknown
 field, so the change needs no new format version; `kit: 1` and `kit: 2` both take it.
+
+A `kit: 2` kit also has `agentAccess`, which a `kit: 1` kit can't: the path of the app's API that an
+agent may read, and the header the app's API key is sent in. The
+[agent access extension](../../005-owner-agent/contracts/kit-agent-access.md) defines it, and refuses
+the roles, routes and named credentials it held before 2026-11-29.
 
 Every field except `kit` and `source` is optional. A kit given with a Compose file on this machine
 may leave out `source`, and its `source` isn't matched. Any other kit without `source` is refused, as
