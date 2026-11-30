@@ -2,7 +2,8 @@ version: 2.1
 
 # The browser tests on x86_64, which upload the story screenshots to Argos, and the checks on Linux
 # on Arm (aarch64), the other architecture Your Space ships for. GitHub Actions runs the typecheck,
-# server tests and build, and the Compose setups checks.
+# server tests and build, and the Compose setups checks. The x86_64 browser tests run on several
+# machines at once, so adding journeys adds machines, not waiting.
 
 commands:
   node26:
@@ -98,6 +99,10 @@ commands:
       since-last-pass:
         type: boolean
         default: false
+      job:
+        description: The job whose last pass counts. The journeys' nodes name e2e, which records it.
+        type: string
+        default: $CIRCLE_JOB
     steps:
       - when:
           condition:
@@ -110,7 +115,7 @@ commands:
                 # The key is a checksum of the job and branch, so any branch name makes a valid key
                 # and one branch's prefix never matches another branch.
                 name: Last pass on this branch
-                command: echo "$CIRCLE_JOB $CIRCLE_BRANCH" | tee /tmp/last-pass-key
+                command: echo "<< parameters.job >> $CIRCLE_BRANCH" | tee /tmp/last-pass-key
             - restore_cache:
                 # The newest pass on this branch, saved by remember-pass.
                 keys:
@@ -186,43 +191,54 @@ jobs:
               node:26-slim sh -c 'npm ci && npm run typecheck && npm test && npm run build --workspace cli && cli/scripts/executable.sh arm64 && cli/dist/your-space-linux-arm64 --version'
       - remember-pass
 
-  e2e:
+  journeys:
+    description: >-
+      The browser journeys in one browser, split across this job's machines. Each machine builds
+      the images and runs its share of the spec files against its own Compose stack, so the job
+      takes about as long as its slowest machine, and more spec files need more machines rather
+      than more time.
+    parameters:
+      browser:
+        type: enum
+        enum: [chromium, firefox, webkit]
+      machines:
+        type: integer
     machine:
       image: ubuntu-2404:current
     resource_class: medium
+    parallelism: << parameters.machines >>
     environment:
-      # This job's screenshots are the ones Argos compares. ARGOS_TOKEN is set in the project
+      # Chromium's screenshots are the ones Argos compares. ARGOS_TOKEN is set in the project
       # settings.
       YS_ARGOS_UPLOAD: "1"
     steps:
-      - ready-pull-request
+      # A pipeline started with all-browsers runs the journeys whatever changed, draft or not.
+      - unless:
+          condition: << pipeline.parameters.all-browsers >>
+          steps:
+            - ready-pull-request
       - checkout
-      - product-changes:
-          since-last-pass: true
-      - run:
-          # A pull request runs the journeys in Chromium, whose screenshots Argos compares; main runs
-          # them in Firefox and WebKit too, so a bug only those browsers show turns up after the
-          # merge.
-          name: Browsers
-          command: |
-            if [ "${CIRCLE_BRANCH:-}" = main ]; then
-              echo 'export YS_E2E_BROWSERS="chromium firefox webkit"' >> "$BASH_ENV"
-            else
-              echo 'export YS_E2E_BROWSERS=chromium' >> "$BASH_ENV"
-            fi
+      - unless:
+          condition: << pipeline.parameters.all-browsers >>
+          steps:
+            - product-changes:
+                since-last-pass: true
+                job: e2e
       - unless:
           condition:
-            equal: [main, << pipeline.git.branch >>]
+            or:
+              - equal: [main, << pipeline.git.branch >>]
+              - << pipeline.parameters.all-browsers >>
           steps:
             - run:
-                # Code that already passed this job in the same browsers doesn't run the journeys
-                # again, such as a pull request rebased onto main after the one below it merged, or
-                # given a new sign-off. The key is the commit's tree, so a change to any file runs
-                # them; main always runs them.
+                # Code that already passed the journeys in Chromium doesn't run them again, such as
+                # a pull request rebased onto main after the one below it merged, or given a new
+                # sign-off. The key is the commit's tree, so a change to any file runs them; main
+                # always runs them.
                 name: Same code as an earlier pass
                 command: |
                   tree=$(git rev-parse 'HEAD^{tree}')
-                  echo "$CIRCLE_JOB $tree $YS_E2E_BROWSERS" | tee /tmp/e2e-pass-key
+                  echo "e2e $tree << parameters.browser >>" | tee /tmp/e2e-pass-key
             - restore_cache:
                 keys:
                   - e2e-pass-v1-{{ checksum "/tmp/e2e-pass-key" }}
@@ -240,6 +256,11 @@ jobs:
           # allowance. main compares its last commit; a pull request, everything since main.
           name: Argos upload
           command: |
+            if [ "<< parameters.browser >>" != chromium ]; then
+              echo "Only Chromium's screenshots go to Argos."
+              echo 'export YS_ARGOS_UPLOAD=0' >> "$BASH_ENV"
+              exit 0
+            fi
             if [ -z "${ARGOS_TOKEN:-}" ]; then
               echo "Skipping external visual comparisons because there is no Argos token."
               echo 'export YS_ARGOS_UPLOAD=0' >> "$BASH_ENV"
@@ -251,7 +272,14 @@ jobs:
               range=HEAD^..HEAD
             fi
             if git diff --name-only "$range" | grep -qvE '^(docs/|specs/|\.specify/)|\.md$'; then
-              echo "Uploading the screenshots to Argos."
+              # Each machine uploads its own screenshots. Argos gathers them into one build, named
+              # by this workflow's ID, and compares it once every machine has uploaded.
+              echo "Uploading the screenshots to Argos, as part $((CIRCLE_NODE_INDEX + 1)) of $CIRCLE_NODE_TOTAL."
+              {
+                echo 'export ARGOS_PARALLEL=true'
+                echo "export ARGOS_PARALLEL_TOTAL=$CIRCLE_NODE_TOTAL"
+                echo "export ARGOS_PARALLEL_INDEX=$((CIRCLE_NODE_INDEX + 1))"
+              } >> "$BASH_ENV"
             else
               echo "Only documents changed, so the screenshots aren't uploaded to Argos."
               echo 'export YS_ARGOS_UPLOAD=0' >> "$BASH_ENV"
@@ -268,27 +296,42 @@ jobs:
             cli/scripts/executable.sh x64
             echo "export YS_E2E_CLI=$PWD/cli/dist/your-space-linux-x64" >> "$BASH_ENV"
       - run:
-          name: Install the browsers
+          name: Install the browser
           # A package mirror that doesn't answer can hold this step for half an hour, so it stops
           # after 10 minutes.
-          command: timeout 10m npx playwright install --with-deps $YS_E2E_BROWSERS
+          command: timeout 10m npx playwright install --with-deps << parameters.browser >>
           working_directory: e2e
+      - when:
+          condition:
+            equal: [chromium, << parameters.browser >>]
+          steps:
+            - run:
+                name: Desktop launcher choices in Chromium
+                command: |
+                  if [ "$CIRCLE_NODE_INDEX" != 0 ]; then
+                    echo "The first machine runs this check."
+                    exit 0
+                  fi
+                  node --test desktop/tests/launcher.browser.mjs
       - run:
-          name: Desktop launcher choices in Chromium
-          command: node --test desktop/tests/launcher.browser.mjs
-      - run:
-          # Builds the images, then runs the journeys against deploy/compose.yaml in the browsers
-          # above.
+          # Builds the images, then runs this machine's share of the spec files against
+          # deploy/compose.yaml. CircleCI shares them out by how long each file took in earlier
+          # runs of this job, which store_test_results below reports.
           name: Browser journeys
           command: |
-            projects=()
-            for browser in ${YS_E2E_BROWSERS:?}; do
-              projects+=("--project=$browser")
-            done
-            # A single Playwright worker runs the selected browsers in sequence.
-            budget_minutes=$((30 * ${#projects[@]}))
-            timeout "${budget_minutes}m" npx playwright test "${projects[@]}"
+            specs=$(ls tests | grep '[.]spec[.]ts$' |
+              circleci tests split --split-by=timings --timings-type=classname | sed 's|^|tests/|')
+            if [ -z "$specs" ]; then
+              echo "There are more machines than spec files, so this one has nothing to run."
+              exit 0
+            fi
+            echo "$specs"
+            # shellcheck disable=SC2086
+            timeout 25m npx playwright test --project=<< parameters.browser >> $specs
           working_directory: e2e
+      - store_test_results:
+          # Each test's name, result and duration, which the job log also shows.
+          path: e2e/test-results/junit.xml
       - run:
           name: Stack status
           when: on_fail
@@ -299,17 +342,56 @@ jobs:
       - failed-journeys
       - unless:
           condition:
-            equal: [main, << pipeline.git.branch >>]
+            or:
+              - equal: [main, << pipeline.git.branch >>]
+              - << pipeline.parameters.all-browsers >>
           steps:
             - run:
-                name: Remember this pass
+                # For the e2e job, which records the pass once every machine has passed.
+                name: This machine passed
                 command: |
-                  mkdir -p /tmp/e2e-pass
-                  echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" > /tmp/e2e-pass/passed
-            - save_cache:
-                key: e2e-pass-v1-{{ checksum "/tmp/e2e-pass-key" }}
+                  mkdir -p "/tmp/journeys/$CIRCLE_NODE_INDEX"
+                  cp /tmp/e2e-pass-key /tmp/last-pass-key "/tmp/journeys/$CIRCLE_NODE_INDEX/"
+                  echo "$CIRCLE_NODE_TOTAL" > "/tmp/journeys/$CIRCLE_NODE_INDEX/machines"
+            - persist_to_workspace:
+                root: /tmp/journeys
                 paths:
-                  - /tmp/e2e-pass
+                  - "*"
+
+  e2e:
+    description: >-
+      Records that a pull request's journeys passed, once every machine of the journeys job has, so
+      the same code, or a later change to CI configuration or documentation alone, doesn't run
+      them again. Records nothing when the journeys stopped early.
+    docker:
+      - image: cimg/base:current
+    resource_class: small
+    steps:
+      - attach_workspace:
+          at: /tmp/journeys
+      - run:
+          name: Every machine passed
+          command: |
+            if [ ! -f /tmp/journeys/0/machines ]; then
+              echo "The journeys stopped early, so there is no pass to record."
+              circleci-agent step halt
+              exit 0
+            fi
+            machines=$(cat /tmp/journeys/0/machines)
+            for ((i = 0; i < machines; i++)); do
+              if [ ! -f "/tmp/journeys/$i/e2e-pass-key" ]; then
+                echo "Machine $i ran no journeys, so there is no pass to record."
+                circleci-agent step halt
+                exit 0
+              fi
+            done
+            cp /tmp/journeys/0/e2e-pass-key /tmp/journeys/0/last-pass-key /tmp/
+            mkdir -p /tmp/e2e-pass
+            echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" | tee /tmp/e2e-pass/passed
+      - save_cache:
+          key: e2e-pass-v1-{{ checksum "/tmp/e2e-pass-key" }}
+          paths:
+            - /tmp/e2e-pass
       - remember-pass
 
   e2e-arm64:
@@ -346,14 +428,51 @@ parameters:
     type: boolean
     default: false
     description: Run the Arm browser tests on a branch other than main.
+  all-browsers:
+    type: boolean
+    default: false
+    description: >-
+      Run the journeys in Chromium, Firefox and WebKit on a branch other than main, as main does:
+      on a draft too, whatever changed, and whether or not the code passed before.
 
 workflows:
-  # Every pull request and every push to main; the job stops early on drafts, on changes to CI
-  # configuration or documentation alone, since main or since the branch last passed it, and on
-  # code that already passed it.
+  # Every pull request: the journeys in Chromium, whose screenshots Argos compares. The jobs stop
+  # early on drafts, on changes to CI configuration or documentation alone, since main or since the
+  # branch last passed, and on code that already passed.
   e2e:
+    unless:
+      or:
+        - equal: [main, << pipeline.git.branch >>]
+        - << pipeline.parameters.all-browsers >>
     jobs:
-      - e2e
+      - journeys:
+          name: journeys-chromium
+          browser: chromium
+          machines: 4
+      - e2e:
+          requires:
+            - journeys-chromium
+  # Every push to main: the journeys in Firefox and WebKit too, so a bug only those browsers show
+  # turns up after the merge. Start it on a branch by triggering a pipeline with all-browsers set
+  # to true. Each browser is its own job, so they run at the same time.
+  e2e-all-browsers:
+    when:
+      or:
+        - equal: [main, << pipeline.git.branch >>]
+        - << pipeline.parameters.all-browsers >>
+    jobs:
+      - journeys:
+          name: journeys-chromium
+          browser: chromium
+          machines: 4
+      - journeys:
+          name: journeys-firefox
+          browser: firefox
+          machines: 2
+      - journeys:
+          name: journeys-webkit
+          browser: webkit
+          machines: 2
   arm64:
     jobs:
       - check-arm64
