@@ -998,7 +998,9 @@ export class AppsService {
       const { state, reason } = row.desired === "stopped" && !running ? { state: "stopped" as const, reason: null } : stateFromServices(services);
       if (row.state === "failed" && !running) continue;
       if (state !== row.state || reason !== row.stateReason) {
-        await this.db.update(app).set({ state, stateReason: reason, updatedAt: new Date() }).where(eq(app.id, row.id));
+        // Only while the app is as this check read it. A change that finished since, such as a
+        // removal while the check was busy with another app, has recorded the app's state itself.
+        await this.db.update(app).set({ state, stateReason: reason, updatedAt: new Date() }).where(and(eq(app.id, row.id), eq(app.state, row.state)));
       }
       if (running) await this.collectDenials(row.id, row.name);
     }
