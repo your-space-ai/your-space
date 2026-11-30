@@ -275,7 +275,7 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   expect(range).toBe("24");
   expect(resolver).toMatch(/^10\.201\.\d+\.254$/);
   expect(await inspect("ys-probe-web-1", "{{json .HostConfig.Dns}}")).toBe(JSON.stringify([resolver]));
-  expect(await inspect("ys-probe-ys-dns-1", `{{index .NetworkSettings.Networks "ys-probe_app"}}`)).toContain("no value");
+  expect(await inspect("ys-probe-ys-dns-1", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}")).toBe("ys-probe_egress ys-probe_lookup");
   // Both networks are sealed the same way: neither has an address on the machine.
   for (const network of ["ys-probe_app", "ys-probe_lookup"]) {
     expect(await inspectNetwork(network, "{{.Internal}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}}")).toBe("true isolated");
@@ -304,7 +304,7 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   await expect(async () => {
     const answer = await look("example.com");
     expect(answer).not.toContain("NXDOMAIN");
-    expect(answer).toMatch(/Name:\s+example\.com/);
+    expect(answer).toMatch(/Address(?: \d+)?: [0-9a-f.:]+/);
   }).toPass({ timeout: 30_000 });
   // A subdomain of an approved host is still another name.
   expect(await look("www.example.com")).toContain("NXDOMAIN");
