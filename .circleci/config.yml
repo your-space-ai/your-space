@@ -39,6 +39,62 @@ commands:
           # space.example.com is the CLI test's own domain, served with a certificate from Pebble.
           command: echo "127.0.0.1 space.localhost app.space.localhost whoami.space.localhost probe.space.localhost space.example.com" | sudo tee -a /etc/hosts
 
+  images:
+    description: >-
+      Builds the stack's images before the journeys, reusing the layers an earlier run built. Most
+      of a build is the same every time: Caddy compiled from source, the npm installs and the
+      system updates, about two and a half minutes on each machine. CircleCI's cache keeps those
+      layers, so a machine only builds what the commit changed. The build never trusts the key: it
+      reuses a layer only when its instructions and files are the same.
+    steps:
+      - run:
+          # The files those layers come from. A change to one saves a new set of layers; any other
+          # change reuses the set and rebuilds only the layers after the changed files.
+          name: Image layers to reuse
+          command: sha256sum web/Dockerfile server/Dockerfile runtime/Dockerfile package-lock.json | tee /tmp/image-layers-key
+      - restore_cache:
+          # This key's layers, or else the newest set, whose unchanged layers still count.
+          keys:
+            - image-layers-v1-{{ arch }}-{{ checksum "/tmp/image-layers-key" }}
+            - image-layers-v1-{{ arch }}-
+      - run:
+          name: Build the images
+          environment:
+            # Compose builds through Bake, which otherwise asks before reading or writing a folder
+            # outside the repository.
+            BUILDX_BAKE_ENTITLEMENTS_FS: "0"
+          command: |
+            layers=/tmp/image-layers
+            overlay=/tmp/image-layers.yaml
+            # A set saved under another key is still read; a new one is written for this key.
+            save=true
+            if cmp -s "$layers/key" /tmp/image-layers-key; then save=false; fi
+            {
+              echo "services:"
+              for service in caddy server runtime; do
+                echo "  $service:"
+                echo "    build:"
+                if [ -d "$layers/$service" ]; then
+                  echo "      cache_from: [\"type=local,src=$layers/$service\"]"
+                fi
+                if $save; then
+                  echo "      cache_to: [\"type=local,dest=$layers.new/$service,mode=max\"]"
+                fi
+              done
+            } > "$overlay"
+            docker compose -p ys-e2e --env-file e2e/stack.env -f deploy/compose.yaml \
+              -f deploy/compose.build.yaml -f e2e/compose.e2e.yaml -f "$overlay" build
+            if $save; then
+              rm -rf "$layers"
+              mv "$layers.new" "$layers"
+              cp /tmp/image-layers-key "$layers/key"
+            fi
+      - save_cache:
+          # Skipped when this key already has its layers.
+          key: image-layers-v1-{{ arch }}-{{ checksum "/tmp/image-layers-key" }}
+          paths:
+            - /tmp/image-layers
+
   failed-journeys:
     description: >-
       Keeps what explains a failed browser journey: its screenshot at the failure and Playwright's
@@ -63,7 +119,9 @@ commands:
   ready-pull-request:
     description: >-
       Stops the job early on a draft pull request. Marking a draft ready starts a new pipeline,
-      through the GitHub App pipeline's "PR marked ready for review" trigger.
+      through the GitHub App pipeline's "PR marked ready for review" trigger. A pipeline a pull
+      request's event started doesn't get this far on a draft, since its workflows don't start;
+      this covers one started by hand on a draft's branch.
     steps:
       - run:
           # GitHub supplies draft status. Public pull requests can be read anonymously.
@@ -313,10 +371,12 @@ jobs:
                     exit 0
                   fi
                   node --test desktop/tests/launcher.browser.mjs
+      - images
       - run:
-          # Builds the images, then runs this machine's share of the spec files against
-          # deploy/compose.yaml. CircleCI shares them out by how long each file took in earlier
-          # runs of this job, which store_test_results below reports.
+          # Runs this machine's share of the spec files against deploy/compose.yaml; their setup
+          # builds the images again, which finds every layer built. CircleCI shares the files out
+          # by how long each took in earlier runs of this job, which store_test_results below
+          # reports.
           name: Browser journeys
           command: |
             specs=$(ls tests | grep '[.]spec[.]ts$' |
@@ -438,14 +498,18 @@ parameters:
       on a draft too, whatever changed, and whether or not the code passed before.
 
 workflows:
-  # Every pull request: the journeys in Chromium, whose screenshots Argos compares. The jobs stop
-  # early on drafts, on changes to CI configuration or documentation alone, since main or since the
-  # branch last passed, and on code that already passed.
+  # Every pull request that is ready for review: the journeys in Chromium, whose screenshots Argos
+  # compares. A draft starts no machine, since GitHub says in the pipeline's event that it is one;
+  # marking it ready starts a new pipeline. The jobs stop early on changes to CI configuration or
+  # documentation alone, since main or since the branch last passed, and on code that already
+  # passed.
   e2e:
     unless:
       or:
         - equal: [main, << pipeline.git.branch >>]
         - << pipeline.parameters.all-browsers >>
+        # Only the value true: anything else runs, and the job's own check stops a draft.
+        - equal: [true, << pipeline.event.github.pull_request.draft >>]
     jobs:
       - journeys:
           name: journeys-chromium
@@ -481,6 +545,8 @@ workflows:
             - journeys-firefox
             - journeys-webkit
   arm64:
+    unless:
+      equal: [true, << pipeline.event.github.pull_request.draft >>]
     jobs:
       - check-arm64
   # The Arm browser tests are slow, so they run after a merge to main rather than on every pull
