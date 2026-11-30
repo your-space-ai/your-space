@@ -81,7 +81,7 @@ jobs:
           # A result that was never reported mustn't pass: main runs these, the browser tests in
           # Chromium, Firefox and WebKit.
           contexts=$(cut -f1 <<< "$statuses")
-          for context in 'ci/circleci: e2e' 'ci/circleci: e2e-arm64' 'ci/circleci: check-arm64'; do
+          for context in 'ci/circleci: e2e' 'ci/circleci: e2e-arm64'; do
             grep -Fqx "$context" <<< "$contexts" || missing+=("$context: no status yet")
           done
           names=$(cut -f2 <<< "$checks")

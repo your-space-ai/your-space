@@ -68,7 +68,7 @@ Space only through its public APIs and contracts.
   `npm run db:generate --workspace server -- --name <name>`, stamped after `main`'s
   ([migration order](docs/maintainers/contributor-ci.md#migration-order)).
 - Look for **Contribution checks**. For code changes it includes unit tests, typechecks and
-  builds. Public code PRs also exercise Compose and Chromium on disposable GitHub-hosted
+  builds, on x86_64 and on Arm. Public code PRs also exercise Compose and Chromium on disposable GitHub-hosted
   runners. A change to CI configuration (`.github/`, `.circleci/`) or documentation alone skips
   Compose and the browser tests, on GitHub and CircleCI, since the code they test is unchanged;
   the skipped jobs count as passed. These checks use synthetic accounts and apps. You don’t need

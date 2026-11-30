@@ -149,10 +149,20 @@ jobs:
           fi
 
   check:
+    # The typecheck, the tests and the build on both architectures Your Space ships for: x86_64 and
+    # Arm (aarch64). GitHub's standard Arm runner is free for a public repository, like the x86 one.
+    name: check (${{ matrix.arch }})
     needs: scope
     if: needs.scope.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      # One architecture's failure doesn't stop the other, so a failure shows whether it is Arm's alone.
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
     services:
       postgres:
         image: postgres:18
@@ -182,9 +192,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: The CLI's standalone executable runs
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
-          cli/scripts/executable.sh x64
-          cli/dist/your-space-linux-x64 --version
+          cli/scripts/executable.sh "$ARCH"
+          "cli/dist/your-space-linux-$ARCH" --version
 
   setups:
     # Public PRs check every stack layer. Private stacks check each layer when it reaches main.
