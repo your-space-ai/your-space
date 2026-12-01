@@ -1,5 +1,7 @@
 # Journey 008 · Open Your Space on a Mac
 
+**Status**: Implemented
+
 **First desktop build for private review.** The release is ready when an owner can download a signed Mac app, open it from Finder and choose **Run on this Mac** or **Connect to a server**. Both paths end in the existing Your Space dashboard, where the owner reviews and installs an app using its installation kit.
 
 This slice uses an owner-installed Docker-compatible engine for local workspaces and Electron for the Mac client. A bundled engine, native views for each installed app, other desktop platforms and PWA installation remain later roadmap work. The Mac app updates itself, and quitting it stops the local workspace it started (2026-11-23); a server workspace keeps running and owns its jobs when the app quits. [Architecture decisions](../../docs/architecture/decisions.md) · [Roadmap](../../docs/roadmap.md)

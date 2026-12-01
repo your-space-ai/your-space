@@ -1,10 +1,12 @@
 # Feature Specification: Agent Writes
 
+**Status**: Superseded
+
 **Feature Branch**: `017-agent-writes`
 
 **Created**: 2026-11-26
 
-**Status**: Replaced by [journey 018](../018-app-access/spec.md). On 2026-11-29 the roles, routes,
+**Delivery notes**: Replaced by [journey 018](../018-app-access/spec.md). On 2026-11-29 the roles, routes,
 named credentials and approvals this journey built were removed, with no migration; agents only read
 until 018 delivers writes on one app key per agent per app. The rest of this specification is the
 record of what was decided and built. The owner settled every decision on 2026-11-26, with one rule throughout: a

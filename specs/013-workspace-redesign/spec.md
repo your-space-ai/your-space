@@ -1,5 +1,7 @@
 # 013 · Redesign the workspace
 
+**Status**: In progress
+
 The dashboard gets a new structure and a component kit that every theme can restyle. Themes gain a light and a dark palette and a component style, and the dashboard ships three built-in themes: Cerulean, Cinder and Fern. Owners keep making, importing and sharing their own. This supersedes the presentation parts of [010](../010-personal-themes/spec.md) and the view behavior of [012](../012-multi-app-layouts/spec.md); their storage, sharing and permission rules still apply.
 
 ## Owner journey

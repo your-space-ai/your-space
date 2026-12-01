@@ -2,6 +2,32 @@
 
 The [roadmap](../docs/roadmap.md) tracks delivery. Open a specification below for its scope and acceptance criteria. The `tasks.md` files beside the specifications record implementation progress where available.
 
+## Specifications by Status
+
+Each specification gives its status in a `**Status**` line under its title, and the tables below group the specifications by that status.
+
+### To do
+
+The specification is merged and its build has not started.
+
+No specification has this status now.
+
+### In progress
+
+The build has started in open or merged pull requests, and some of it is not on `main` yet.
+
+| Journey | First-release responsibility |
+| --- | --- |
+| [013 · Redesign the workspace](013-workspace-redesign/spec.md) | New sidebar, tabs, views, Home, Apps, Agents, Approvals and Settings on a component kit that themes restyle. Theme format version 2 with light and dark palettes, a component style and three built-in themes. |
+| [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Draft, later direction. Knowledge bases are volumes Your Space owns, mounted read-write into installed apps whose kits ask for them, optionally kept in two-way sync with a Google Drive folder through rclone. No SDK or knowledge API in v1. |
+| [015 · Install apps from my private GitHub repositories](015-private-sources/spec.md) | Accepted 2026-11-25, for alpha.2. Connect GitHub, read only, from the dashboard or a server command, and install from a kit when the kit, the Compose file it pins, or both are in private repositories, with an optional token for private GHCR images. Public installs never depend on the connection. Acceptance requires a run against real GitHub. |
+| [018 · Give my agent an app](018-app-access/spec.md) | In delivery. The owner saves one app key per agent per app; a kit names only the API path and where the key is sent; the agent reads under that path, and the key's role in the app limits it. Kit roles, routes, named credentials, role grants and approvals are removed, and old grants are not carried over. Later: other methods, and routes that ask the owner first; kit changes keep keys. |
+| [020 · Let my apps look up the hosts I approved](020-approved-host-lookups/spec.md) | Draft, 2026-11-30. Each app gets a resolver of its own beside its egress proxy, fed the same approved hosts. It answers those names with their real addresses and every other name "no such name" without sending it out, so an app that checks an address before it fetches works on its sealed network. The resolver sits at a fixed address on a second sealed network whose range Your Space sets (owner decision, 2026-11-30), and the app's existing network is left as it is. Container names resolve as before, and requests still go only through the proxy. Checked against PinePods on disposable installations. Three smaller choices await the owner's confirmation, and the spec plans the build as four pull requests. 019 stays with kit updates, whose draft used it. |
+
+### Implemented
+
+The build is on `main`. The roadmap tracks the release checks that remain, and a later specification may have replaced part of it.
+
 | Journey | First-release responsibility |
 | --- | --- |
 | [001 · Set up my space](001-workspace-owner-access/spec.md) | Owner claim, sign-in, durable identity and recovery. |
@@ -13,13 +39,17 @@ The [roadmap](../docs/roadmap.md) tracks delivery. Open a specification below fo
 | [010 · Make Your Space look like yours](010-personal-themes/spec.md) | Pick, customize and share a theme. Store workspace appearance on its server; since 2026-11-23 the launcher shows the default theme. 013 supersedes its presentation; its storage, sharing and permission rules still apply. |
 | [011 · Build and customize a personal workspace with an agent](011-agent-workspace/spec.md) | Agent setup and kit links, read from public GitHub. App authoring with a custom Home, the GitHub connection, managed GitHub repos and owner-confirmed replacement are deferred until after the alpha, and the optional operator-selected kit directory is gone (2026-11-23). |
 | [012 · Arrange apps and return to a saved view](012-multi-app-layouts/spec.md) | Resize installed apps in four arrangements, share the composition, save named views and order app shortcuts. Since 2026-11-23 apps opened together are laid out by count and saved views keep theirs; presets, layout links, remembered sizes and reordering are gone. 013 supersedes its view behavior; its storage, sharing and permission rules still apply. |
-| [013 · Redesign the workspace](013-workspace-redesign/spec.md) | New sidebar, tabs, views, Home, Apps, Agents, Approvals and Settings on a component kit that themes restyle. Theme format version 2 with light and dark palettes, a component style and three built-in themes. |
-| [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Draft, later direction. Knowledge bases are volumes Your Space owns, mounted read-write into installed apps whose kits ask for them, optionally kept in two-way sync with a Google Drive folder through rclone. No SDK or knowledge API in v1. |
-| [015 · Install apps from my private GitHub repositories](015-private-sources/spec.md) | Accepted 2026-11-25, for alpha.2. Connect GitHub, read only, from the dashboard or a server command, and install from a kit when the kit, the Compose file it pins, or both are in private repositories, with an optional token for private GHCR images. Public installs never depend on the connection. Acceptance requires a run against real GitHub. |
 | [016 · Choose which builds I update to](016-release-channels/spec.md) | Decided 2026-11-25, for alpha.2. Built in PRs [#132](https://github.com/your-space-ai/your-space/pull/132) and [#135](https://github.com/your-space-ai/your-space/pull/135) to [#139](https://github.com/your-space-ai/your-space/pull/139); live checks pending. Two channels, Alpha and Canary: a setting in the Mac app, kept across updates, with daily signed Mac canaries, and `your-space upgrade --channel`. Each channel has a feed at a fixed address on a rolling release, an installation gets only its channel's builds, and the app and its local workspace stay on one build. |
+
+### Superseded
+
+Another specification replaced this one. It stays as the record of what was decided and built.
+
+| Journey | First-release responsibility |
+| --- | --- |
 | [017 · Let my agent change records in an app](017-agent-writes/spec.md) | Decided 2026-11-26; its roles, routes and named credentials were removed on 2026-11-29 in favor of 018, and writes return there. A role granted an agent a kit route at any HTTP method, with approvals and its own app credential. Bodies pass through; retries are the agent's and the app's. Acceptance requires a live agent writing to a real Twenty installation. |
-| [018 · Give my agent an app](018-app-access/spec.md) | In delivery. The owner saves one app key per agent per app; a kit names only the API path and where the key is sent; the agent reads under that path, and the key's role in the app limits it. Kit roles, routes, named credentials, role grants and approvals are removed, and old grants are not carried over. Later: other methods, and routes that ask the owner first; kit changes keep keys. |
-| [020 · Let my apps look up the hosts I approved](020-approved-host-lookups/spec.md) | Draft, 2026-11-30. Each app gets a resolver of its own beside its egress proxy, fed the same approved hosts. It answers those names with their real addresses and every other name "no such name" without sending it out, so an app that checks an address before it fetches works on its sealed network. The resolver sits at a fixed address on a second sealed network whose range Your Space sets (owner decision, 2026-11-30), and the app's existing network is left as it is. Container names resolve as before, and requests still go only through the proxy. Checked against PinePods on disposable installations. Three smaller choices await the owner's confirmation, and the spec plans the build as four pull requests. 019 stays with kit updates, whose draft used it. |
+
+## Dependencies and Build Order
 
 001–003 supply the foundation for 005. One app must offer an HTTP API that takes a key for 005. Acceptance covers listing, creating and editing a synthetic record in an independent app through kit-defined routes (2026-11-23: in the alpha, listing records and an approved read; 2026-11-29: listing and reading records under the kit's API path, with no routes or approvals). An app that only offers a browser sign-in can still appear on the dashboard.
 
@@ -58,3 +88,5 @@ Follow the [maintainer release guide](../docs/maintainers/releasing.md) to test 
 - When a journey’s scope or release stage changes, update its entry here and the corresponding
   product area in the roadmap. Keep its journey number and implementation history.
 - When a spec is merged, link it here and replace its PR link.
+- When a spec's status changes, update the `**Status**` line under its title and move its row to the
+  table for the new status. The statuses are To do, In progress, Implemented and Superseded.

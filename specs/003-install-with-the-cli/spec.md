@@ -1,5 +1,7 @@
 # Feature Specification: Install and Run With the CLI
 
+**Status**: Implemented
+
 **Feature Branch**: `003-install-with-the-cli`
 
 **Created**: 2026-11-16

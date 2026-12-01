@@ -1,4 +1,14 @@
 <!--
+Sync Impact Report (2026-12-01): 1.5.0 -> 1.6.0 (minor: materially expanded section)
+- Expanded: Development Workflow now says a specification merges before its build starts, and that
+  a merged specification can be amended by follow-up pull requests while the work is delivered.
+- Rationale: the owner decided on 2026-12-01 that build work must rest on a specification that has
+  been reviewed and merged, and that waiting for a final specification would hold work up, because
+  designs change during delivery.
+- Impact: the rule applies to work that starts after this amendment; pull requests open on
+  2026-12-01 carry on as they are. Each specification now has a status line under its title, and
+  the spec map groups specifications by status. No principle changes.
+
 Sync Impact Report (2026-11-19): 1.4.1 -> 1.5.0 (minor: narrowed principle)
 - Changed: II. Preserve User Control and Hosting Choice. Your Space controls who reaches every
   installed app at Your Space's own addresses; an app the owner publishes on a port of the machine
@@ -240,6 +250,11 @@ generator or a local start script. Code that runs may reach it only from an erro
 handler; code inside a function is not split across pull requests. Anything that would land earlier
 moves up to the pull request that first uses it.
 
+A specification merges before its build starts. Build work on a change that has a feature
+specification must not start until that specification is merged into the repository. A merged
+specification is not final. Follow-up pull requests amend it when the design changes during
+delivery, and it does not have to be complete before the work is done.
+
 ## Governance
 
 This constitution guides feature specifications, technical plans, implementation, and review.
@@ -253,4 +268,4 @@ clarifications and other non-semantic changes.
 When a proposal conflicts with the constitution, resolve the conflict explicitly by revising the
 proposal or amending the relevant principle.
 
-**Version**: 1.5.0 | **Ratified**: 2026-10-28 | **Last Amended**: 2026-11-19
+**Version**: 1.6.0 | **Ratified**: 2026-10-28 | **Last Amended**: 2026-12-01
