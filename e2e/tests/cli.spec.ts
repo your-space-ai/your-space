@@ -290,7 +290,11 @@ test("your own domain: the names are checked, and HTTPS comes up with the certif
     expect(checked.json.message).toContain("*.space.example.com doesn't resolve");
 
     // Pebble creates a fresh issuing root at startup. Trust it only in this test's CLI process.
-    const pebble = await domain.compose(["up", "-d", "pebble"]);
+    // Starting it downloads its image from GitHub's registry unless this machine has it, and the
+    // registry sometimes doesn't answer in time. A download keeps the layers it has, so starting
+    // again picks up from there.
+    let pebble = await domain.compose(["up", "-d", "pebble"]);
+    for (let attempt = 2; pebble.code !== 0 && attempt <= 3; attempt++) pebble = await domain.compose(["up", "-d", "pebble"]);
     expect(pebble.code, pebble.stderr).toBe(0);
     const address = await domain.compose(["port", "pebble", "15000"]);
     expect(address.code, address.stderr).toBe(0);
