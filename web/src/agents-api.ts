@@ -1,7 +1,7 @@
 // Public metadata from the owner API. A clear agent key appears only in issue/rotate responses, and an app's API key never.
 import { useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "./apps-api.ts";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
+import { api, errorMessage } from "./apps-api.ts";
 
 export interface AgentInstallation {
   id: string;
@@ -12,8 +12,21 @@ export interface AgentInstallation {
   api?: string;
 }
 
-/** What the owner lets an agent do in an app beyond reading it. */
-export type AppWrites = "none" | "allow";
+/** What the owner lets an agent do in an app beyond reading it, and whether a write asks first. */
+export type AppWrites = "none" | "ask" | "ask_delete" | "allow";
+
+/** A write an agent asked to make that waits for the owner, as the request the agent made. */
+export interface WaitingWrite {
+  id: string;
+  agentId: string;
+  installationId: string;
+  method: string;
+  /** The path, with its query. */
+  path: string;
+  body?: unknown;
+  createdAt: string;
+  expiresAt: string;
+}
 
 export interface Agent {
   id: string;
@@ -33,6 +46,8 @@ export interface ActivityEntry {
   /** The method and path called, without the query. */
   call: string;
   status: string;
+  /** The owner's answer to a write that asked. */
+  decision: "approved" | "denied" | null;
   createdAt: string;
   ownerId: string;
 }
@@ -41,15 +56,28 @@ export interface ActivityEntry {
 export interface AgentLimits {
   /** Days Activity is kept. Null keeps it forever. */
   activityDays: number | null;
+  /** Hours a write waits for the owner's answer. */
+  writeWaitHours: number;
+  /** Hours the app's reply to a write the owner approved is kept. */
+  replyHours: number;
 }
 
 export interface AgentDashboard {
   agents: Agent[];
   installations: AgentInstallation[];
   limits: AgentLimits;
+  waiting: WaitingWrite[];
 }
 
 export const agentPath = "/api/agents";
+
+/** How many agent writes wait for the owner, for the count beside the Agents link. */
+export const waitingCountQuery = queryOptions({
+  queryKey: ["agents", "waiting"],
+  queryFn: () => api<{ count: number }>("GET", agentPath + "/waiting"),
+  refetchInterval: 15_000,
+  retry: false,
+});
 
 /** Keep secrets out of the global mutation cache. Block double submission. */
 export function useAgentAction() {

@@ -65,7 +65,7 @@ async function callAgent(ui: Ui, path: string, input?: Record<string, unknown>):
     const receipt = typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id) ? { requestId: value.id } : {};
     const status = typeof value.status === "string" && /^[a-z_]{1,32}$/.test(value.status) ? { status: value.status } : {};
     // Who stopped the call, so the agent can tell a refusal by Your Space from a broken app or connection.
-    const blockedBy = value.blockedBy === "your-space" || value.blockedBy === "app" ? { blockedBy: value.blockedBy } : {};
+    const blockedBy = value.blockedBy === "your-space" || value.blockedBy === "app" || value.blockedBy === "owner" ? { blockedBy: value.blockedBy } : {};
     const message = typeof value.message === "string" && /^[\x20-\x7e]{1,300}$/.test(value.message)
       ? value.message : "The gateway refused the call without saying why.";
     throw new CliError("agent_request_failed", message, { reason, httpStatus: response.status, ...receipt, ...status, ...blockedBy });

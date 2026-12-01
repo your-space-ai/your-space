@@ -2,10 +2,10 @@ import type pg from "pg";
 import { sql } from "drizzle-orm";
 import { sampleDenial } from "./denials.ts";
 import type { Db } from "../db/client.ts";
-import { decrypt } from "../apps/settings.ts";
-import { APP_METHODS, agentKeyHeader, passAgentResult, renderAppCall, storedAgentAccess, type AppMethod } from "../apps/agent-kit.ts";
+import { decrypt, encrypt } from "../apps/settings.ts";
+import { AgentKitError, APP_METHODS, agentKeyHeader, passAgentResult, renderAppCall, storedAgentAccess, type AppMethod } from "../apps/agent-kit.ts";
 import { dispatchAppAction, resolveAppTarget } from "./transport.ts";
-import { AGENT_POLICY_LOCK, AgencyError, forbidden, identity, installation, invalid, object, transaction, uuid } from "./store.ts";
+import { AGENT_POLICY_LOCK, AgencyError, conflict, forbidden, identity, installation, invalid, limits, object, transaction, uuid } from "./store.ts";
 
 type Who = Awaited<ReturnType<typeof identity>>;
 /** The installed app and the key the owner saved for this agent to use with it, if any. */
@@ -38,13 +38,18 @@ interface Outcome {
   status: string;
   result?: unknown;
 }
-/** A request's status, for the agent that made it. The app's reply is not kept, so only the call's own answer carries it. */
-export async function requestOutcome(db: Db, verifier: string, id: string): Promise<Outcome> {
+/**
+ * A request's status, for the agent that made it. The reply to a direct call is not kept, so only the
+ * call's own answer carries it.
+ */
+export async function requestOutcome(db: Db, verifier: string, id: string, dataKey: string): Promise<Outcome> {
   return transaction(db, async (client) => {
     const who = await identity(client, verifier);
-    const row = (await client.query("select id,status from agent_request where id=$1 and agent_id=$2", [id, who.agent])).rows[0];
+    const row = (await client.query("select id,status,reply from agent_request where id=$1 and agent_id=$2", [id, who.agent])).rows[0];
     if (!row) forbidden();
-    return { id: row.id, status: row.status };
+    // The reply to a write the owner approved is kept for the owner's set time, and belongs to the
+    // agent that asked, whichever keys have changed since (spec 018, decisions 20 and 22).
+    return { id: row.id, status: row.status, ...(row.reply ? { result: JSON.parse(decrypt(dataKey, row.reply)) } : {}) };
   });
 }
 interface Admission {
@@ -53,6 +58,8 @@ interface Admission {
     args: Parameters<typeof dispatchAppAction>[0];
     who: Who;
     appKey: string;
+    /** The owner approved this exact request, so an answer that asks no longer holds it. */
+    approved: boolean;
     /** Every key saved for the app at admission, the one sent among them. */
     secrets: string[];
   };
@@ -63,31 +70,85 @@ interface Call {
   path: string;
   body?: unknown;
 }
-async function admit(client: pg.PoolClient, who: Who, v: Call, dataKey: string): Promise<Admission> {
+/** How many writes one agent may have waiting for the owner, so an agent can't bury the queue. */
+const WAITING_LIMIT = 20;
+/**
+ * What the owner's answer for an agent and app says to do with a call, which is to send it, hold it
+ * for the owner or deny it. Anything but a GET is a write.
+ */
+function verdict(writes: string, method: AppMethod): "send" | "ask" | "deny" {
+  if (method === "GET" || writes === "allow") return "send";
+  if (writes === "ask") return "ask";
+  if (writes === "ask_delete") return method === "DELETE" ? "ask" : "send";
+  return "deny";
+}
+/**
+ * Admits a call. `approved` is the waiting request the owner just approved. It is sent as the request
+ * the agent made, with the app's API key saved now, and goes stale if the agent's access no longer
+ * admits it.
+ */
+async function admit(client: pg.PoolClient, who: Who, v: Call, dataKey: string, approved?: { id: string }): Promise<Admission> {
+  const stale = async (id: string): Promise<Admission> => {
+    await client.query("update agent_request set status='stale',input=null where id=$1", [id]);
+    return { outcome: { id, status: "stale" } };
+  };
   let current;
   try {
     current = await appAccess(client, who, v.installationId);
   } catch (error) {
     if (!(error instanceof AgencyError) || error.status !== 403) throw error;
   }
-  // Anything but a GET is a write, which the owner allows per agent and app. A denied attempt is
-  // recorded before its path is checked, so only its method is kept.
-  if (!current || (v.method !== "GET" && current.key.writes !== "allow"))
+  const say = current ? verdict(current.key.writes, v.method) : "deny";
+  if (approved && (!current || say === "deny")) return stale(approved.id);
+  // A denied attempt is recorded before its path is checked, so only its method is kept.
+  if (!current || say === "deny")
     return { outcome: { id: await sampleDenial(client, who, v.installationId, v.method), status: "denied" } };
   const { row, access, key } = current;
   if (row.state !== "running") throw new AgencyError(503, "app_unavailable", "The app is not running, so Your Space did not send the call.");
-  const request = renderAppCall(access.api, v.method, v.path, v.body);
+  let request;
+  try {
+    request = renderAppCall(access.api, v.method, v.path, v.body);
+  } catch (error) {
+    // A kit change since the agent asked can leave the request outside the app's API.
+    if (approved && error instanceof AgentKitError) return stale(approved.id);
+    throw error;
+  }
+  // Activity records the method and path, without the query.
+  const route = request.method + " " + request.path.split("?", 1)[0];
+  if (say === "ask" && !approved) {
+    const held = await client.query("select count(*)::int as n from agent_request where agent_id=$1 and status='pending'", [who.agent]);
+    if (held.rows[0].n >= WAITING_LIMIT)
+      throw new AgencyError(429, "too_many_waiting", "Too many of this agent's writes are waiting for the owner.");
+    // The owner approves the request as the agent made it, so it is kept until then and no longer.
+    const input = encrypt(dataKey, JSON.stringify({ method: v.method, path: v.path, ...(v.body === undefined ? {} : { body: v.body }) }));
+    const { writeWaitHours } = await limits(client);
+    const waitingRow = await client.query(
+      `insert into agent_request(agent_id,key_id,app_id,app_key_id,route,status,input,expires_at)
+      values ($1,$2,$3,$4,$5,'pending',$6,now()+make_interval(hours => $7)) returning id`,
+      [who.agent, who.key, row.id, key.id, route, input, writeWaitHours],
+    );
+    return { outcome: { id: waitingRow.rows[0].id, status: "pending" } };
+  }
   const secret = decrypt(dataKey, key.key);
   // A key another agent has for this app may be cleared while the app answers and still be valid there.
   const saved = await client.query("select key from agent_app_key where app_id=$1", [row.id]);
-  // Activity records the method and path, without the query.
-  const result = await client.query(
-    `insert into agent_request(agent_id,key_id,app_id,app_key_id,route,status,expires_at)
-    values ($1,$2,$3,$4,$5,'dispatching',now()+interval '1 minute') returning id`,
-    [who.agent, who.key, row.id, key.id, request.method + " " + request.path.split("?", 1)[0]],
-  );
+  let id: string;
+  if (approved) {
+    id = approved.id;
+    await client.query(
+      "update agent_request set status='dispatching',decision='approved',input=null,app_key_id=$2,expires_at=now()+interval '1 minute' where id=$1",
+      [id, key.id],
+    );
+  } else {
+    const result = await client.query(
+      `insert into agent_request(agent_id,key_id,app_id,app_key_id,route,status,expires_at)
+      values ($1,$2,$3,$4,$5,'dispatching',now()+interval '1 minute') returning id`,
+      [who.agent, who.key, row.id, key.id, route],
+    );
+    id = result.rows[0].id;
+  }
   return {
-    outcome: { id: result.rows[0].id, status: "dispatching" },
+    outcome: { id, status: "dispatching" },
     dispatch: {
       args: {
         installation: { id: row.id, name: row.name, interfaceService: row.interface.service, interfacePort: row.interface.port },
@@ -96,6 +157,7 @@ async function admit(client: pg.PoolClient, who: Who, v: Call, dataKey: string):
       },
       who,
       appKey: key.id,
+      approved: !!approved,
       secrets: [secret, ...saved.rows.map((other) => decrypt(dataKey, other.key))],
     },
   };
@@ -112,11 +174,13 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
       // lock and row lock keep this agent's key, its Your Space key, the owner's leave to write
       // and the app through the handoff.
       await tx.execute(sql`select pg_advisory_xact_lock_shared(${AGENT_POLICY_LOCK})`);
-      const active = await tx.execute(sql`select 1 from agent_app_key p
-        join external_agent a on a.id=p.agent_id join agent_key k on k.agent_id=a.id
-        where p.id=${dispatch.appKey} and k.id=${dispatch.who.key} and not k.revoked and not a.disabled
-          and (${dispatch.args.method === "GET"} or p.writes='allow') for share of p`);
-      if (!active.rows.length) {
+      // A write the owner approved belongs to the agent, so it doesn't depend on which of the agent's
+      // keys asked (spec 018, decision 22). A direct call needs the key it came with.
+      const active = await tx.execute(sql`select p.writes from agent_app_key p join external_agent a on a.id=p.agent_id
+        where p.id=${dispatch.appKey} and not a.disabled and (${dispatch.approved}
+          or exists (select 1 from agent_key k where k.id=${dispatch.who.key} and k.agent_id=a.id and not k.revoked)) for share of p`);
+      const say = active.rows.length ? verdict(String(active.rows[0]!.writes), dispatch.args.method as AppMethod) : "deny";
+      if (say === "deny" || (say === "ask" && !dispatch.approved)) {
         await tx.execute(sql`update agent_request set status='stale' where id=${outcome.id} and status='dispatching'`);
         return;
       }
@@ -148,8 +212,16 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
   } catch {
     // The app didn't answer in time, or answered with something unusable.
   }
-  // The agent gets the app's reply in this answer, and no copy of it is kept (spec 018, decision 19).
-  await db.$client.query("update agent_request set status=$1 where id=$2 and status='dispatching'", [status, outcome.id]);
+  // The agent gets the reply to a direct call in this answer, and no copy of it is kept (spec 018,
+  // decision 19). The agent isn't connected when an approved write is sent, so that one reply is kept
+  // for the owner's set time (decision 20).
+  const keep = dispatch.approved && result !== undefined;
+  const { replyHours } = await limits(db.$client);
+  await db.$client.query(
+    `update agent_request set status=$1,reply=$3,reply_until=case when $3::text is null then null else now()+make_interval(hours => $4) end
+    where id=$2 and status='dispatching'`,
+    [status, outcome.id, keep ? encrypt(dataKey, JSON.stringify(result)) : null, replyHours],
+  );
   return { id: outcome.id, status, ...(result === undefined ? {} : { result }) };
 }
 /**
@@ -164,4 +236,42 @@ export async function callApp(db: Db, dataKey: string, verifier: string, raw: un
     invalid("An app call takes GET, POST, PATCH, PUT or DELETE, a path and, for a write, a JSON body.");
   const v: Call = { installationId: uuid(data.installationId), method: method as AppMethod, path, body: data.body };
   return run(db, dataKey, await transaction(db, async (c) => admit(c, await identity(c, verifier), v, dataKey)));
+}
+/**
+ * The owner's answer to a write that asked. A denial ends the request. An approval sends the exact
+ * request the agent made, once, if the agent's keys and the owner's answer for the app still admit it.
+ */
+export async function decide(db: Db, dataKey: string, owner: string, id: string, raw: unknown) {
+  const body = object(raw);
+  if (Object.keys(body).some((k) => k !== "approve") || typeof body.approve !== "boolean") invalid();
+  const admission = await transaction(db, async (client): Promise<Admission> => {
+    const row = (
+      await client.query(
+        `select r.id,r.status,r.input,r.app_id,r.app_key_id,r.key_id from agent_request r join external_agent a on a.id=r.agent_id
+        where r.id=$1 and a.owner_id=$2 for update of r`,
+        [id, owner],
+      )
+    ).rows[0];
+    if (!row) forbidden();
+    if (row.status !== "pending" || !row.input) conflict("This request is no longer waiting.");
+    if (!body.approve) {
+      await client.query("update agent_request set status='rejected',decision='denied',input=null where id=$1", [id]);
+      return { outcome: { id, status: "rejected" } };
+    }
+    // The write belongs to the agent, so the key it was asked with may have been rotated since.
+    const who = (
+      await client.query(
+        `select a.id as agent,a.owner_id as owner,r.key_id as key from agent_request r join external_agent a on a.id=r.agent_id
+        where r.id=$1 and not a.disabled`,
+        [id],
+      )
+    ).rows[0];
+    if (!who) {
+      await client.query("update agent_request set status='stale',input=null where id=$1", [id]);
+      return { outcome: { id, status: "stale" } };
+    }
+    const asked = JSON.parse(decrypt(dataKey, row.input)) as Pick<Call, "method" | "path" | "body">;
+    return admit(client, who, { installationId: row.app_id, ...asked }, dataKey, row);
+  });
+  return run(db, dataKey, admission);
 }

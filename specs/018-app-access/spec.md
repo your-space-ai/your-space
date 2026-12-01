@@ -10,9 +10,9 @@
 on 2026-11-29 (decisions 13 and 14), with one app key per agent per app and route-based access
 removed. On 2026-11-30 and 2026-12-01 the owner settled how writes are allowed, what a refusal says
 and what Your Space records about a call (decisions 15 to 22). Decision 15 supersedes decisions 4 and
-6. Reads are delivered, and so are blocking a write under Read only, sending a write under Read and
-write without asking, and refusals that say who stopped a call. The answers that ask the owner first and the changes to what
-is recorded are specified here and not yet built. The owner confirmed the last open points of
+6. Reads, writes under each of the four answers, the owner's approval of a write that asks, refusals
+that say who stopped a call, and the rules for what is recorded are delivered. The run against the
+owner's own installation (FR-013) is still to come. The owner confirmed the last open points of
 decisions 20 to 22 on 2026-12-02.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
@@ -109,8 +109,7 @@ What journey 017 built (PRs #141–#143), for the record of what decision 14 rem
    <installation-id> <METHOD> <path>`; `your-space agent apps` lists what the agent can reach.
    **Delivered**, with `POST`, `PATCH`, `PUT` and `DELETE` taking a JSON body of at most 32 KiB on
    standard input, and `agent apps` showing whether the agent may write to each app.
-4. **Access.** Read only and Read and write without asking are delivered, and the two answers that
-   ask are to be built. The owner's answer for the agent and app (decision 15) says whether a
+4. **Access.** Delivered. The owner's answer for the agent and app (decision 15) says whether a
    write is denied, runs, or waits for the owner. A write that waits is shown to the owner in
    **Agents**, who approves it once or denies it.
 5. **Kit change.** A change to an installed app's kit, source, commit, Compose file or images keeps
@@ -459,8 +458,7 @@ Delivered with the first deliverable unless marked later.
   in the app (decision 12). Saving the key already stored changes nothing.
 - **FR-003**: Without a saved key the agent can't see or reach the app. Removing the key, disabling
   the agent or removing the app withdraws access. The agent's access to the app is Read
-  only or one of the three Read and write answers (decision 15), of which the two that ask are to
-  be built. It starts at Read only, it stays
+  only or one of the three Read and write answers (decision 15). It starts at Read only, it stays
   through a replacement of the app's API key and a rotation of the agent's key, and it is cleared
   when the access is removed (decision 16).
 - **FR-004**: An agent's call names an installation, a method, and a path under the kit's `api`, with
@@ -483,7 +481,7 @@ Delivered with the first deliverable unless marked later.
   is withheld, because the app has already made it, and Your Space sends a write once and retries
   nothing.
 - **FR-006**: A read runs directly. A write is blocked under Read only and runs
-  directly under Read and write without asking. To be built. Under an answer that asks, a matching write waits
+  directly under Read and write without asking. Under an answer that asks, a matching write waits
   for the owner, who approves or denies that one request in **Agents**. An approval is used once.
   Your Space sends the request itself, after checking again that the agent is enabled and may still
   write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
@@ -522,12 +520,12 @@ Delivered with the first deliverable unless marked later.
   Your Space starts "Your Space blocked this call." and is the same for an app that does not exist,
   an app the agent has no access to, and a write under Read only (decision 17). The CLI prints the
   message and who stopped the call.
-- **FR-015**: Your Space keeps no reply to a direct call (decision 19). To be built. A waiting
+- **FR-015**: Your Space keeps no reply to a direct call (decision 19). A waiting
   write's request is kept encrypted and deleted when the write is approved, denied, expired or
   dropped. The reply to an approved write is kept encrypted for the owner's set time, readable by
   the agent that asked, and then deleted (decision 20).
 - **FR-016**: The owner sets how long Activity is kept, in a section of the **Agents** page, and
-  Your Space deletes Activity that has passed the limit within a minute. To be built. The same
+  Your Space deletes Activity that has passed the limit within a minute. The same
   section sets how long a write waits and how long an approved write's reply is kept (decision 21).
 
 ## Sources
