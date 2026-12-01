@@ -440,10 +440,14 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   range from it at its next apply. The network's name carries its range, so the new range is a
   network of another name beside the old one. Compose creates it before it touches a container,
   the app's containers move to it and restart once, and the runtime removes the old network only
-  after the start has succeeded. A move that fails part way therefore leaves the app's running
-  containers on the network they had. The runtime knows an app's lookup network by the labels
-  Compose and Your Space put on it, and never by its name. Restarting the app is the whole
-  recovery for an owner who had to change the pool.
+  after a start has succeeded. A move that Docker refuses, as when another network took the range
+  first, fails before any container is touched and leaves the app as it was. A start that fails
+  later is like any failed start today. Compose may already have recreated some containers on the
+  new network, the app shows as failed, and both networks exist. The next apply keeps the network
+  whose range lies in the pool, finishes the move, and removes the other one, and every successful
+  apply removes a lookup network the app no longer uses. The runtime knows an app's lookup network
+  by the labels Compose and Your Space put on it, and never by its name. Restarting the app is the
+  whole recovery for an owner who had to change the pool.
 - **Two applies at once.** Docker refuses a network on a range another network holds, and Compose
   then stops before it touches a container, as the spike showed. The runtime takes the next free
   range and tries again, a few times at most.
