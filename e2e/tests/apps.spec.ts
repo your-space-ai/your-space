@@ -507,7 +507,12 @@ test("restarting Your Space leaves apps running; stopping it stops them, and sta
 
 test("removing an app keeps its data, which a reinstall reuses or the owner deletes", async ({ page }, testInfo) => {
   await asOwner(page);
-  await inApp("ys-probe-web-1", "echo kept > /data/note");
+  // The journey before this one stops and starts every app, and this app may still be starting, so
+  // the note is written until it is there.
+  await expect(async () => {
+    await inApp("ys-probe-web-1", "echo kept > /data/note");
+    expect(await inApp("ys-probe-web-1", "cat /data/note")).toBe("kept");
+  }).toPass({ timeout: 60_000 });
   await page.goto("/apps/probe");
   await page.getByRole("button", { name: "Remove app", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
