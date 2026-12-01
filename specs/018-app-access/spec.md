@@ -7,14 +7,12 @@
 **Created**: 2026-11-27
 
 **Delivery notes**: In delivery. The owner set the model on 2026-11-27 (decisions 1 to 12) and simplified it
-on 2026-11-29 (decisions 13 and 14): one app key per agent per app, pasted in the agent's settings,
-with no named credentials or shared bound keys, and route-based access removed outright rather than
-migrated. Decisions 13 and 14 supersede parts of decisions 1, 8, 11 and 12, as marked below. The
-first deliverable is that model for reads: the owner saves a key, the agent discovers the app and
-sends GETs under its declared API path, and roles, routes, their grants and approvals are gone. The
-[gateway contract](../005-owner-agent/contracts/gateway.md) and
-[kit contract](../005-owner-agent/contracts/kit-agent-access.md) describe it. Other methods and routes
-that ask (decisions 4, 6 and 7) remain future work, and build on the same key per agent and app.
+on 2026-11-29 (decisions 13 and 14), with one app key per agent per app and route-based access
+removed. On 2026-11-30 and 2026-12-01 the owner settled how writes are allowed, what a refusal says
+and what Your Space records about a call (decisions 15 to 22). Decision 15 supersedes decisions 4 and
+6. Reads are delivered. Writes, the answers that ask the owner first, and the changes to what is
+recorded are specified here and not yet built. Three points in decisions 21 and 22 are
+recommendations that the owner has not confirmed, and each is marked.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per
@@ -25,15 +23,28 @@ applies the actual api key, agent never sees the api key."
 [005](../005-owner-agent/spec.md); [decision record](../../docs/architecture/decisions.md#agent-writes);
 [Give an external agent access to one app](../../docs/apps/agent-access.md).
 
+## Words Used Here
+
+- **The agent's key** is the Your Space key an agent holds. It proves which agent is calling, and
+  nothing else. The owner can rotate or revoke it.
+- **The app's API key** is a key the owner makes in the app and pastes into Your Space, one for each
+  agent and app. Your Space keeps it and adds it to that agent's calls. The agent never sees it.
+- **Access** is what an agent may do in an app, which is Read only or Read and write. Access belongs
+  to the agent and the app. It does not belong to either key (decision 16).
+- **A read** is a `GET`. **A write** is a `POST`, `PATCH`, `PUT` or `DELETE`.
+- **Activity** is the owner's record of an agent's calls. One call is one line with the method, the
+  path, the status and the time. A body is never part of it (decision 18).
+
 ## At a Glance
 
 - **Who:** an owner who gives an external agent an app's API, through Your Space, with the app's own
   key held by Your Space.
 - **Done when:** a kit says where the app's API lives and how its key is sent, with no roles or
-  routes; the owner pastes, for an agent, the app key it uses for an app; the agent calls any
-  method and path under the API, and the app key's role in the app is the limit; nothing asks first
-  unless the owner adds a route that does; a kit change keeps app keys; and route-based access is
-  gone.
+  routes; the owner pastes, for an agent, the app's API key it uses for an app, and says whether
+  the agent may only read the app or also write to it, and whether a write asks first; the agent
+  calls any method and path under the API that its access allows, and the API key's role in the app
+  is the limit; a refusal by Your Space says so; Your Space records one Activity line for a call
+  and never its body; a kit change keeps app keys; and route-based access is gone.
 - **Not covered:** checking what a call does beyond its path and size; per-route grants; anything the
   bound app key can't already do. In-place kit updates are another spec's; this one makes sure grants
   and app keys survive them.
@@ -45,10 +56,10 @@ applies the actual api key, agent never sees the api key."
 | 1 | What does an agent get access to? | **Decided:** an app. The agent gets the app's API, under the path the kit names, with the app key the owner gives that agent. The kit lists no roles or routes. Owner: "access is per app, and we can define the api key used by that agent for that app in the config, and your space applies the actual api key, agent never sees the api key." Decision 13 settles how the owner gives the key |
 | 2 | What limits an agent's calls? | **Decided:** the app key's own role in the app. For an agent that should do less, the owner makes a narrower key in the app and picks it for that agent |
 | 3 | What stays from 017? | **Decided:** the agent's own Your Space key, Your Space attaching the app's key, the response check, per-agent revocation, and Activity |
-| 4 | When does a call ask the owner first? | **Decided:** never, unless the owner adds a route that asks. Owner: "start with a blank list by default, allow all routes and api key determines access. and if usr wants they can define specific route that triggers approval request." |
+| 4 | When does a call ask the owner first? | **Superseded 2026-11-30 by decision 15.** Decided 2026-11-27: never, unless the owner adds a route that asks. Owner: "start with a blank list by default, allow all routes and api key determines access. and if usr wants they can define specific route that triggers approval request." |
 | 5 | What does a kit change do to app keys and grants? | **Decided:** keeps them. A grant is to the app, so a new kit, source, commit or Compose file leaves it and the bound keys in place |
-| 6 | How is a route that asks written? | **Decided:** a method and a path, where `*` stands for one path segment, such as `DELETE /rest/people/*`. Owner: "thats fine" |
-| 7 | Whose list is it? | **Decided:** each agent's, per app, beside the key it uses. Owner: "per agent per app is ok" |
+| 6 | How is a route that asks written? | **Superseded 2026-11-30 by decision 15,** which has no routes that ask. Decided 2026-11-27: a method and a path, where `*` stands for one path segment, such as `DELETE /rest/people/*`. Owner: "thats fine" |
+| 7 | Whose list is it? | **Decided:** each agent's, per app. Owner: "per agent per app is ok". Since decision 15 it is one answer and not a list, and since decision 16 it belongs to the agent and the app, not to a key |
 | 8 | What happens to 017's grants and Ask settings? | **Superseded 2026-11-29 by decision 14:** they are not carried over. Decided 2026-11-27: each grant carries over working, with its key and its routes that asked; its reach grows to the whole API on that key. Owner, told a read-only grant on a key that can also write would gain those writes: "thats fine" |
 | 9 | Does removing an app keep its agent access? | **Decided:** no. Removing an app, even keeping its data, ends its grants and app keys; only a kit change keeps them. Owner: "removing an app should remove the agent access yeah" |
 | 10 | What about kits that still list roles and routes? | **Decided:** they are refused, with a message to name `api` and `key`; Your Space infers nothing from routes. Owner: "we'll rewrite them, they shouldn't work any more" |
@@ -56,6 +67,14 @@ applies the actual api key, agent never sees the api key."
 | 12 | What happens when the owner replaces an app key? | **Decided:** access stays, on the new key only; Your Space never uses the old one again, and tells the owner to revoke it in the app. Owner: "Grants stay"; "old key doesn't continue working tho"; "new ket has the same grants". Since decision 13 a key belongs to one agent, so replacing it is pasting a new key for that agent and app |
 | 13 | How does the owner say which key an agent uses? | **Decided 2026-11-29:** by pasting it. In the agent's settings the owner picks an installed app and pastes that app's API key; Your Space uses it for that agent's calls to that app. One key per agent per app: no key types, no named credentials in the kit, and no keys bound to an installation and shared by its agents. The owner found the named keys confusing |
 | 14 | What happens to route-based access? | **Decided 2026-11-29:** it is removed now, not kept beside the new model or migrated. Kit roles, routes and named credentials, role grants, route actions, approvals and the installation's bound credentials all go, and old grants are not preserved. Owner: "just deprecate that and stop supporting it" |
+| 15 | What may an agent do in an app, and when does a write ask first? | **Decided 2026-11-30, worded 2026-12-01:** the owner answers one question per agent per app. The answers are Read only; Read and write, asking before every write; Read and write, asking before a delete; and Read and write without asking. Access starts at Read only, and all access given before the upgrade stays Read only. Owner, on the wording: "why not just call it read and write?" |
+| 16 | Whose is the access? | **Decided 2026-12-01:** the agent's, for that app. Neither key carries it. Owner: "agent's access isn't tied to a key, its tied to the identity. and the key just allows the agent to use that identity in its requests." |
+| 17 | What does a refusal tell the agent? | **Decided 2026-12-01:** that Your Space blocked the call, so the agent never takes it for a broken app or connection. Owner: "inaccessible paths should clearly return as blocked by your space, not potentially broken". The refusal also names the rule the call broke. Owner: "then agent can tell the user what went wrong which is good for a non-technical consumer" |
+| 18 | What does Your Space record about a call? | **Decided 2026-12-01:** one Activity line with the method, the full path without its query, the status and the time, with the agent, the app and the owner's decision. Never a body, a header, a key or the app's reply. Owner: "full path, just not payload/body. store the verb too" |
+| 19 | Does Your Space keep the app's reply to a call? | **Decided 2026-12-01:** not for a direct call. The agent gets the reply in the answer to its call. Owner: "agreed stop storing it" |
+| 20 | What is kept of a write that waits for the owner, and of its reply? | **Decided 2026-12-01:** the waiting request is kept encrypted only while it waits, and deleted when it is approved, denied or expires. The app's reply to an approved write is kept encrypted for a set time, readable by that agent as often as it likes, then deleted. Owner: "we should keep the request in encrypted storage only for the duration it is needed"; "lets keep the response that was approved for some amount of time, then expire. read once might not be enough?" |
+| 21 | How long are things kept? | **Decided 2026-12-01:** the owner chooses. Owner: "make it configurable, both should be possible and other expiration configs". The defaults are 90 days for Activity, 24 hours for a write to wait, and 24 hours for an approved write's reply. **Recommended, not yet confirmed:** the choices offered for each limit, that they are set on the Agents page, and what happens to Activity already kept |
+| 22 | What happens to waiting writes when the agent's key is rotated? | **Recommended, not yet confirmed:** they stay, because they belong to the agent (decision 16) |
 
 ## Role-based installations, removed 2026-11-29
 
@@ -82,23 +101,30 @@ What journey 017 built (PRs #141–#143), for the record of what decision 14 rem
    app's key is sent in, such as `key: {header: Authorization, scheme: Bearer}`. No roles, no routes,
    no named credentials.
 2. **App key.** Per agent and installation: the app key the owner pasted for it, or none (decision
-   13). Later, its routes that ask sit beside it (decisions 6 and 7). Nothing is bound to an
-   installation.
+   13). Nothing is bound to an installation.
 3. **Call.** The agent names an installation, a method and a path under the API, with an optional
-   query. The gateway checks the path is under the API and well formed, attaches the agent's key for
-   that app, and checks the response. The CLI command is `your-space agent call <installation-id>
-   <METHOD> <path>`; `your-space agent apps` lists what the agent can reach. **Delivered for `GET`.**
-   `POST`, `PATCH`, `PUT` and `DELETE`, with a JSON body of at most 32 KiB on standard input, are
-   later work.
-4. **Approvals.** Later work: a call runs unless it matches one of the agent's routes that ask for
-   that app; then it waits for the owner. Until then nothing asks, and only reads exist.
+   query. The gateway checks the path is under the API and well formed, attaches the app's API key
+   saved for that agent and app, and checks the response. The CLI command is `your-space agent call
+   <installation-id> <METHOD> <path>`; `your-space agent apps` lists what the agent can reach.
+   **Delivered for `GET`.** Not yet built are `POST`, `PATCH`, `PUT` and `DELETE`, with a JSON body of
+   at most 32 KiB on standard input, and `agent apps` showing whether the agent may write to each app.
+4. **Access.** To be built. The owner's answer for the agent and app (decision 15) says whether a
+   write is denied, runs, or waits for the owner. A write that waits is shown to the owner in
+   **Agents**, who approves it once or denies it.
 5. **Kit change.** A change to an installed app's kit, source, commit, Compose file or images keeps
    its agents' keys. Removing the app ends them.
 6. **Route-based access is removed** (decision 14): its tables, endpoints, commands and screens go,
    and nothing is migrated.
 7. **Docs, the fixture kit and the owner's Twenty kit** move to the new format.
+8. **Refusals.** To be built. Every call that Your Space refuses says that Your Space blocked it
+   (decision 17).
+9. **Records.** To be built. Your Space stops keeping the app's reply to a direct call, and the owner
+   chooses how long Activity is kept (decisions 18 to 21).
 
 ## 6. How a Route That Asks Is Written
+
+**Superseded (2026-11-30)** by [decision 15](#15-what-an-agent-may-do-in-an-app). The owner picks one
+of four answers and writes no routes. What follows is the 2026-11-27 decision it replaces.
 
 **Decided (2026-11-27):** a method and a path, as recommended; the owner: "thats fine". Each path
 segment is literal or `*`, which matches any one segment; the query isn't matched. `DELETE /rest/companies/*` asks before deleting any company;
@@ -213,7 +239,8 @@ and each agent selected a bound key. The owner found the key types confusing and
   their own key, which the owner makes in the app with the access each should have (decision 2).
 - **Rotate** by pasting a new key for that agent and app. **Withdraw** by removing the key. Disabling
   the agent or removing the app removes its keys (decision 9).
-- The key per agent and app is the unit later writes and routes that ask attach to (decision 7).
+- Since decision 16 the agent's access to the app, and not this key, is what writes and asking
+  first attach to.
 
 **Considered:** keeping the installation's bound keys with a single unnamed slot. An agent would
 still select rather than paste, and two agents couldn't differ without a second slot.
@@ -236,6 +263,176 @@ deliverable removes them:
 **Considered:** migrating each grant to the credential its roles used (decision 8). There is one
 live setup to carry, and its app must be reinstalled from a rewritten kit anyway (decision 11).
 
+## 15. What an Agent May Do in an App
+
+**Decided (2026-11-30), worded (2026-12-01).** Decision 4 let every saved key send every method, and
+decision 6 had the owner write the calls that ask as a method and a path. Neither suits an owner who
+isn't a developer, and the access given while agents only read was described to the owner as read
+access. The owner chose one question per agent per app, **What may this agent do in the app?**
+
+- **Read only.** Your Space sends the agent's reads and blocks every write.
+- **Read and write, and ask me before every write.** Each write waits for the owner.
+- **Read and write, and ask me before it deletes.** A `DELETE` waits for the owner, and other
+  writes run.
+- **Read and write without asking.**
+
+Access starts at Read only. The upgrade leaves all existing access at Read only, so no agent gains
+writes the owner didn't choose. The API key's role in the app is still the limit (decision 2).
+
+The owner asked for plain words on 2026-12-01: "the phrasing here is confusing. why not just call it
+read and write?" So the answers say read and write, and so does everything a person or an agent
+sees, including `your-space agent apps`, which tells the agent what it may do in each app.
+
+Your Space tells a write from a read by its method alone. A `GET` is a read whatever the app does
+with it. "Before it deletes" means a `DELETE` request, and not a deletion an app offers through
+another method. Asking before every write has no such gap.
+
+A write that asks is stored as the exact request (decision 20), shown to the owner in **Agents**,
+and sent by Your Space when the owner approves it. The agent sends it once and reads the outcome by
+its request ID. The approval is for that one request.
+
+**Considered:** every saved key sending every method (decision 4), which would have turned access
+given for reading into access that writes on upgrade; and a list of method and path patterns
+(decision 6), which is precise but written in the app's API terms. Patterns remain possible later if
+the four answers prove too coarse.
+
+## 16. Whose the Access Is
+
+**Decided (2026-12-01).** The owner: "agent's access isn't tied to a key, its tied to the identity.
+and the key just allows the agent to use that identity in its requests. idk why there would be
+different permissions for different keys. the configuration is tied to the identity."
+
+There are two keys, and neither carries the access.
+
+- Replacing the app's API key for an agent keeps that agent's access to the app as it was.
+- Rotating the agent's own key keeps the agent's access to every app as it was.
+- Removing the agent's access to an app clears it. Access given again later starts at Read only.
+
+The screen, the guide and the CLI present the answer as what this agent may do in this app. The
+API key is only how Your Space reaches the app.
+
+## 17. What a Refusal Tells the Agent
+
+**Decided (2026-12-01).** The owner: "inaccessible paths should clearly return as blocked by your
+space, not potentially broken". Every failed call says who stopped it, in a field and in the first
+words of its message.
+
+- Your Space refused, and did not send the call. The message starts "Your Space blocked this call."
+- The app refused. The message is "Your Space sent the call and the app refused it." The app's own
+  status and error text are not passed on.
+- Nobody refused. The app is stopped, or it gave no answer Your Space can pass on.
+- The owner denied a write, or did not answer it in time.
+
+A refusal reveals nothing outside the agent's own access. A call to an app that does not exist, to an
+app the agent has no access to, and a write under Read only all get the same answer, so an agent
+cannot learn whether an app it has no access to is installed.
+
+The refusal also names the rule the call broke, such as "The body is larger than 32 KiB." or "The
+path is outside the app API." The owner asked whether this "can be used to probe", and decided on
+2026-12-01 to keep the reasons: "i think thats fine cause then agent can tell the user what went
+wrong which is good for a non-technical consumer." The reasons are fixed rules that the guide
+publishes, they describe only the agent's own input, and they are given only for an app the agent
+already has access to.
+
+**Considered:** two messages in all, one for access and one that lists every rule a call must meet.
+It says less, and an agent with a slightly wrong path must work out which rule it broke.
+
+## 18. What Your Space Records About a Call
+
+**Decided (2026-12-01).** The owner: "im concerned about credentials/secrets/etc.. PII being recorded
+here without a good reason", and on what to record: "full path, just not payload/body. store the verb
+too".
+
+Your Space records one Activity line for a call. The line has the time, the agent, the app, the
+method, the full path without its query, the status, and the owner's decision for a write that
+asked. It never has a body, a header, a key or the app's reply.
+
+The path is recorded as the agent sent it, so a record's ID in the path is recorded. The query is
+dropped, because search terms and filters travel there.
+
+Nothing about a body, a header, a key or a reply is written to a log, an error message or a trace.
+
+## 19. The App's Reply to a Direct Call
+
+**Decided (2026-12-01).** The owner: "agreed stop storing it". The agent gets the app's reply in the
+answer to its call, and Your Space keeps no copy. `your-space agent request` then returns only the
+status of a direct call. Until this is built, Your Space keeps the reply encrypted for a day.
+
+**Cost, accepted:** an agent whose connection drops after the app answered reads again, and for a
+write it knows the write succeeded but has lost what the app returned.
+
+## 20. A Write That Waits, and Its Reply
+
+**Decided (2026-12-01).** The owner: "we should keep the request in encrypted storage only for the
+duration it is needed. if request expires, is approved/rejected, we do not need to keep the body and
+other details around. just an audit log entry which should be minimal in terms of the data it
+captures."
+
+- A waiting write's method, path, query and body are kept encrypted under the installation's data
+  key, the protection the app's API keys get.
+- They are deleted, not hidden, the moment the write is approved, denied or expires. Removing the
+  agent's access, returning it to Read only, disabling the agent or removing the app deletes them
+  too, and the agent then reads the write as `stale`.
+- Replacing the app's API key does not end a waiting write, because the write belongs to the
+  agent's access (decision 16). An approved write is sent with the API key saved when it is
+  approved.
+- What remains is the Activity line of decision 18, with the decision.
+
+The app's reply to an approved write is the one reply Your Space keeps, because the agent is not
+connected when Your Space sends the write. The owner: "lets keep the response that was approved for
+some amount of time, then expire. read once might not be enough?" The reply is kept encrypted for a
+set time after approval (decision 21). The agent that asked can read it as often as it likes in that
+time. Then it is deleted.
+
+The reply belongs to the agent's access and not to the app's API key (decision 16). Replacing the
+API key leaves the reply readable for the rest of its time. Removing the agent's access, disabling
+the agent or removing the app deletes it. This differs from decision 12, which closes the results of
+direct calls when the key is replaced, and which has nothing left to close once decision 19 is
+built.
+
+## 21. How Long Things Are Kept
+
+**Decided (2026-12-01).** The owner, on Activity kept forever or deleted after 90 days: "make it
+configurable, both should be possible and other expiration configs". The owner chooses three limits.
+The owner confirmed the defaults the same day. Activity is kept 90 days, a write waits 24 hours, and
+an approved write's reply is kept 24 hours.
+
+**Recommended, not yet confirmed.** The choices offered for each limit, and the place.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| Keep Activity for | 30 days, 90 days, 1 year, forever | 90 days |
+| A write waits for my answer for | 1 hour, 24 hours, 3 days, 7 days | 24 hours |
+| Keep the app's reply to a write I approved for | 1 hour, 24 hours, 7 days | 24 hours |
+
+The settings sit in a short section on the **Agents** page and are saved in the database. Your Space
+has no general settings page, and a setting in the installation's `.env` is out of reach of an owner
+who isn't a developer.
+
+**Recommended, not yet confirmed.** An installation that already has Activity keeps it forever until
+the owner picks a limit, so the upgrade deletes nothing. A new installation starts at 90 days.
+
+**Alternatives:** a free number in place of fixed choices, which is more flexible and one more thing
+to get wrong; settings in `.env`, which need a restart and a text editor; and applying 90 days to
+existing installations, which is consistent and deletes older Activity on upgrade.
+
+The 24 hours a write waits was decided on 2026-11-30 as a fixed time and is now this setting's
+default.
+
+## 22. Waiting Writes and the Agent's Key
+
+**Recommended, not yet confirmed.** Waiting writes belong to the agent (decision 16), so rotating or
+revoking the agent's key leaves them waiting, as replacing the app's API key does (decision 20). An approval checks that the agent is enabled and may
+still write to the app, and not which of the agent's keys asked.
+
+**The leaked-key case.** An owner who rotates an agent's key because it leaked may find writes in the
+queue that an intruder asked for. They are not sent unless the owner approves them, the owner sees
+each exact request first, and they expire. Disabling the agent deletes them all. The guide says to
+deny what waits after a leak.
+
+**Alternative:** drop an agent's waiting writes whenever its key is rotated or revoked. It is safer
+after a leak, and it throws away honest requests on every routine rotation.
+
 ## Requirements
 
 Delivered with the first deliverable unless marked later.
@@ -251,49 +448,77 @@ Delivered with the first deliverable unless marked later.
   results read with the old key are no longer available, and **Agents** says to revoke the old key
   in the app (decision 12). Saving the key already stored changes nothing.
 - **FR-003**: Without a saved key the agent can't see or reach the app. Removing the key, disabling
-  the agent or removing the app withdraws access. Later: the agent's routes that ask for that app
-  sit beside its key (decisions 6 and 7).
+  the agent or removing the app withdraws access. To be built. The agent's access to the app is Read
+  only or one of the three Read and write answers (decision 15). It starts at Read only, it stays
+  through a replacement of the app's API key and a rotation of the agent's key, and it is cleared
+  when the access is removed (decision 16).
 - **FR-004**: An agent's call names an installation, a method, and a path under the kit's `api`, with
-  an optional query. Delivered: `GET`, with no body. Later: `POST`, `PATCH`, `PUT` and `DELETE`,
-  with an optional JSON body of at most 32 KiB. The path is up to 2048 characters of RFC 3986 path characters
+  an optional query. `GET`, with no body, is delivered. Not yet built are `POST`, `PATCH`, `PUT` and `DELETE`,
+  with an optional JSON body of at most 32 KiB that goes to the app as it is. The path is up to 2048 characters of RFC 3986 path characters
   (unreserved, sub-delimiters other than `;`, `:`, `@` and percent-encoded octets) and `/`. A `;`,
   which some apps read as starting path parameters they strip before routing, is refused, so the
   gateway and the app see the same path. Percent-encoding is
   decoded once to check and match the path: a segment that decodes to `.` or `..`, or contains an
   encoded `/`, `\`, `;` or NUL, is refused, as is an empty segment other than a trailing one. The path is
-  sent as given, and is under the `api` (and, later, matched against routes that ask) by its decoded segments,
-  so an encoding can't move a call outside the API or past a route that asks; the API's path matches
+  sent as given, and is under the `api` by its decoded segments,
+  so an encoding can't move a call outside the API; the API's path matches
   whole segments, so `/rest` doesn't admit `/restricted`. A segment that still
   contains `%` after that one decode is refused, so an app that decodes again can't be led to a path
   the gateway didn't check. The path may end with a query after `?`; the gateway parses it and sends
-  it encoded again, repeated names kept, and doesn't match it. Later: a route that asks matches its literal segments ignoring letter case and
-  a trailing `/`, so an app that routes case-insensitively or ignores a trailing slash can't be
-  reached past it; matching too much only asks the owner once more.
+  it encoded again, repeated names kept, and doesn't match it.
 - **FR-005**: The gateway sends the call with that agent's key for that app only. The response is
   passed on unchanged as JSON of at most 256 KiB, and withheld when it contains an app key saved for
-  that app by any agent.
-- **FR-006**: Later: a call that matches a route that asks waits for the owner; any other call runs
-  directly. Until then every call runs directly.
+  that app by any agent. To be built. A write the app accepted has succeeded even when its response
+  is withheld, because the app has already made it, and Your Space sends a write once and retries
+  nothing.
+- **FR-006**: To be built. A read runs directly. A write is blocked under Read only and runs
+  directly under Read and write without asking. Under an answer that asks, a matching write waits
+  for the owner, who approves or denies that one request in **Agents**. An approval is used once.
+  Your Space sends the request itself, after checking again that the agent is enabled and may still
+  write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
+  of approval, denial, expiry and removal of the access ends a waiting write, and whichever is
+  recorded first wins. A change of either key ends none. If the server stops after an approval is recorded and before the write is
+  sent, the write is not sent later, and its status is `unknown`, which tells the agent to check in
+  the app.
 - **FR-007**: A change to an installed app's kit, source, commit, Compose file or images keeps its
   agents' keys (decision 5). Removing an app ends them (decision 9). Journey 019's in-place kit
   updates rely on this and change no trigger of their own.
 - **FR-008**: The migration drops route-based access (decision 14): the installation bindings, their
   credentials and the role grants, and the request columns that held approval previews and revisions.
   Pending requests become stale and saved results are cleared. Nothing is carried over.
-- **FR-009**: Activity records each call's method and path, without its query.
+- **FR-009**: Activity records each call's method and path, without its query, with its status, its
+  time, the agent, the app and the owner's decision, and nothing else (decision 18). About a call, no
+  body, header, key or reply is written to a log, an error message or a trace, or to the database
+  outside what FR-015 keeps. Until FR-015 is built, the reply to a direct call is kept encrypted for
+  a day, as today. The app's API keys the owner saves (FR-002) are not part of this rule.
 - **FR-010**: The CLI has `your-space agent apps`, `your-space agent call <installation-id> <METHOD>
-  <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone. Later: `--body-stdin`
-  for a write's body.
+  <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone. Not yet built are
+  `--body-stdin` for a write's body, and `agent apps` showing the agent's access to each app.
 - **FR-011**: Tests cover a call under and outside the API, malformed paths, each agent's key sent
   alone, replacing and removing a key before and after the handoff, a kit change that keeps the key,
   removal that ends it, the upgrade from a workspace with route-based grants, refusing a kit with
   roles, routes or named credentials, and an app whose stored kit is in the old format, without
-  access and saying why. Later: a route that asks and one that doesn't.
+  access and saying why. Not yet built are tests for each requirement from FR-014 on, and for a write
+  blocked under Read only, sent under Read and write, and approved, denied and expired under an
+  answer that asks.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kit and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
   keeping its data, paste a key for the agent and read through `agent call`. Journey 017's live
   write run repeats once writes are delivered.
+
+- **FR-014**: To be built. Every failed call carries a message and says who stopped it. A refusal by
+  Your Space starts "Your Space blocked this call." and is the same for an app that does not exist,
+  an app the agent has no access to, and a write under Read only (decision 17). The CLI prints the
+  message and who stopped the call.
+- **FR-015**: To be built. Your Space keeps no reply to a direct call (decision 19). A waiting
+  write's request is kept encrypted and deleted when the write is approved, denied, expired or
+  dropped. The reply to an approved write is kept encrypted for the owner's set time, readable by
+  the agent that asked, and then deleted (decision 20).
+- **FR-016**: To be built. The owner sets how long Activity is kept, how long a write waits and how
+  long an approved write's reply is kept (decision 21). The place proposed for the settings is the
+  **Agents** page, which the owner has not yet confirmed. Your Space deletes what has passed its
+  limit within a minute.
 
 ## Sources
 

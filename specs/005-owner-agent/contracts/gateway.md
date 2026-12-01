@@ -2,7 +2,7 @@
 
 The gateway contract defines owner controls, agent access and the results returned to each caller.
 
-**Access per app (2026-11-29, [journey 018](../../018-app-access/spec.md)).** The owner saves one app API key for each agent and installed app. The agent lists the apps it has a key for and sends GETs under the path each app's kit declares; the gateway adds the key. This replaces everything this contract described before: kit roles and routes, installation-level app credentials and the roles enabled on them, role grants and approval overrides, action discovery, invoke, pending approvals and the owner's decision. None of those endpoints or commands remain. Writes and routes that ask the owner first are later work in journey 018, and build on the same key per agent and app.
+**Access per app (2026-11-29, [journey 018](../../018-app-access/spec.md)).** The owner saves one app API key for each agent and installed app. The agent lists the apps it has a key for and sends GETs under the path each app's kit declares; the gateway adds the key. This replaces everything this contract described before: kit roles and routes, installation-level app credentials and the roles enabled on them, role grants and approval overrides, action discovery, invoke, pending approvals and the owner's decision. None of those endpoints or commands remain. Writes, asking the owner first, refusals and records are specified in journey 018 and not yet built. [To be built](#to-be-built) summarizes how they change this contract.
 
 | Caller | Operation | Contract |
 | --- | --- | --- |
@@ -67,3 +67,14 @@ Immediately before dispatch, the server obtains the installed service's numeric 
 Each saved app key has its own identity. Replacing a key, or clearing and saving one again, makes a new one: a call admitted with the old key isn't sent, and results read with it are no longer available to the agent. Removing an installation, also when its data is kept, removes every agent's key for it. A change to an installed app's kit, source, commit or Compose file keeps them. App keys are encrypted under the data key and move with its rotation.
 
 Owner activity samples the first denied call per agent per minute and keeps the most recent 32 samples per agent across all keys and installations. Other requests use their ordinary durable records.
+
+## To be built
+
+Journey 018's decisions 15 to 22 change this contract as follows. Until each part is built, the sections above describe what the gateway does.
+
+- **Access.** Each agent has an access to each app it has an app key for, which is Read only or one of three Read and write answers. Access starts at Read only. It belongs to the agent and the app, so replacing the app key and rotating the agent key both keep it. The owner sets it with the app key or on its own, and discovery returns it to the agent.
+- **Calls.** A call takes `GET`, `POST`, `PATCH`, `PUT` or `DELETE`. A `GET` is a read and takes no body. Each other method is a write and takes an optional JSON body of at most 32 KiB, sent to the app as it is. A write is blocked under Read only.
+- **Refusals.** Every failed call carries a message and says who stopped it. A refusal by Your Space starts "Your Space blocked this call." and names the rule the call broke. The answer is the same for an installation that does not exist, one the agent has no access to, and a write under Read only.
+- **Outcomes.** A write the app accepted has succeeded even when its response is withheld, because the app has already made it. A write that asks is `pending` until the owner approves or denies it, and then `rejected`, `expired` or the outcome of the send.
+- **Records.** Activity keeps the method, the path without its query, the status and the time of a call, with the agent, the installation and the owner's decision. The gateway keeps no response to a direct call. It keeps a waiting write's request encrypted until the write is decided or expires, and the response to an approved write encrypted for the owner's set time.
+- **Time limits.** The owner sets how long Activity is kept, how long a write waits and how long an approved write's response is kept.
