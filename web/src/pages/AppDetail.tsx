@@ -5,6 +5,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { api, appQuery, errorMessage, ownTabLink, STATE_LABEL, withoutLookups, type AppDetail as Detail } from "../apps-api.ts";
 import { JobProgress } from "../components/JobProgress.tsx";
+import { MoreDetail } from "../components/MoreDetail.tsx";
 import { PUBLISH_NOTE, publishBody, PublishFields, type PublishForm } from "../components/PublishFields.tsx";
 
 const MIB = 1024 * 1024;
@@ -347,12 +348,15 @@ function Outbound({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
       <h2 id="outbound-heading">Outbound access</h2>
       <p className="muted">The internet hosts {d.title} can reach. Everything else is blocked.</p>
       {withoutLookups(d.services) ? (
-        <div className="notice" role="status" data-testid="lookups-off">
+        <div className="notice restart-needed" role="status" data-testid="lookups-off">
           <p>
-            {d.title} was installed before Your Space could answer lookups, so it can't look up these hosts yet. Restarting it turns that on and keeps its data.
+            {d.title} needs a restart.
+            <MoreDetail label={`Why ${d.title} needs a restart`}>
+              {d.title} was installed before Your Space let apps look up their approved hosts. A restart turns that on, and {d.title} keeps its data.
+            </MoreDetail>
           </p>
-          <button type="button" onClick={() => restart.mutate()} disabled={restart.isPending}>
-            Restart {d.title}
+          <button type="button" onClick={() => restart.mutate()} disabled={restart.isPending} aria-label={`Restart ${d.title}`}>
+            Restart
           </button>
         </div>
       ) : null}

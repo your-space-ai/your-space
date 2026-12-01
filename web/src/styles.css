@@ -136,6 +136,72 @@ button.secondary {
   border-color: var(--danger);
 }
 
+/* A note that an app needs a restart: the sentence and its detail icon, then the restart. */
+.restart-needed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.restart-needed p {
+  margin: 0;
+}
+
+/* The "i" beside a sentence and the detail it opens (MoreDetail). */
+.more-detail {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-start: 0.35rem;
+}
+
+button.more-detail-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Large enough to tap, though the icon itself is small. */
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+}
+
+button.more-detail-button:hover,
+button.more-detail-button:focus-visible,
+button.more-detail-button[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+.more-detail-text {
+  position: absolute;
+  inset-block-start: calc(100% + 0.3rem);
+  inset-inline-start: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: min(22rem, 70vw);
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 0.9em;
+  font-weight: 400;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+  visibility: hidden;
+}
+
+.more-detail:hover .more-detail-text,
+.more-detail-button:focus-visible + .more-detail-text,
+.more-detail-text[data-open="true"] {
+  visibility: visible;
+}
+
 code,
 pre {
   font-family: var(--font-mono);

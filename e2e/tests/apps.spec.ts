@@ -339,10 +339,23 @@ test("an app installed before lookups says so, and restarting it turns them on",
     await page.reload();
     await expect(note).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await expect(note).toContainText("can't look up these hosts yet");
+  // The note says only that the app needs a restart. The reason is behind the icon beside it, which
+  // opens on a click or a tap, and with the keyboard.
+  await expect(note.locator("p")).toContainText("probe needs a restart.");
+  await expect(note).not.toContainText("lookups");
+  const why = note.getByRole("button", { name: "Why probe needs a restart" });
+  const detail = note.getByRole("tooltip", { includeHidden: true });
+  await expect(detail).toBeHidden();
+  await why.focus();
+  await page.keyboard.press("Enter");
+  await expect(detail).toBeVisible();
+  await expect(detail).toHaveText("probe was installed before Your Space let apps look up their approved hosts. A restart turns that on, and probe keeps its data.");
+  await expect(why).toHaveAttribute("aria-expanded", "true");
   await note.scrollIntoViewIfNeeded();
   await evidence(page, testInfo, "020-lookups-off");
-  await note.getByRole("button", { name: /^Restart / }).click();
+  await page.keyboard.press("Escape");
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+  await note.getByRole("button", { name: "Restart probe" }).click();
   await waitForJob(page);
   await expect(async () => {
     await page.reload();
