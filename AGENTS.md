@@ -61,7 +61,7 @@ For local checks and hosted CI behavior, read [CONTRIBUTING.md](CONTRIBUTING.md)
 exercise Compose and Chromium on disposable GitHub-hosted runners with synthetic accounts and apps.
 A maintainer may need to approve a fork's workflow run; contributors need no project credentials.
 
-CircleCI's browser jobs skip drafts and start when a pull request is marked ready.
+The **Browser tests** workflow skips drafts and starts when a pull request is marked ready.
 CodeRabbit reviews drafts and pull requests against any base branch. CI configuration and
 documentation changes can skip product checks according to the workflow's path filters; check the
 current configuration and logs for the exact head. Argos receives selected synthetic Chromium

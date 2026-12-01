@@ -1,21 +1,42 @@
 name: Browser tests
 
-# The browser journeys in Chromium on Linux on Arm (aarch64), the other architecture Your Space
-# ships for. They run with the first merge to main of each day (UTC), not on every pull request or
-# every merge. Start them on any branch, or on main whatever the day, with
-# `gh workflow run browser.yml --ref <branch> -f arm=true` or Actions → Browser tests → Run workflow.
-# The journeys run on several runners at once, each with its own stack and its share of the spec
-# files. CircleCI still runs the x86_64 journeys (.circleci/config.yml).
+# The browser journeys, against the whole Compose stack.
+#
+# Chromium on x86_64 runs on every pull request that is ready for review and on every push to main.
+# Its screenshots go to Argos. A draft runs nothing here, and marking it ready starts a run. A pull
+# request also runs nothing when only CI configuration or documentation changed, since main or since
+# its last pass, or when the same code already passed. A change to this file always runs.
+#
+# Chromium on Linux on Arm (aarch64), the other architecture Your Space ships for, runs with the
+# first push to main of each day (UTC).
+#
+# Start either on any branch, or on main whatever the day, with
+# `gh workflow run browser.yml --ref <branch> -f chromium=true -f arm=true` or Actions → Browser
+# tests → Run workflow. The journeys run on several runners at once, each with its own stack and
+# its share of the spec files. CircleCI still runs Firefox and WebKit (.circleci/config.yml).
 
 on:
   push:
     branches: [main]
+  pull_request:
+    # ready_for_review is not among the default types, and a draft marked ready must start a run.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
+      chromium:
+        description: Run the journeys in Chromium on x86_64, whatever changed.
+        type: boolean
+        default: false
       arm:
         description: Run the journeys in Chromium on Arm, whatever changed and whatever the day.
         type: boolean
         default: false
+
+# A newer event on the same pull request replaces the run before it. Each run reads the pull
+# request's draft state itself, so whichever run is last decides for the pull request as it then is.
+concurrency:
+  group: browser-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,57 +46,124 @@ jobs:
     name: What to run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       runners: ${{ steps.plan.outputs.runners }}
-      day: ${{ steps.day.outputs.day }}
+      day: ${{ steps.keys.outputs.day }}
+      code: ${{ steps.keys.outputs.code }}
       record-arm: ${{ steps.plan.outputs.record-arm }}
+      record-chromium: ${{ steps.plan.outputs.record-chromium }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: day
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: keys
+        run: |
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          # The files as they would be on main: a pull request is checked out merged with its base.
+          echo "code=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Whether the Arm journeys passed today
         id: arm-today
         if: github.event_name == 'push'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .passed/arm
-          key: browser-tests-arm-${{ steps.day.outputs.day }}
+          key: browser-tests-arm-${{ steps.keys.outputs.day }}
+      - name: Whether the same code passed in Chromium
+        # A pull request rebased onto main after the one below it merged, or given a new sign-off,
+        # has the same files as when it passed. A cache saved by a pull request is read only by
+        # that pull request's later runs.
+        id: same-code
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/code
+          key: browser-tests-chromium-code-${{ steps.keys.outputs.code }}
+      - name: The commit that last passed in Chromium on this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/commit
+          # No cache has this exact key when the commit hasn't passed, so the newest one for the
+          # pull request is restored.
+          key: browser-tests-chromium-commit-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          restore-keys: browser-tests-chromium-commit-${{ github.event.pull_request.number }}-
       - id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          # A pull request's changes since its base, or the commits a push added to main.
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+          FROM_THIS_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          ACTOR: ${{ github.actor }}
+          RUN_CHROMIUM: ${{ inputs.chromium }}
           RUN_ARM: ${{ inputs.arm }}
           ARM_TODAY: ${{ steps.arm-today.outputs.cache-hit }}
+          SAME_CODE: ${{ steps.same-code.outputs.cache-hit }}
         run: |
+          product=(. ':!.github/' ':!.circleci/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/')
+          # Whether the code the journeys test, or this file, differs between two commits. A commit
+          # git can't find counts as a change, so the journeys run.
+          changed() {
+            ! { git diff --quiet "$1" "$2" -- "${product[@]}" && git diff --quiet "$1" "$2" -- .github/workflows/browser.yml; }
+          }
+          chromium=false
           arm=false
+          argos=false
           if [[ $EVENT == workflow_dispatch ]]; then
-            if [[ $RUN_ARM != true ]]; then
-              echo "Nothing was chosen to run. Set arm to true." >&2
+            chromium=$RUN_CHROMIUM
+            arm=$RUN_ARM
+            if [[ $chromium != true && $arm != true ]]; then
+              echo "Nothing was chosen to run. Set chromium or arm to true." >&2
               exit 1
             fi
-            arm=true
-          elif [[ ! $BEFORE =~ ^0*$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BEFORE" "$AFTER" -- . ':!.github/' ':!.circleci/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/' &&
-            git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then
-            # The code the journeys test is as it was. A change to this file still runs them, and so
-            # does a push with no earlier commit to compare, or one git can't find.
+          elif [[ $EVENT == pull_request ]]; then
+            # Read now, not from the event: a push and a mark as ready a second apart each start a
+            # run, and the later run must see the pull request as it is.
+            if [[ $(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft) == true ]]; then
+              echo "It's a draft, so the journeys wait until it is marked ready for review."
+            elif ! changed "$(git merge-base "$BEFORE" "$AFTER")" "$AFTER"; then
+              echo "Only CI configuration or documentation changed, so the journeys don't run."
+            elif [[ $SAME_CODE == true ]]; then
+              echo "This code passed in $(cat .passed/code), so the journeys don't run again and Argos gets no new build."
+            elif [[ -f .passed/commit ]] && read -r pass base rest < .passed/commit && [[ $pass =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]] &&
+              git cat-file -e "$pass^{commit}" 2>/dev/null && git merge-base --is-ancestor "$pass" "$AFTER" && ! changed "$pass" "$AFTER" &&
+              ! changed "$base" "$BEFORE"; then
+              # The last pass counts only while it is in this commit's history, so a rebase or a
+              # force push runs the journeys again. The journeys ran on the merge with the base as
+              # it was then, so the base must not have changed the code since either.
+              echo "Only CI configuration or documentation changed since commit $pass passed $rest, on the pull request and on its base, so the journeys don't run."
+            else
+              chromium=true
+              echo 'record-chromium=true' >> "$GITHUB_OUTPUT"
+              # A pull request from a fork, or from Dependabot, gets no token Argos accepts.
+              if [[ $FROM_THIS_REPOSITORY == true && $ACTOR != 'dependabot[bot]' ]]; then argos=true; fi
+            fi
+          elif [[ ! $BEFORE =~ ^0*$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && ! changed "$BEFORE" "$AFTER"; then
+            # A push with no earlier commit to compare runs them.
             echo "Only CI configuration or documentation changed, so the journeys don't run."
-          elif [[ $ARM_TODAY == true ]] && git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then
-            # A change to this file runs them even so, or it would reach main without ever running.
-            echo "The Arm journeys passed today in $(cat .passed/arm), so they run again with tomorrow's first merge."
           else
-            arm=true
-            # A pass of this run counts as today's.
-            echo 'record-arm=true' >> "$GITHUB_OUTPUT"
+            chromium=true
+            argos=true
+            # A change to this file runs everything whatever the day, or it would reach main
+            # without ever running.
+            if [[ $ARM_TODAY == true ]] && git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then
+              echo "The Arm journeys passed today in $(cat .passed/arm), so they run again with tomorrow's first merge."
+            else
+              arm=true
+              # A pass of this run counts as today's.
+              echo 'record-arm=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
-          runners='[]'
-          if [[ $arm == true ]]; then
-            runners=$(jq -nc '[range(1; 3) | {name: "Chromium on Arm (\(.)/2)", browser: "chromium", runner: "ubuntu-24.04-arm", arch: "arm64", index: ., total: 2}]')
-          fi
+          # Chromium's runners each upload their screenshots to Argos as one part of a build.
+          runners=$(jq -nc --argjson chromium "$chromium" --argjson arm "$arm" --argjson argos "$argos" '
+            [range(1; 6) | select($chromium) | {name: "Chromium (\(.)/5)", browser: "chromium", runner: "ubuntu-24.04", arch: "x64", index: ., total: 5, argos: $argos}] +
+            [range(1; 3) | select($arm) | {name: "Chromium on Arm (\(.)/2)", browser: "chromium", runner: "ubuntu-24.04-arm", arch: "arm64", index: ., total: 2, argos: false}]')
           echo "runners=$runners" >> "$GITHUB_OUTPUT"
 
   journeys:
@@ -90,8 +178,13 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.runners) }}
+    # Argos accepts the upload on GitHub's OIDC token, which the job may ask for with id-token.
+    permissions:
+      contents: read
+      id-token: write
     env:
       BROWSER: ${{ matrix.browser }}
+      ARGOS: ${{ matrix.argos }}
       ARCH: ${{ matrix.arch }}
       INDEX: ${{ matrix.index }}
       TOTAL: ${{ matrix.total }}
@@ -144,10 +237,19 @@ jobs:
         # after 10 minutes.
         run: timeout 10m npx playwright install --with-deps "$BROWSER"
         working-directory: e2e
+      - name: Desktop launcher choices in Chromium
+        if: matrix.browser == 'chromium' && matrix.arch == 'x64' && matrix.index == 1
+        run: node --test desktop/tests/launcher.browser.mjs
       - name: Browser journeys
         # This runner's share of the spec files (e2e/shard.mjs), against deploy/compose.yaml. Their
         # setup builds the images first.
         run: |
+          if [[ $ARGOS == true ]]; then
+            # Argos gathers the runners' uploads into one build, named by this run, and compares it
+            # once every part has arrived.
+            echo "Uploading the screenshots to Argos, as part $INDEX of $TOTAL."
+            export YS_ARGOS_UPLOAD=1 ARGOS_PARALLEL=true ARGOS_PARALLEL_TOTAL=$TOTAL ARGOS_PARALLEL_INDEX=$INDEX
+          fi
           specs=$(node shard.mjs "$BROWSER" "$INDEX" "$TOTAL")
           echo "$specs"
           # shellcheck disable=SC2086
@@ -175,9 +277,10 @@ jobs:
           if-no-files-found: ignore
 
   passed:
-    # One check says the browser tests passed, which Release draft looks for on main. It also
-    # records that the Arm journeys passed today, so they run again with tomorrow's first merge. A
-    # day's first run that fails records nothing, so the next merge runs them again.
+    # One check says the browser tests that were due passed, which Release draft looks for on main.
+    # It also records the pass. On a pull request, the same code, or a later change to CI
+    # configuration or documentation alone, then doesn't run Chromium again. On main, the Arm
+    # journeys run again with tomorrow's first push. A run that fails records nothing.
     name: Browser tests
     if: always()
     needs: [scope, journeys]
@@ -197,13 +300,35 @@ jobs:
           else
             test "$JOURNEYS" = success
           fi
-      - name: The Arm journeys passed today
-        if: needs.scope.outputs.record-arm == 'true' && needs.journeys.result == 'success'
+      - name: What passed
+        id: record
+        if: needs.journeys.result == 'success'
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ARM: ${{ needs.scope.outputs.record-arm }}
+          CHROMIUM: ${{ needs.scope.outputs.record-chromium }}
         run: |
           mkdir -p .passed
-          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (commit $GITHUB_SHA)" | tee .passed/arm
-      - if: needs.scope.outputs.record-arm == 'true' && needs.journeys.result == 'success'
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ $ARM == true ]]; then echo "$run (commit $HEAD)" | tee .passed/arm; fi
+          if [[ $CHROMIUM == true ]]; then
+            echo "$run (commit $HEAD)" | tee .passed/code
+            # The commit, then the base it was merged with, for the next run to read.
+            echo "$HEAD $BASE in $run" | tee .passed/commit
+          fi
+      - if: needs.journeys.result == 'success' && needs.scope.outputs.record-arm == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .passed/arm
           key: browser-tests-arm-${{ needs.scope.outputs.day }}
+      - if: needs.journeys.result == 'success' && needs.scope.outputs.record-chromium == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/code
+          key: browser-tests-chromium-code-${{ needs.scope.outputs.code }}
+      - if: needs.journeys.result == 'success' && needs.scope.outputs.record-chromium == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/commit
+          key: browser-tests-chromium-commit-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}

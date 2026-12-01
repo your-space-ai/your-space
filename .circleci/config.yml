@@ -1,9 +1,9 @@
 version: 2.1
 
-# The browser tests on x86_64, which upload the story screenshots to Argos. GitHub Actions runs the
-# typecheck, tests and build on x86_64 and on Arm, the Compose setups checks, and the browser tests
-# on Arm (.github/workflows/browser.yml). The browser tests here run on several machines at once,
-# so adding journeys adds machines, not waiting.
+# The browser tests in Firefox and WebKit on x86_64, on main. GitHub Actions runs everything else:
+# the typecheck, tests and build on x86_64 and on Arm, the Compose setups checks, and the browser
+# tests in Chromium on both (.github/workflows/browser.yml), which upload the story screenshots to
+# Argos. The steps below that only a Chromium or pull request run reached are no longer used.
 
 commands:
   node26:
@@ -533,45 +533,22 @@ parameters:
     type: boolean
     default: false
     description: >-
-      Run the journeys in Chromium, Firefox and WebKit on a branch other than main, as main does:
-      on a draft too, whatever changed, and whether or not the code passed before.
+      Run the journeys in Firefox and WebKit on a branch other than main, or on main whatever the
+      day.
 
 workflows:
-  # Every pull request that is ready for review: the journeys in Chromium, whose screenshots Argos
-  # compares. A draft starts no machine, since GitHub says in the pipeline's event that it is one;
-  # marking it ready starts a new pipeline. The jobs stop early on changes to CI configuration or
-  # documentation alone, since main or since the branch last passed, and on code that already
-  # passed.
-  e2e:
-    unless:
-      or:
-        - equal: [main, << pipeline.git.branch >>]
-        - << pipeline.parameters.all-browsers >>
-        # Only the value true: anything else runs, and the job's own check stops a draft.
-        - equal: [true, << pipeline.event.github.pull_request.draft >>]
-    jobs:
-      - journeys:
-          name: journeys-chromium
-          browser: chromium
-          machines: 4
-      - e2e:
-          requires:
-            - journeys-chromium
-  # Every push to main: the journeys in Chromium, and on the first push of each day (UTC) in
-  # Firefox and WebKit too, so a bug only those browsers show turns up with the next day's first
-  # merge.
-  # Start all three on a branch, or on main whatever the day, by triggering a pipeline with
-  # all-browsers set to true. Each browser is its own job, so they run at the same time.
+  # The first push to main of each day (UTC): the journeys in Firefox and WebKit, so a bug only
+  # those browsers show turns up with the next day's first merge. Later pushes that day stop early,
+  # as passed. GitHub Actions runs Chromium, on pull requests and on main
+  # (.github/workflows/browser.yml).
+  # Start both on a branch, or on main whatever the day, by triggering a pipeline with all-browsers
+  # set to true. Each browser is its own job, so they run at the same time.
   e2e-all-browsers:
     when:
       or:
         - equal: [main, << pipeline.git.branch >>]
         - << pipeline.parameters.all-browsers >>
     jobs:
-      - journeys:
-          name: journeys-chromium
-          browser: chromium
-          machines: 4
       - journeys:
           name: journeys-firefox
           browser: firefox
@@ -583,6 +560,5 @@ workflows:
       - e2e:
           main: true
           requires:
-            - journeys-chromium
             - journeys-firefox
             - journeys-webkit
