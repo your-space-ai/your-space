@@ -212,8 +212,8 @@ last one.
   reasoning in [section 5](#5-an-address-that-doesnt-change) says that app's lookups would fail,
   and nothing was run to show it.
 - An app moved to a new pool after the owner changes the setting was not part of the spike. The
-  build's first try showed that Compose v5.8.0 keeps the network and then fails to place `ys-dns`,
-  which is why section 5 has the runtime remove the network first.
+  build's first try showed that Compose v5.8.0 keeps a network whose range changed and then fails
+  to place `ys-dns`, which is why section 5 gives each range a network of its own name.
 - Many apps at once. Each app adds one more bridge, and no limit was looked for.
 - The engine restart ran only in the disposable engines, and not on the machine with the real
   installation.
@@ -368,6 +368,12 @@ for every outside name, where it gets `SERVFAIL` after a wait today.
 An approved name that resolves to a private address is answered as it resolves. Squid still denies
 the request, as today.
 
+One narrow path remains and is accepted. A lookup of an approved name is forwarded as the app sent
+it, so fields of the question other than the name and its type, such as EDNS options, reach the
+machine's resolver. An app can't name any other host that way, and what a resolver does with those
+fields is not Your Space's to control. Rebuilding each question before it is forwarded would close
+it and is left as later work.
+
 The Corefile has three server blocks for the root zone, as checked above. The first uses the `view`
 plugin to match address lookups of the approved names and forwards them. The second matches the
 approved names for any other type and answers with an empty `template`. The third logs the name and
@@ -431,17 +437,13 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   The runtime reads it from the network at each apply, so nothing new is stored and the file never
   asks Compose to change the network.
 - **After the owner changes the pool,** an app whose range lies outside the new pool gets a new
-  range from it at its next apply. Compose keeps a network whose range changed, so the runtime
-  takes the app's containers off the old `lookup` network and removes it, and `up` then creates it
-  on the new range and restarts the app's containers once. Only the app's own containers are on
-  that network, which is why the runtime can remove it where it could not remove `app`. The runtime
-  removes it only when Compose's own labels say it is this app's lookup network. When the start on
-  the new range fails, as when another app took the last free range first, the runtime starts the
-  app again on the range it had, so a failed move leaves the app with its lookups. Restarting the
-  app is therefore the whole recovery for an owner who had to change the pool.
-- **A new app, an app from before this change, or one whose network is gone** gets the lowest `/24`
-  of the pool that overlaps no range of any network Docker has. The runtime lists those ranges
-  before it writes the file. Runtipi allocates a range for each of its apps the same way.
+  range from it at its next apply. The network's name carries its range, so the new range is a
+  network of another name beside the old one. Compose creates it before it touches a container,
+  the app's containers move to it and restart once, and the runtime removes the old network only
+  after the start has succeeded. A move that fails part way therefore leaves the app's running
+  containers on the network they had. The runtime knows an app's lookup network by the labels
+  Compose and Your Space put on it, and never by its name. Restarting the app is the whole
+  recovery for an owner who had to change the pool.
 - **Two applies at once.** Docker refuses a network on a range another network holds, and Compose
   then stops before it touches a container, as the spike showed. The runtime takes the next free
   range and tries again, a few times at most.
