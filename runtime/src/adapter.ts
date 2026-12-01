@@ -740,6 +740,10 @@ export function withLookups(adapted: Record<string, unknown>, spec: Pick<AppSpec
     configs: [{ source: "dns", target: "/etc/coredns/Corefile" }],
     // Compose doesn't recreate a container when only its inline config changes; a label does.
     labels: { ...labels, "ai.your-space.role": "dns", "ai.your-space.dns-config": createHash("sha256").update(config).digest("hex").slice(0, 16) },
+    // The log holds only refused lookups, which the runtime reads to make access requests. It is
+    // capped, so an app that keeps asking can't fill the disk. Docker's `local` driver compresses
+    // the files it rotates out and refuses to start a container with fewer than two files.
+    logging: { driver: "local", options: { "max-size": "1m", "max-file": "2" } },
     mem_limit: DNS_MEMORY,
     cpus: DNS_CPUS,
     oom_score_adj: 500,

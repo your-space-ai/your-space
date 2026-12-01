@@ -42,7 +42,7 @@ import {
   type ContainerSummary,
   type ImageCheck,
 } from "./engine.ts";
-import { inPool, lookupLayout, LookupPoolError, lookupPool, pickRange } from "./lookup.ts";
+import { inPool, lookupLayout, LookupPoolError, lookupPool, mergeDenials, parseLookupDenials, pickRange } from "./lookup.ts";
 
 export const INSTALLATION = process.env.YS_INSTALLATION || "your-space";
 const INSTALLATION_LABEL = `ai.your-space.installation=${INSTALLATION}`;
@@ -891,12 +891,19 @@ export async function stats(project: string) {
   return { services };
 }
 
-/** Hosts the app's egress proxy refused, from its access log. */
+/** The hosts the app was refused, from its egress proxy's access log and its lookup service's log. */
 export async function denials(project: string) {
-  const egress = (await projectContainers(project)).find((c) => c.Labels["ai.your-space.role"] === "egress" && c.State === "running");
-  if (!egress) return { hosts: [] };
-  const result = await docker(["exec", egress.Id, "tail", "-n", "5000", "/var/log/squid/access.log"]);
-  return { hosts: parseDenials(result.stdout) };
+  const containers = await projectContainers(project);
+  const running = (role: string) => containers.find((c) => c.Labels["ai.your-space.role"] === role && c.State === "running");
+  const egress = running("egress");
+  const dns = running("dns");
+  // The proxy's refusals, and the lookup service's (journey 020): a host the app only looked up
+  // never reaches the proxy, so the two logs together are everything the app was refused.
+  const [proxied, looked] = await Promise.all([
+    egress ? docker(["exec", egress.Id, "tail", "-n", "5000", "/var/log/squid/access.log"]) : undefined,
+    dns ? docker(["logs", "--timestamps", "--tail", "5000", dns.Id]) : undefined,
+  ]);
+  return { hosts: mergeDenials(proxied ? parseDenials(proxied.stdout) : [], looked ? parseLookupDenials(`${looked.stdout}\n${looked.stderr}`) : []) };
 }
 
 export function parseDenials(log: string): { host: string; attempts: number; lastSeen: string }[] {

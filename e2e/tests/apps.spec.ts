@@ -294,10 +294,11 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   expect(await look("example.com")).toContain("NXDOMAIN");
   expect(await look("www.approve-me.example")).toContain("NXDOMAIN");
 
-  // The owner approves the host. Only Your Space's own two services are recreated, the lookup
-  // service keeps its address, and the app's container goes on running and can now look the host up.
+  // That refused lookup alone, with no request through the proxy, shows the owner the host. The
+  // owner approves it. Only Your Space's own two services are recreated, the lookup service keeps
+  // its address, and the app's container goes on running and can now look the host up.
   const web = await inspect("ys-probe-web-1", "{{.Id}}");
-  await inApp("ys-probe-web-1", "http_proxy=http://ys-egress:3128 wget -T5 -qO- http://example.com/ ; true");
+  expect(await inApp("ys-probe-ys-egress-1", "grep -c 'example[.]com' /var/log/squid/access.log; true")).toBe("0");
   await page.goto("/apps/probe");
   await expect(async () => {
     await page.reload();

@@ -2,7 +2,7 @@
 // service sits in it, and what the service answers.
 import { describe, expect, it } from "vitest";
 import { adapt, DNS_IMAGE, withLookups, type AppSpec } from "../src/adapter.ts";
-import { DEFAULT_LOOKUP_POOL, inPool, lookupConfig, lookupLayout, lookupPool, pickRange } from "../src/lookup.ts";
+import { DEFAULT_LOOKUP_POOL, inPool, lookupConfig, lookupLayout, lookupPool, mergeDenials, parseLookupDenials, pickRange } from "../src/lookup.ts";
 
 describe("the pool lookup ranges come from", () => {
   it("is 10.201.0.0/16 unless the owner names another", () => {
@@ -66,6 +66,7 @@ describe("what the lookup service answers", () => {
         "    }",
         "}",
         ". {",
+        '    log . "{type} {name} {rcode}"',
         "    template ANY ANY {",
         "        rcode NXDOMAIN",
         "    }",
@@ -75,9 +76,14 @@ describe("what the lookup service answers", () => {
     );
   });
 
+  it("logs only in the block that refuses, so an answered lookup leaves no line", () => {
+    const blocks = lookupConfig(["api.example.com"]).split("\n}\n");
+    expect(blocks.map((block) => block.includes("log ."))).toEqual([false, false, true, false]);
+  });
+
   it("refuses every name when no host is approved, and forwards nothing", () => {
     const config = lookupConfig([]);
-    expect(config).toBe([". {", "    template ANY ANY {", "        rcode NXDOMAIN", "    }", "}", ""].join("\n"));
+    expect(config).toBe([". {", '    log . "{type} {name} {rcode}"', "    template ANY ANY {", "        rcode NXDOMAIN", "    }", "}", ""].join("\n"));
     expect(config).not.toContain("forward");
   });
 
@@ -136,6 +142,8 @@ describe("an app's file with lookups added", () => {
     expect(dns.cpus).toBe(0.1);
     expect(dns.restart).toBe("unless-stopped");
     expect(dns.labels["ai.your-space.role"]).toBe("dns");
+    // A capped log of at least two files, which Docker's local driver needs.
+    expect(dns.logging).toEqual({ driver: "local", options: { "max-size": "1m", "max-file": "2" } });
     expect((file.configs as { dns: { content: string } }).dns.content).toContain("name() in ['api.example.com.']");
   });
 
@@ -176,5 +184,41 @@ describe("an app's file with lookups added", () => {
   it("reserves the lookup service's name and reports the service in the review", () => {
     expect(adapt(spec, { services: { "ys-dns": { image: "busybox" } } }).refusals.map((r) => r.service)).toContain("ys-dns");
     expect(adapt(spec, resolved).adaptations.map((a) => `${a.service}: ${a.kind}`)).toContain("ys-dns: added");
+  });
+});
+
+describe("the hosts the lookup service refused", () => {
+  const log = [
+    "CoreDNS-1.15.0",
+    "2026-11-30T19:59:13.000000001Z [INFO] A feeds.example.com. NXDOMAIN",
+    "2026-11-30T19:59:13.000000002Z [INFO] AAAA feeds.example.com. NXDOMAIN",
+    "2026-11-30T20:05:00.000000000Z [INFO] A Feeds.Example.com. NXDOMAIN",
+    "2026-11-30T20:06:00.000000000Z [INFO] AAAA v6only.example.org. NXDOMAIN",
+    "2026-11-30T20:07:00.000000000Z [INFO] PTR 1.0.0.127.in-addr.arpa. NXDOMAIN",
+    "2026-11-30T20:08:00.000000000Z [INFO] TXT made-up.example.net. NXDOMAIN",
+    "2026-11-30T20:09:00.000000000Z [INFO] A bad'name.example.com. NXDOMAIN",
+    "not-a-time [INFO] A other.example.com. NXDOMAIN",
+    "2026-11-30T20:10:00.000000000Z [INFO] A answered.example.com. NOERROR",
+    "",
+  ].join("\n");
+
+  it("are the names asked for an address, counted once for each lookup", () => {
+    expect(parseLookupDenials(log)).toEqual([
+      { host: "feeds.example.com", attempts: 2, lastSeen: "2026-11-30T20:05:00.000Z" },
+      { host: "v6only.example.org", attempts: 1, lastSeen: "2026-11-30T20:06:00.000Z" },
+    ]);
+    expect(parseLookupDenials("")).toEqual([]);
+  });
+
+  it("join the proxy's refusals, so a host tried both ways is one request", () => {
+    const proxied = [
+      { host: "feeds.example.com", attempts: 3, lastSeen: "2026-11-30T21:00:00.000Z" },
+      { host: "cdn.example.com", attempts: 1, lastSeen: "2026-11-30T19:00:00.000Z" },
+    ];
+    expect(mergeDenials(proxied, parseLookupDenials(log))).toEqual([
+      { host: "feeds.example.com", attempts: 5, lastSeen: "2026-11-30T21:00:00.000Z" },
+      { host: "cdn.example.com", attempts: 1, lastSeen: "2026-11-30T19:00:00.000Z" },
+      { host: "v6only.example.org", attempts: 1, lastSeen: "2026-11-30T20:06:00.000Z" },
+    ]);
   });
 });
