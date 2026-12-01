@@ -196,8 +196,8 @@ button.more-detail-button[aria-expanded="true"] {
   visibility: hidden;
 }
 
-.more-detail:hover .more-detail-text,
-.more-detail-button:focus-visible + .more-detail-text,
+.more-detail:not([data-dismissed="true"]):hover .more-detail-text,
+.more-detail:not([data-dismissed="true"]) .more-detail-button:focus-visible + .more-detail-text,
 .more-detail-text[data-open="true"] {
   visibility: visible;
 }

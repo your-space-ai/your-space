@@ -353,8 +353,10 @@ test("an app installed before lookups says so, and restarting it turns them on",
   await expect(why).toHaveAttribute("aria-expanded", "true");
   await note.scrollIntoViewIfNeeded();
   await evidence(page, testInfo, "020-lookups-off");
+  // Escape hides it, though the focus is still on the icon.
   await page.keyboard.press("Escape");
   await expect(why).toHaveAttribute("aria-expanded", "false");
+  await expect(detail).toBeHidden();
   await note.getByRole("button", { name: "Restart probe" }).click();
   await waitForJob(page);
   await expect(async () => {
