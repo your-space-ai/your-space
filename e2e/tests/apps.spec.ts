@@ -326,6 +326,35 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   expect(direct.split("\n")).toEqual(["blocked", "blocked"]);
 });
 
+test("an app installed before lookups says so, and restarting it turns them on", async ({ page }, testInfo) => {
+  await asOwner(page);
+  await page.goto("/apps/probe");
+  const note = page.getByTestId("lookups-off");
+  // An app that has its lookup service shows no note.
+  await expect(page.getByRole("heading", { name: "Outbound access" })).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // Without the lookup service, the app is as one installed before Your Space answered lookups.
+  await docker(["rm", "-f", "ys-probe-ys-dns-1"]);
+  await expect(async () => {
+    await page.reload();
+    await expect(note).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(note).toContainText("can't look up these hosts yet");
+  await note.scrollIntoViewIfNeeded();
+  await evidence(page, testInfo, "020-lookups-off");
+  await note.getByRole("button", { name: /^Restart / }).click();
+  await waitForJob(page);
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Outbound access" })).toBeVisible();
+    await expect(note).toHaveCount(0, { timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  expect(await inspect("ys-probe-ys-dns-1", "{{.State.Running}}")).toBe("true");
+  await expect(async () => {
+    expect(await inApp("ys-probe-web-1", "nslookup example.com 2>&1")).toMatch(/Address(?: \d+)?: [0-9a-f.:]+/);
+  }).toPass({ timeout: 30_000 });
+});
+
 test("the owner sees each service, its logs and limits, and the engine", async ({ page }) => {
   await asOwner(page);
   await page.goto("/apps/whoami");

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { api, appQuery, errorMessage, ownTabLink, STATE_LABEL, type AppDetail as Detail } from "../apps-api.ts";
+import { api, appQuery, errorMessage, ownTabLink, STATE_LABEL, withoutLookups, type AppDetail as Detail } from "../apps-api.ts";
 import { JobProgress } from "../components/JobProgress.tsx";
 import { PUBLISH_NOTE, publishBody, PublishFields, type PublishForm } from "../components/PublishFields.tsx";
 
@@ -331,13 +331,31 @@ function Outbound({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
     mutationFn: (id: string) => api<void>("POST", `/api/apps/${d.name}/requests/${id}/dismiss`),
     onSuccess: refresh,
   });
+  // Starting a running app applies it again, which gives an app from before lookups its lookup service.
+  const restart = useMutation({
+    mutationFn: () => api<{ jobId: string }>("POST", `/api/apps/${d.name}/start`),
+    onSuccess: (r) => {
+      onStarted(r);
+      refresh();
+    },
+  });
   const pending = d.requests.filter((r) => r.state === "pending");
-  const failure = approveHost.error ?? removeHost.error ?? approveRequest.error ?? dismissRequest.error;
+  const failure = approveHost.error ?? removeHost.error ?? approveRequest.error ?? dismissRequest.error ?? restart.error;
 
   return (
     <section className="card" aria-labelledby="outbound-heading">
       <h2 id="outbound-heading">Outbound access</h2>
       <p className="muted">The internet hosts {d.title} can reach. Everything else is blocked.</p>
+      {withoutLookups(d.services) ? (
+        <div className="notice" role="status" data-testid="lookups-off">
+          <p>
+            {d.title} was installed before Your Space could answer lookups, so it can't look up these hosts yet. Restarting it turns that on and keeps its data.
+          </p>
+          <button type="button" onClick={() => restart.mutate()} disabled={restart.isPending}>
+            Restart {d.title}
+          </button>
+        </div>
+      ) : null}
       {d.outbound.length === 0 ? (
         <p>No internet access.</p>
       ) : (

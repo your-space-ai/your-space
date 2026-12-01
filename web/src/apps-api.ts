@@ -89,6 +89,16 @@ export interface Publish {
  * The link an app published with one opens at in its own tab, rather than in its pane. Null when the
  * pane shows it, or it has no link.
  */
+/**
+ * Whether a running app has no lookup service yet (journey 020). An app installed before Your Space
+ * answered lookups gets its lookup service the next time it is applied, and until then it can't look
+ * up its approved hosts. A stopped app shows nothing: starting it applies it.
+ */
+export function withoutLookups(services: ServiceState[]): boolean {
+  const running = services.some((s) => s.role === "app" && (s.state === "running" || s.state === "restarting"));
+  return running && !services.some((s) => s.role === "dns");
+}
+
 export function ownTabLink(app: { publish: Publish | null }): string | null {
   const link = app.publish?.link;
   return link && !app.publish!.inPane ? link : null;
