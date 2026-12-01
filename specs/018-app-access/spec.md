@@ -358,6 +358,10 @@ Nothing about a body, a header, a key or a reply is written to a log, an error m
 answer to its call, and Your Space keeps no copy. `your-space agent request` then returns only the
 status of a direct call. Until this is built, Your Space keeps the reply encrypted for a day.
 
+**Consequence.** With no reply kept, a request's status stays readable by the agent that made it
+after the app's API key is replaced or removed. Today that lookup is refused after a key change, to
+protect the stored reply (decision 12), and there is no longer a reply to protect.
+
 **Cost, accepted:** an agent whose connection drops after the app answered reads again, and for a
 write it knows the write succeeded but has lost what the app returned.
 
