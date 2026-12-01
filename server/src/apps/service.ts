@@ -1155,7 +1155,8 @@ export class AppsService {
 
   async logs(name: string, service: string): Promise<string[]> {
     const row = await this.rowByName(name);
-    if (!Object.hasOwn(row.limits, service) && service !== "ys-egress") throw new AppError(404, "not_found", "There is no such service.");
+    // Your Space's own two services in every app, its outbound proxy and its lookup service, have no limits of the owner's.
+    if (!Object.hasOwn(row.limits, service) && service !== "ys-egress" && service !== "ys-dns") throw new AppError(404, "not_found", "There is no such service.");
     try {
       return await this.runtime.logs(`ys-${name}`, service, 300);
     } catch (error) {

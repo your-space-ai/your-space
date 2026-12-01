@@ -63,6 +63,13 @@ async function inspect(container: string, format: string): Promise<string> {
   return (await docker(["inspect", container, "--format", format], false)).stdout.trim();
 }
 
+/** What busybox's nslookup prints for a name it resolved: the name, then an address of it. */
+const ANSWERED = /Name:\s+\S+\s+Address(?: \d+)?: [0-9a-f.:]+/;
+
+async function inspectNetwork(network: string, format: string): Promise<string> {
+  return (await docker(["network", "inspect", network, "--format", format], false)).stdout.trim();
+}
+
 /** Runs a shell command inside an app's container. */
 async function inApp(container: string, script: string): Promise<string> {
   return (await docker(["exec", container, "sh", "-c", script])).stdout.trim();
@@ -261,6 +268,63 @@ test("blocked hosts become access requests the owner approves or dismisses", asy
   await expect(page.getByRole("button", { name: "Approve dismiss-me.example" })).toHaveCount(0);
 });
 
+test("an app looks up the hosts approved for it, and no others", async ({ page }) => {
+  await asOwner(page);
+  const look = (name: string) => inApp("ys-probe-web-1", `nslookup ${name} 2>&1`);
+  // The lookup service sits at the last usable address of the app's second sealed network, and the
+  // app's own container uses that address as its DNS server.
+  // The network's name carries its range, so it is found by the labels Compose gives it.
+  const lookup = (await docker(["network", "ls", "--filter", "label=com.docker.compose.project=ys-probe", "--filter", "label=com.docker.compose.network=lookup", "--format", "{{.Name}}"])).stdout.trim();
+  expect(lookup).toMatch(/^ys-probe_lookup_10\.201\.\d+\.0-24$/);
+  const address = `{{(index .NetworkSettings.Networks "${lookup}").IPAddress}}`;
+  const resolver = await inspect("ys-probe-ys-dns-1", address);
+  expect(resolver).toMatch(/^10\.201\.\d+\.254$/);
+  expect(await inspect("ys-probe-web-1", "{{json .HostConfig.Dns}}")).toBe(JSON.stringify([resolver]));
+  expect(await inspect("ys-probe-ys-dns-1", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}")).toBe(`ys-probe_egress ${lookup}`);
+  // Both networks are sealed the same way: neither has an address on the machine.
+  for (const network of ["ys-probe_app", lookup]) {
+    expect(await inspectNetwork(network, "{{.Internal}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}}")).toBe("true isolated");
+  }
+  // Service names resolve as before, the machine's search domains don't reach the app, and a real
+  // host that isn't approved gets "no such name" from the lookup service itself.
+  // An answer is a name with an address under it. The resolver's own line above it has neither form.
+  expect(await look("web")).toMatch(ANSWERED);
+  expect(await look("ys-egress")).toMatch(ANSWERED);
+  expect(await inApp("ys-probe-web-1", "grep -c '^search' /etc/resolv.conf; true")).toBe("0");
+  expect(await look("example.com")).toContain("NXDOMAIN");
+  expect(await look("www.approve-me.example")).toContain("NXDOMAIN");
+
+  // The owner approves the host. Only Your Space's own two services are recreated, the lookup
+  // service keeps its address, and the app's container goes on running and can now look the host up.
+  const web = await inspect("ys-probe-web-1", "{{.Id}}");
+  await inApp("ys-probe-web-1", "http_proxy=http://ys-egress:3128 wget -T5 -qO- http://example.com/ ; true");
+  await page.goto("/apps/probe");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Approve example.com" })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Approve example.com" }).click();
+  await waitForJob(page);
+  expect(await inspect("ys-probe-web-1", "{{.Id}}")).toBe(web);
+  expect(await inspect("ys-probe-ys-dns-1", address)).toBe(resolver);
+  await expect(async () => {
+    const answer = await look("example.com");
+    expect(answer).not.toContain("NXDOMAIN");
+    expect(answer).toMatch(ANSWERED);
+  }).toPass({ timeout: 30_000 });
+  // A subdomain of an approved host is still another name.
+  expect(await look("www.example.com")).toContain("NXDOMAIN");
+  // Knowing the address opens no way out: the app's networks still have no route, so not even a
+  // connection opens, to the host by name or to a public address.
+  const direct = await inApp(
+    "ys-probe-web-1",
+    `t(){ if timeout 4 "$@" >/dev/null 2>&1; then echo reached; else echo blocked; fi; }
+     t nc -z example.com 80
+     t nc -z 1.1.1.1 443`,
+  );
+  expect(direct.split("\n")).toEqual(["blocked", "blocked"]);
+});
+
 test("the owner sees each service, its logs and limits, and the engine", async ({ page }) => {
   await asOwner(page);
   await page.goto("/apps/whoami");
@@ -443,7 +507,12 @@ test("restarting Your Space leaves apps running; stopping it stops them, and sta
 
 test("removing an app keeps its data, which a reinstall reuses or the owner deletes", async ({ page }, testInfo) => {
   await asOwner(page);
-  await inApp("ys-probe-web-1", "echo kept > /data/note");
+  // The journey before this one stops and starts every app, and this app may still be starting, so
+  // the note is written until it is there.
+  await expect(async () => {
+    await inApp("ys-probe-web-1", "echo kept > /data/note");
+    expect(await inApp("ys-probe-web-1", "cat /data/note")).toBe("kept");
+  }).toPass({ timeout: 60_000 });
   await page.goto("/apps/probe");
   await page.getByRole("button", { name: "Remove app", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
@@ -564,4 +633,38 @@ test("an app whose file loads its settings from .env gets its kit's env from You
   await dialog.getByLabel("Type envfile to confirm").fill("envfile");
   await dialog.getByRole("button", { name: "Delete data" }).click();
   await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
+});
+
+// Last in this file, so the app it installs is in no other journey's screenshots.
+test("a finished one-time service stays finished when the app is applied again, and the app's first network isn't touched", async ({ page }) => {
+  await asOwner(page);
+  const installed = await serverCommand("install-app", ["https://github.com/ys-fixtures/once-kit/blob/main/once.yaml"]);
+  expect(installed.code, installed.stderr).toBe(0);
+  const runs = () => inApp("ys-once-web-1", "cat /data/runs");
+  await expect(async () => expect(await runs()).toBe("1")).toPass({ timeout: 60_000 });
+  // The migration carries a label of its definition without the lookup additions, which is how
+  // the runtime knows it again once those additions change.
+  expect(await inspect("ys-once-migrate-1", `{{index .Config.Labels "ai.your-space.own-definition"}}`)).toMatch(/^[0-9a-f]{32}$/);
+  const before = {
+    migration: await inspect("ys-once-migrate-1", "{{.Id}} {{.State.Status}} {{.State.ExitCode}}"),
+    network: await inspectNetwork("ys-once_app", "{{.Id}}"),
+    caddy: await inspect("ys-e2e-caddy-1", `{{(index .NetworkSettings.Networks "ys-once_app").EndpointID}}`),
+  };
+  expect(before.migration).toMatch(/ exited 0$/);
+  expect(before.caddy).not.toBe("");
+
+  // An apply while the app runs: the owner approves a host the app tried.
+  await inApp("ys-once-web-1", "http_proxy=http://ys-egress:3128 wget -T5 -qO- http://once.example.org/ ; true");
+  await page.goto("/apps/once");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Approve once.example.org" })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Approve once.example.org" }).click();
+  await waitForJob(page);
+
+  expect(await runs()).toBe("1");
+  expect(await inspect("ys-once-migrate-1", "{{.Id}} {{.State.Status}} {{.State.ExitCode}}")).toBe(before.migration);
+  expect(await inspectNetwork("ys-once_app", "{{.Id}}")).toBe(before.network);
+  expect(await inspect("ys-e2e-caddy-1", `{{(index .NetworkSettings.Networks "ys-once_app").EndpointID}}`)).toBe(before.caddy);
 });

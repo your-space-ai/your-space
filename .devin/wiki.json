@@ -101,7 +101,7 @@
     },
     {
       "title": "Runtime Manager and Docker Adapter",
-      "purpose": "runtime/: the Unix-socket API, the Docker Compose adapter and network isolation.",
+      "purpose": "runtime/: the Unix-socket API, the Docker Compose adapter and network isolation. Approved host lookups (journey 020): each app's lookup service, ys-dns, at a fixed address on a second sealed network whose range the runtime takes from a pool (runtime/src/lookup.ts), and why that was chosen over a fixed address on the app's existing network.",
       "parent": "Apps Subsystem"
     },
     {

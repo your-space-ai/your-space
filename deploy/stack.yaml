@@ -99,6 +99,9 @@ services:
     environment:
       # Labels every app with this installation, so two installations on one engine never mix.
       YS_INSTALLATION: ${COMPOSE_PROJECT_NAME}
+      # The pool each app's lookup network takes its address range from (journey 020). Empty means
+      # 10.201.0.0/16. Set another private range when this machine's own DNS server is inside it.
+      YS_LOOKUP_POOL: ${YS_LOOKUP_POOL:-}
     volumes:
       - ${YS_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ys-runtime:/run/ys-runtime

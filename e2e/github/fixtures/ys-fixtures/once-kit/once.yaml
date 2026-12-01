@@ -1,0 +1,4 @@
+# The once fixture's kit, in a repository of its own, since a kit can't name the commit it is in.
+kit: 1
+source: {repo: ys-fixtures/once, path: compose.yaml, commit: 0396cbb0a2b233c5c69c52ef824a5b8cb267c58c}
+interface: {service: web, port: 8080}

@@ -518,9 +518,9 @@ function Advanced({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
           <label>
             Service
             <select value={logService} onChange={(e) => setLogService(e.target.value)}>
-              {[...services, "ys-egress"].map((s) => (
+              {[...services, "ys-egress", "ys-dns"].map((s) => (
                 <option key={s} value={s}>
-                  {s === "ys-egress" ? "ys-egress (outbound proxy)" : s}
+                  {s === "ys-egress" ? "ys-egress (outbound proxy)" : s === "ys-dns" ? "ys-dns (lookup service)" : s}
                 </option>
               ))}
             </select>

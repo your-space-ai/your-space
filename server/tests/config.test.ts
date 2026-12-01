@@ -153,6 +153,11 @@ describe("loadConfig: setting names", () => {
     expect(only({ [key]: "space.example.com" })).toMatch(message);
   });
 
+  it("accepts the lookup pool, which the runtime manager reads, so the documented line in .env doesn't stop the server", () => {
+    expect(problems({ YS_LOOKUP_POOL: "10.202.0.0/16" })).toEqual([]);
+    expect(only({ YS_LOOKUP_POOLS: "10.202.0.0/16" })).toMatch(/Did you mean YS_LOOKUP_POOL\?/);
+  });
+
   it("ignores settings that aren't Your Space's", () => {
     expect(problems({ PATH: "/usr/bin", POSTGRES_PASSWORD: "x", HOME: "/root" })).toEqual([]);
   });

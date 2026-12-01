@@ -5,14 +5,21 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import {
   adapt,
+  DNS_SERVICE,
   EGRESS_IMAGE,
+  EGRESS_SERVICE,
   envFiles,
   FRAME_ORIGIN_LABEL,
   imageRef,
+  LOOKUP_NETWORK,
+  OWN_DEFINITION_LABEL,
+  ownDefinitions,
+  PUBLISH_SERVICE,
   PUBLISH_TARGET,
   resetFiles,
   runsOnce,
   UNRESOLVED,
+  withLookups,
   type AppSpec,
   type CheckResult,
   type EnvFiles,
@@ -35,6 +42,7 @@ import {
   type ContainerSummary,
   type ImageCheck,
 } from "./engine.ts";
+import { inPool, lookupLayout, LookupPoolError, lookupPool, pickRange } from "./lookup.ts";
 
 export const INSTALLATION = process.env.YS_INSTALLATION || "your-space";
 const INSTALLATION_LABEL = `ai.your-space.installation=${INSTALLATION}`;
@@ -316,7 +324,11 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
     const signIn = answer.images.filter((i) => i.signIn).map((i) => `${i.ref}: its registry asks for a sign-in, as for a private image.`);
     throw new SpecError([...answer.refusals.map((r) => `${r.service ? `${r.service}: ` : ""}${r.reason}`), ...signIn].join(" "));
   }
-  const services = adapted.services as Record<string, { image: string; restart?: string }>;
+  // The app's lookup network needs its range before the file can be written (journey 020).
+  const own = Object.keys(adapted.services as object).filter((name) => name !== EGRESS_SERVICE && name !== PUBLISH_SERVICE);
+  let lookup = await lookupRange(spec.project, own.length);
+  let file = withLookups(adapted, spec, lookup.range);
+  const services = file.services as Record<string, { image: string; restart?: string }>;
   const images = [...new Set(Object.values(services).map((s) => s.image))];
   for (const image of images) {
     if (await imagePresent(image)) continue;
@@ -327,13 +339,32 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   emit({ step: "start" });
   const dir = mkdtempSync(`/tmp/ys-${randomUUID().slice(0, 8)}-`);
   try {
-    writeFileSync(join(dir, "compose.json"), JSON.stringify(adapted), { mode: 0o600 });
+    // The file without the lookup additions, as `adapt` built it. Compose hashes a one-time service
+    // from it, to recognise a container from before the additions existed (`finishedServices`).
+    writeFileSync(join(dir, "own.json"), JSON.stringify(adapted), { mode: 0o600 });
     const compose = ["compose", "-p", spec.project, "--project-directory", dir, "-f", join(dir, "compose.json")];
+    const ownCompose = ["compose", "-p", spec.project, "--project-directory", dir, "-f", join(dir, "own.json")];
     // Compose starts every stopped container, a finished one-time service too, unless the others are
     // named without it.
-    const done = await finishedServices(spec.project, services, compose, dir);
+    // The lookup service takes no part in telling whether the app is running, so adding it changes
+    // nothing about which one-time services an apply leaves alone. Every other service counts as it
+    // did before lookups existed.
+    const counted = Object.fromEntries(Object.entries(services).filter(([name]) => name !== DNS_SERVICE));
+    const done = await finishedServices(spec.project, counted, ownCompose, dir, ownDefinitions(adapted));
     const only = done.length > 0 ? ["--no-deps", ...Object.keys(services).filter((s) => !done.includes(s))] : [];
-    const up = await docker([...compose, "up", "-d", "--remove-orphans", "--pull", "never", ...only], {}, dir);
+    let up: CliResult;
+    const refused: string[] = [];
+    for (let attempt = 1; ; attempt += 1) {
+      writeFileSync(join(dir, "compose.json"), JSON.stringify(file), { mode: 0o600 });
+      up = await docker([...compose, "up", "-d", "--remove-orphans", "--pull", "never", ...only], {}, dir);
+      // Another network took the range between the choice and the start, as when two apps start at
+      // once. Docker refuses the network before Compose touches a container, so the app is as it
+      // was, and the next free range is tried.
+      if (up.code === 0 || !lookup.fresh || attempt >= LOOKUP_TRIES || !rangeTaken(up.stderr)) break;
+      refused.push(lookup.range);
+      lookup = await lookupRange(spec.project, own.length, refused);
+      file = withLookups(adapted, spec, lookup.range);
+    }
     if (up.code !== 0) {
       // Checked when the owner saved; something can still have taken the port since.
       if (spec.publish && portTaken(up.stderr)) {
@@ -347,16 +378,108 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  // The app runs on its lookup range now, so a network it had on another range can go. This runs
+  // after every start, so a network an earlier apply couldn't remove is removed by a later one.
+  await removeOldLookupNetworks(spec.project, lookup.range);
   await connectProxy(spec.project);
   emit({ step: "started" });
 }
 
-/** A container of an app's service: its state, its exit code once exited, and Compose's hash of its definition. */
+/** How many ranges an apply tries when another network takes the one it chose. */
+const LOOKUP_TRIES = 3;
+
+/** Docker's refusal of a network whose range another network holds, in both of its wordings. */
+export function rangeTaken(message: string): boolean {
+  return /pool overlaps|overlapping ipv4/i.test(message);
+}
+
+interface NetworkSummary {
+  Id: string;
+  Name: string;
+  Labels?: Record<string, string> | null;
+  IPAM?: { Config?: { Subnet?: string }[] | null } | null;
+}
+
+/**
+ * Whether Compose made this network as the lookup network of this app in this installation. The
+ * labels decide, never the name, so a network someone else made is never taken for the app's, and
+ * two installations on one engine never touch each other's.
+ */
+function isLookupNetwork(network: NetworkSummary, project: string): boolean {
+  const labels = network.Labels ?? {};
+  return labels["com.docker.compose.project"] === project && labels["com.docker.compose.network"] === LOOKUP_NETWORK && labels["ai.your-space.installation"] === INSTALLATION;
+}
+
+/**
+ * The range of the app's lookup network (journey 020), and whether this apply chose it.
+ *
+ * An app whose lookup network exists keeps its range, so nothing has to be stored and the app's
+ * containers aren't recreated. Every other app gets the lowest free /24 of the pool: a new app, an
+ * app installed before lookups existed, and one whose range lies outside the pool because the owner
+ * changed `YS_LOOKUP_POOL`. The network's name carries its range (`withLookups`), so that last app
+ * gets a new network beside the old one. Compose creates it before it touches a container, the
+ * app's containers move to it, and the old one is removed only after the start has succeeded
+ * (`removeOldLookupNetworks`). A move that fails part way therefore never leaves the app without
+ * the network its running containers use.
+ *
+ * The ranges of every network Docker has are read first, so the choice overlaps none of them. The
+ * runtime has no network of its own and can't see the machine's LAN or VPN, so it doesn't check those.
+ * A sealed network puts no address and no route on the machine, so that overlap does no harm, except
+ * when the machine's own DNS server has an address inside the range. The owner then names another
+ * pool. When no range is free, or the app has more containers than a range holds, the apply stops
+ * here, before it changes anything.
+ */
+async function lookupRange(project: string, containers: number, skip: string[] = []): Promise<{ range: string; fresh: boolean }> {
+  let pool: string;
+  try {
+    pool = lookupPool(process.env.YS_LOOKUP_POOL);
+  } catch (error) {
+    if (error instanceof LookupPoolError) throw new EngineError(error.message, 409);
+    throw error;
+  }
+  const networks = await engineJson<NetworkSummary[]>("GET", "/networks");
+  const ranges = (network: NetworkSummary) => (network.IPAM?.Config ?? []).map((c) => c.Subnet).filter((r): r is string => !!r);
+  const own = networks.filter((n) => isLookupNetwork(n, project)).flatMap(ranges);
+  const kept = own.find((range) => inPool(pool, range) && !skip.includes(range));
+  const range = kept ?? pickRange(pool, [...networks.flatMap(ranges), ...skip]);
+  if (!range) {
+    throw new EngineError(
+      `Your Space found no free address range for this app's lookups in ${pool}. Set YS_LOOKUP_POOL in Your Space's settings to another private range, such as 10.202.0.0/16, and start the app again.`,
+      409,
+    );
+  }
+  const { capacity } = lookupLayout(range);
+  if (containers > capacity) {
+    throw new EngineError(`This app has ${containers} services, and the address range Your Space gives an app's lookups holds ${capacity}.`, 409);
+  }
+  return { range, fresh: !kept };
+}
+
+/**
+ * Removes the lookup networks the app no longer uses, after it has started on another range. They
+ * are the app's own by Compose's labels, each is removed by its ID, and Docker refuses to remove one
+ * that still has a running container, so nothing in use can be taken away. A network that can't be
+ * removed is left for the next apply, since it does no harm beyond holding its range.
+ */
+async function removeOldLookupNetworks(project: string, range: string): Promise<void> {
+  const networks = await engineJson<NetworkSummary[]>("GET", "/networks").catch(() => []);
+  for (const network of networks) {
+    if (!isLookupNetwork(network, project)) continue;
+    if ((network.IPAM?.Config ?? []).some((c) => c.Subnet === range)) continue;
+    await engine("DELETE", `/networks/${encodeURIComponent(network.Id)}`).catch(() => undefined);
+  }
+}
+
+/**
+ * A container of an app's service: its state, its exit code once exited, Compose's hash of its
+ * definition, and the hash of its definition without the lookup additions, if it was labelled with one.
+ */
 export interface ServiceRun {
   service: string;
   state: string;
   exitCode?: number;
   hash?: string;
+  own?: string;
 }
 
 /**
@@ -364,24 +487,35 @@ export interface ServiceRun {
  * finished with exit code 0 and that Compose wouldn't recreate, because its image, command and
  * settings are the same (`hashes`, from `docker compose config --hash`). A stopped app starts every
  * service, since a service that was stopped with it can't be told from one that finished.
+ *
+ * A one-time service is judged by its definition without Your Space's lookup additions (journey 020),
+ * so it doesn't run again because the lookup service's address was added or changed. A container made
+ * since lookups exist carries a hash of that definition as a label (`own`), compared with `owns`. A
+ * container from before was made from the file without the additions, so Compose's hash of it
+ * (`hash`) is compared with Compose's hash of that file (`hashes`). A service is unchanged when
+ * either comparison holds.
  */
-export function finishedOnce(restarts: Record<string, string>, runs: ServiceRun[], hashes: Record<string, string>): string[] {
+export function finishedOnce(restarts: Record<string, string>, runs: ServiceRun[], hashes: Record<string, string>, owns: Record<string, string> = {}): string[] {
   const own = (service: string) => Object.hasOwn(restarts, service);
   const once = (service: string) => own(service) && runsOnce(restarts[service]!);
   const running = runs.some((r) => own(r.service) && !once(r.service) && (r.state === "running" || r.state === "restarting"));
   if (!running) return [];
-  const finished = runs.filter((r) => once(r.service) && r.state === "exited" && r.exitCode === 0 && r.hash !== undefined && r.hash === hashes[r.service]);
+  // Either match is enough. A container from before lookups can carry a label of that name that the
+  // app's own file set, which says nothing, so Compose's hash still decides for it.
+  const unchanged = (r: ServiceRun) => (r.own !== undefined && r.own === owns[r.service]) || (r.hash !== undefined && r.hash === hashes[r.service]);
+  const finished = runs.filter((r) => once(r.service) && r.state === "exited" && r.exitCode === 0 && unchanged(r));
   return [...new Set(finished.map((r) => r.service))];
 }
 
 /** The app's one-time services that `finishedOnce` leaves as they are. */
-async function finishedServices(project: string, services: Record<string, { restart?: string }>, compose: string[], dir: string): Promise<string[]> {
+async function finishedServices(project: string, services: Record<string, { restart?: string }>, compose: string[], dir: string, owns: Record<string, string>): Promise<string[]> {
   const restarts = Object.fromEntries(Object.entries(services).map(([name, s]) => [name, s.restart ?? ""]));
   const once = Object.keys(restarts).filter((name) => runsOnce(restarts[name]!));
   if (once.length === 0) return [];
   const runs = await Promise.all(
     (await projectContainers(project)).map(async (c): Promise<ServiceRun> => {
       const run: ServiceRun = { service: c.Labels["com.docker.compose.service"] ?? "", state: c.State, hash: c.Labels["com.docker.compose.config-hash"] };
+      if (c.Labels[OWN_DEFINITION_LABEL]) run.own = c.Labels[OWN_DEFINITION_LABEL];
       if (c.State === "exited" && once.includes(run.service)) {
         const detail = await engineJson<{ State: { ExitCode: number } }>("GET", `/containers/${c.Id}/json`).catch(() => undefined);
         run.exitCode = detail?.State.ExitCode;
@@ -394,7 +528,7 @@ async function finishedServices(project: string, services: Record<string, { rest
   // Without the hashes, every service starts, as Compose would.
   if (hashed.code !== 0) return [];
   const hashes = Object.fromEntries(hashed.stdout.split("\n").map((line) => line.trim().split(/\s+/)).filter((parts) => parts.length === 2));
-  return finishedOnce(restarts, runs, hashes);
+  return finishedOnce(restarts, runs, hashes, owns);
 }
 
 /**
@@ -547,9 +681,23 @@ export async function deleteVolumes(project: string): Promise<void> {
   }
 }
 
+/** The roles of Your Space's own services in an app: its outbound proxy, its Caddy and its lookup service. */
+const ROLES = ["egress", "publish", "dns"] as const;
+
+/**
+ * A container's role. An app's file keeps the labels it sets, so the label alone can't make a
+ * container the lookup service: it must also be the service of that name, which an app's file can't
+ * use. Otherwise an app's only service, labelled `dns`, would stop counting as the app.
+ */
+export function ownRole(labels: Record<string, string>): ServiceState["role"] {
+  const role = ROLES.find((known) => known === labels["ai.your-space.role"]) ?? "app";
+  if (role === "dns" && labels["com.docker.compose.service"] !== DNS_SERVICE) return "app";
+  return role;
+}
+
 export interface ServiceState {
   name: string;
-  role: "app" | "egress" | "publish";
+  role: "app" | "egress" | "publish" | "dns";
   state: string;
   health?: string;
   exitCode?: number;
@@ -598,7 +746,9 @@ export async function listApps(): Promise<{ project: string; app: string; servic
     const entry = byProject.get(project) ?? { project, app, services: [] };
     const service: ServiceState = {
       name: c.Labels["com.docker.compose.service"] ?? c.Names[0] ?? c.Id,
-      role: c.Labels["ai.your-space.role"] === "egress" ? "egress" : c.Labels["ai.your-space.role"] === "publish" ? "publish" : "app",
+      // Only a container without a role is the app's own: the server counts those to tell whether
+      // the app runs, so the lookup service must never be taken for one.
+      role: ownRole(c.Labels),
       state: c.State,
     };
     const health = /\((healthy|unhealthy|health: starting)\)/.exec(c.Status)?.[1];
