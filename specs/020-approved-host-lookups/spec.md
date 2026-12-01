@@ -1,11 +1,13 @@
 # Feature Specification: Approved Host Lookups
 
+**Status**: In progress
+
 **Feature Branch**: `020-approved-host-lookups`
 
 **Created**: 2026-11-27. Revised 2026-11-30 against a real app and the current `main`, and again the
 same day for the owner's decision on the resolver's address.
 
-**Status**: Draft. The direction is agreed. Each app gets a small DNS responder of its own, driven
+**Delivery notes**: Draft. The direction is agreed. Each app gets a small DNS responder of its own, driven
 by the app's approved hosts, that answers those names and refuses every other name without
 forwarding it. The owner decided decision 3 on 2026-11-30. Decisions 1, 2 and 4 are recommendations
 that await the owner's confirmation when this specification merges, and the

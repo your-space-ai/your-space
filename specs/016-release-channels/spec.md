@@ -1,10 +1,12 @@
 # Feature Specification: Release Channels
 
+**Status**: Implemented
+
 **Feature Branch**: `016-release-channels`
 
 **Created**: 2026-11-25
 
-**Status**: Decided. The owner settled all ten decisions on 2026-11-25. The pull request check on
+**Delivery notes**: Decided. The owner settled all ten decisions on 2026-11-25. The pull request check on
 migrations (decision 8, FR-011) delivered 2026-11-25 in
 [PR #132](https://github.com/your-space-ai/your-space/pull/132). Built in PRs
 [#135](https://github.com/your-space-ai/your-space/pull/135) (Canary's `channel.json`, FR-004),

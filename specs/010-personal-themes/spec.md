@@ -1,5 +1,7 @@
 # 010 · Make Your Space look like yours
 
+**Status**: Implemented
+
 An owner can pick a starter in Appearance, then make a personal version without writing CSS. Canopy pairs forest colors with serif headings. Tide pairs cool blues with a sans-serif face. Ember pairs charcoal and warm accents with monospaced headings.
 
 ## Owner journey

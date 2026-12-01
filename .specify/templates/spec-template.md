@@ -1,10 +1,11 @@
 # Feature Specification: [FEATURE NAME]
 
+**Status**: To do
+<!-- The status is one of To do, In progress, Implemented or Superseded, which specs/README.md defines. -->
+
 **Feature Branch**: `[###-feature-name]`
 
 **Created**: [DATE]
-
-**Status**: Draft
 
 **Input**: User description: "$ARGUMENTS"
 

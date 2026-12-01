@@ -1,5 +1,7 @@
 # Feature Specification: Install an App and Use It
 
+**Status**: Implemented
+
 **Feature Branch**: `002-install-an-app`
 
 **Created**: 2026-11-12

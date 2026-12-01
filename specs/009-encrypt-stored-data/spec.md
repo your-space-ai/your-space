@@ -1,5 +1,7 @@
 # Feature Specification: Encrypt Your Space's Stored Data
 
+**Status**: Implemented
+
 **Feature Branch**: `009-encrypt-stored-data`
 
 **Created**: 2026-11-17

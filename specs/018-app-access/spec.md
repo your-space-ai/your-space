@@ -1,10 +1,12 @@
 # Feature Specification: Agent Access per App
 
+**Status**: In progress
+
 **Feature Branch**: `018-app-access`
 
 **Created**: 2026-11-27
 
-**Status**: In delivery. The owner set the model on 2026-11-27 (decisions 1 to 12) and simplified it
+**Delivery notes**: In delivery. The owner set the model on 2026-11-27 (decisions 1 to 12) and simplified it
 on 2026-11-29 (decisions 13 and 14): one app key per agent per app, pasted in the agent's settings,
 with no named credentials or shared bound keys, and route-based access removed outright rather than
 migrated. Decisions 13 and 14 supersede parts of decisions 1, 8, 11 and 12, as marked below. The

@@ -1,12 +1,14 @@
 # Feature Specification: Workspace Setup and Owner Access
 
+**Status**: Implemented
+
 **Feature Branch**: `001-workspace-owner-access`
 
 **Created**: 2026-10-28
 
 **Last updated**: 2026-11-11
 
-**Status**: Delivered and checked in a development environment; verification on real hosts and of the published images (tasks T052, T055, and T056) follows the first release; [tasks.md](tasks.md) shows what has been delivered
+**Delivery notes**: Delivered and checked in a development environment; verification on real hosts and of the published images (tasks T052, T055, and T056) follows the first release; [tasks.md](tasks.md) shows what has been delivered
 
 **Journey**: 001 "Set up my space" in the [spec map](../README.md)
 

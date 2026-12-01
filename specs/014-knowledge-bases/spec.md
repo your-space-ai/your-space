@@ -1,12 +1,14 @@
 # 014 · Let my apps share a knowledge base
 
+**Status**: In progress
+
 An owner creates knowledge bases in Your Space: named folders of files that Your Space keeps in
 volumes of its own. An installed app whose kit asks for knowledge gets the knowledge bases the owner
 picks, mounted as folders in its file system, and reads and writes them as ordinary files. A
 knowledge base can also be kept in two-way sync with a folder in Google Drive, so the same files are
 on Drive, in every app that mounts them, and on the owner's other devices.
 
-**Status: draft, 2026-11-27.** This rewrite replaces the 2026-11-24 draft of views over Drive read
+**Draft, 2026-11-27.** This rewrite replaces the 2026-11-24 draft of views over Drive read
 through an SDK. Decisions below were made with the owner from 2026-11-25 to 2026-11-27. Open
 questions are listed at the end.
 
