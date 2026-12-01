@@ -2,6 +2,9 @@
 Sync Impact Report (2026-12-01): 1.5.0 -> 1.6.0 (minor: materially expanded section)
 - Expanded: Development Workflow now says a specification merges before its build starts, and that
   a merged specification can be amended by follow-up pull requests while the work is delivered.
+  Every feature, significant refactor and large fix has a specification; quick fixes, one-off
+  changes and small routine pull requests need none. The section's earlier sentence no longer says
+  feature specifications are written "where useful", so that it agrees with this scope.
 - Rationale: the owner decided on 2026-12-01 that build work must rest on a specification that has
   been reviewed and merged, and that waiting for a final specification would hold work up, because
   designs change during delivery.
@@ -232,8 +235,8 @@ explicit migration path or a documented limit on support.
 
 ## Development Workflow
 
-The depth of specification, planning, and verification must be proportionate to the change. Where
-feature specifications are useful, they define user outcomes. Technical plans record significant
+The depth of specification, planning, and verification must be proportionate to the change.
+Feature specifications define user outcomes. Technical plans record significant
 architecture choices and their tradeoffs. Implementation tasks can connect changes to acceptance
 criteria where useful.
 
@@ -251,10 +254,11 @@ generator or a local start script. Code that runs may reach it only from an erro
 handler; code inside a function is not split across pull requests. Anything that would land earlier
 moves up to the pull request that first uses it.
 
-A specification merges before its build starts. Build work on a change that has a feature
-specification must not start until that specification is merged into the repository. A merged
-specification can still change. Follow-up pull requests amend it when the design changes during
-delivery, and it does not have to be final before the work is done.
+A specification merges before its build starts. Every feature, significant refactor and large fix
+has a specification, and its build work must not start until that specification is merged into the
+repository. Quick fixes, one-off changes and small routine pull requests need no specification. A
+merged specification can still change. Follow-up pull requests amend it when the design changes
+during delivery, and it does not have to be final before the work is done.
 
 ## Governance
 
