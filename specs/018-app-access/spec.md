@@ -375,7 +375,8 @@ captures."
   too, and the agent then reads the write as `stale`.
 - Replacing the app's API key does not end a waiting write, because the write belongs to the
   agent's access (decision 16). An approved write is sent with the API key saved when it is
-  approved.
+  approved. From that moment it is a call like any other, so a replacement of the API key between
+  the approval and the send makes it `stale` and it is not sent, as FR-002 has it.
 - What remains is the Activity line of decision 18, with the decision.
 
 The app's reply to an approved write is the one reply Your Space keeps, because the agent is not
@@ -476,8 +477,9 @@ Delivered with the first deliverable unless marked later.
   for the owner, who approves or denies that one request in **Agents**. An approval is used once.
   Your Space sends the request itself, after checking again that the agent is enabled and may still
   write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
-  of approval, denial, expiry and removal of the access ends a waiting write, and whichever is
-  recorded first wins. A change of either key ends none. If the server stops after an approval is recorded and before the write is
+  of approval, denial, expiry, a return to Read only and removal of the access ends a waiting write,
+  and whichever is recorded first wins. A change of either key ends none, which for the agent's key
+  is the recommendation of decision 22 and awaits the owner's confirmation. If the server stops after an approval is recorded and before the write is
   sent, the write is not sent later, and its status is `unknown`, which tells the agent to check in
   the app.
 - **FR-007**: A change to an installed app's kit, source, commit, Compose file or images keeps its
