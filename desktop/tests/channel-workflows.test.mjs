@@ -57,7 +57,7 @@ const writesAlpha = (path, text) => namesAlpha.test(code(path, text)) && writesR
 
 /** Every workflow and every script in the folders scripts live in, with everything they run. */
 function everything() {
-  const files = new Set([...workflows, ...listed("deploy"), ...listed("desktop/scripts"), ...listed("cli/scripts"), ...listed(".circleci")]);
+  const files = new Set([...workflows, ...listed("deploy"), ...listed("desktop/scripts"), ...listed("cli/scripts")]);
   for (const file of [...files]) for (const ran of runs(file)) files.add(ran);
   return [...files].sort();
 }

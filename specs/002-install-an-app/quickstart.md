@@ -18,4 +18,4 @@ npx playwright install
 npx playwright test tests/apps.spec.ts
 ```
 
-Before running the tests, make sure the Node.js process can resolve `space.localhost`, `app.space.localhost`, `whoami.space.localhost`, and `probe.space.localhost` to `127.0.0.1`. The [CircleCI configuration](../../.circleci/config.yml) shows the hosts entry. The suite uses port 80 by default, or the port set in `YS_PORT`.
+Before running the tests, make sure the Node.js process can resolve `space.localhost`, `app.space.localhost`, `whoami.space.localhost`, and `probe.space.localhost` to `127.0.0.1`. The [Browser tests workflow](../../.github/workflows/browser.yml) shows the hosts entry. The suite uses port 80 by default, or the port set in `YS_PORT`.

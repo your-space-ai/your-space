@@ -1485,6 +1485,14 @@ all 68 traced ones.
 - **Browser tests** is not a required check, as CircleCI's status was not. The two journeys in `ci.yml` still run on every pull request, drafts included.
 - CircleCI keeps only Firefox and WebKit on `main` for now.
 
+**Decision update (2026-11-30, all CI on GitHub):** GitHub Actions runs the browser journeys in Firefox and WebKit too, and CircleCI is no longer used. `.circleci/config.yml` is removed. This completes the move begun in the three entries above and supersedes what remained of the 2026-11-10 and 2026-11-11 decisions for CircleCI, and the CircleCI parts of the 2026-11-29 and both earlier 2026-11-30 entries: the machines, the saved image layers and the cache markers are now GitHub's runners and GitHub's cache.
+
+- Firefox and WebKit run on two runners each, with the first push to `main` of each day (UTC), as before. In each, 33 journeys passed and 27 were skipped, the same as on CircleCI, and the runners took between 9 minutes 27 seconds and 13 minutes 1 second, against about 10 and 9 minutes on CircleCI. Nobody waits for these runs.
+- A run started by hand takes `all-browsers`, for Chromium, Firefox and WebKit, and `arm`. It runs them on any branch whatever changed and whatever the day.
+- Release draft needs **Contribution checks** and **Browser tests** on the tagged commit, and no CircleCI status.
+- GitHub's free plan runs 20 jobs at once for the account and queues the rest. A ready pull request uses up to 7 for CI and 5 for Chromium. A push to `main` uses about 7 for CI, 7 for Canary, 1 for Docs and 5 for Chromium, and the first of a day adds 4 for Firefox and WebKit and 2 for Arm, which then start as others finish.
+- CircleCI's project can be disconnected from the repository, which is a setting outside it.
+
 **Decision update (2026-11-14):** Journeys are delivered in slices under one specification, each
 ending with something the owner can see working, tested end to end in the browser. The spec records
 each slice's dependencies so that a reviewer can assess its working outcome. This refines the

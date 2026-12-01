@@ -7,13 +7,14 @@ name: Browser tests
 # request also runs nothing when only CI configuration or documentation changed, since main or since
 # its last pass, or when the same code already passed. A change to this file always runs.
 #
-# Chromium on Linux on Arm (aarch64), the other architecture Your Space ships for, runs with the
-# first push to main of each day (UTC).
+# Firefox and WebKit on x86_64, and Chromium on Linux on Arm (aarch64), the other architecture Your
+# Space ships for, run with the first push to main of each day (UTC), so a bug only they show turns
+# up with the next day's first merge.
 #
-# Start either on any branch, or on main whatever the day, with
-# `gh workflow run browser.yml --ref <branch> -f chromium=true -f arm=true` or Actions → Browser
-# tests → Run workflow. The journeys run on several runners at once, each with its own stack and
-# its share of the spec files. CircleCI still runs Firefox and WebKit (.circleci/config.yml).
+# Start them on any branch, or on main whatever the day, with
+# `gh workflow run browser.yml --ref <branch> -f all-browsers=true -f arm=true` or Actions →
+# Browser tests → Run workflow. The journeys run on several runners at once, each with its own
+# stack and its share of the spec files.
 
 on:
   push:
@@ -23,8 +24,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
-      chromium:
-        description: Run the journeys in Chromium on x86_64, whatever changed.
+      all-browsers:
+        description: Run the journeys in Chromium, Firefox and WebKit on x86_64, whatever changed and whatever the day.
         type: boolean
         default: false
       arm:
@@ -54,6 +55,7 @@ jobs:
       day: ${{ steps.keys.outputs.day }}
       code: ${{ steps.keys.outputs.code }}
       record-arm: ${{ steps.plan.outputs.record-arm }}
+      record-firefox-webkit: ${{ steps.plan.outputs.record-firefox-webkit }}
       record-chromium: ${{ steps.plan.outputs.record-chromium }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +74,13 @@ jobs:
         with:
           path: .passed/arm
           key: browser-tests-arm-${{ steps.keys.outputs.day }}
+      - name: Whether the Firefox and WebKit journeys passed today
+        id: firefox-webkit-today
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/firefox-webkit
+          key: browser-tests-firefox-webkit-${{ steps.keys.outputs.day }}
       - name: Whether the same code passed in Chromium
         # A pull request rebased onto main after the one below it merged, or given a new sign-off,
         # has the same files as when it passed. A cache saved by a pull request is read only by
@@ -101,25 +110,28 @@ jobs:
           AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
           FROM_THIS_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           ACTOR: ${{ github.actor }}
-          RUN_CHROMIUM: ${{ inputs.chromium }}
+          RUN_ALL_BROWSERS: ${{ inputs.all-browsers }}
           RUN_ARM: ${{ inputs.arm }}
           ARM_TODAY: ${{ steps.arm-today.outputs.cache-hit }}
+          FIREFOX_WEBKIT_TODAY: ${{ steps.firefox-webkit-today.outputs.cache-hit }}
           SAME_CODE: ${{ steps.same-code.outputs.cache-hit }}
         run: |
-          product=(. ':!.github/' ':!.circleci/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/')
+          product=(. ':!.github/' ':!*.md' ':!docs/' ':!specs/' ':!.specify/')
           # Whether the code the journeys test, or this file, differs between two commits. A commit
           # git can't find counts as a change, so the journeys run.
           changed() {
             ! { git diff --quiet "$1" "$2" -- "${product[@]}" && git diff --quiet "$1" "$2" -- .github/workflows/browser.yml; }
           }
           chromium=false
+          firefox_webkit=false
           arm=false
           argos=false
           if [[ $EVENT == workflow_dispatch ]]; then
-            chromium=$RUN_CHROMIUM
+            chromium=$RUN_ALL_BROWSERS
+            firefox_webkit=$RUN_ALL_BROWSERS
             arm=$RUN_ARM
             if [[ $chromium != true && $arm != true ]]; then
-              echo "Nothing was chosen to run. Set chromium or arm to true." >&2
+              echo "Nothing was chosen to run. Set all-browsers or arm to true." >&2
               exit 1
             fi
           elif [[ $EVENT == pull_request ]]; then
@@ -150,19 +162,27 @@ jobs:
           else
             chromium=true
             argos=true
-            # A change to this file runs everything whatever the day, or it would reach main
-            # without ever running.
-            if [[ $ARM_TODAY == true ]] && git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then
+            # A pass of this run counts as today's. A change to this file runs everything whatever
+            # the day, or it would reach main without ever running.
+            same_workflow=false
+            if git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/browser.yml; then same_workflow=true; fi
+            if [[ $FIREFOX_WEBKIT_TODAY == true && $same_workflow == true ]]; then
+              echo "The Firefox and WebKit journeys passed today in $(cat .passed/firefox-webkit), so they run again with tomorrow's first merge."
+            else
+              firefox_webkit=true
+              echo 'record-firefox-webkit=true' >> "$GITHUB_OUTPUT"
+            fi
+            if [[ $ARM_TODAY == true && $same_workflow == true ]]; then
               echo "The Arm journeys passed today in $(cat .passed/arm), so they run again with tomorrow's first merge."
             else
               arm=true
-              # A pass of this run counts as today's.
               echo 'record-arm=true' >> "$GITHUB_OUTPUT"
             fi
           fi
           # Chromium's runners each upload their screenshots to Argos as one part of a build.
-          runners=$(jq -nc --argjson chromium "$chromium" --argjson arm "$arm" --argjson argos "$argos" '
+          runners=$(jq -nc --argjson chromium "$chromium" --argjson firefox_webkit "$firefox_webkit" --argjson arm "$arm" --argjson argos "$argos" '
             [range(1; 6) | select($chromium) | {name: "Chromium (\(.)/5)", browser: "chromium", runner: "ubuntu-24.04", arch: "x64", index: ., total: 5, argos: $argos}] +
+            [("firefox", "webkit") as $browser | range(1; 3) | select($firefox_webkit) | {name: "\(if $browser == "firefox" then "Firefox" else "WebKit" end) (\(.)/2)", browser: $browser, runner: "ubuntu-24.04", arch: "x64", index: ., total: 2, argos: false}] +
             [range(1; 3) | select($arm) | {name: "Chromium on Arm (\(.)/2)", browser: "chromium", runner: "ubuntu-24.04-arm", arch: "arm64", index: ., total: 2, argos: false}]')
           echo "runners=$runners" >> "$GITHUB_OUTPUT"
 
@@ -279,8 +299,9 @@ jobs:
   passed:
     # One check says the browser tests that were due passed, which Release draft looks for on main.
     # It also records the pass. On a pull request, the same code, or a later change to CI
-    # configuration or documentation alone, then doesn't run Chromium again. On main, the Arm
-    # journeys run again with tomorrow's first push. A run that fails records nothing.
+    # configuration or documentation alone, then doesn't run Chromium again. On main, Firefox,
+    # WebKit and the Arm journeys run again with tomorrow's first push. A run that fails records
+    # nothing.
     name: Browser tests
     if: always()
     needs: [scope, journeys]
@@ -307,11 +328,13 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           BASE: ${{ github.event.pull_request.base.sha }}
           ARM: ${{ needs.scope.outputs.record-arm }}
+          FIREFOX_WEBKIT: ${{ needs.scope.outputs.record-firefox-webkit }}
           CHROMIUM: ${{ needs.scope.outputs.record-chromium }}
         run: |
           mkdir -p .passed
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           if [[ $ARM == true ]]; then echo "$run (commit $HEAD)" | tee .passed/arm; fi
+          if [[ $FIREFOX_WEBKIT == true ]]; then echo "$run (commit $HEAD)" | tee .passed/firefox-webkit; fi
           if [[ $CHROMIUM == true ]]; then
             echo "$run (commit $HEAD)" | tee .passed/code
             # The commit, then the base it was merged with, for the next run to read.
@@ -322,6 +345,11 @@ jobs:
         with:
           path: .passed/arm
           key: browser-tests-arm-${{ needs.scope.outputs.day }}
+      - if: needs.journeys.result == 'success' && needs.scope.outputs.record-firefox-webkit == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed/firefox-webkit
+          key: browser-tests-firefox-webkit-${{ needs.scope.outputs.day }}
       - if: needs.journeys.result == 'success' && needs.scope.outputs.record-chromium == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

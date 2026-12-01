@@ -1,8 +1,8 @@
 name: Release draft
 
 # Step 3 of the release guide (docs/maintainers/releasing.md). Started by hand on main with an
-# existing version tag on that commit, once every status and check on that commit has passed (CircleCI's
-# browser jobs and GitHub's Browser tests included). It builds every release file, installs from them on fresh
+# existing version tag on that commit, once every status and check on that commit has passed (Browser
+# tests included). It builds every release file, installs from them on fresh
 # Linux machines, signs and notarizes the Mac apps, and creates a draft GitHub release with
 # SHA256SUMS. The Mac apps' update ZIPs and latest-mac.yml reach installed apps only once the owner
 # publishes the release. Only the versioned images are public afterwards; npm and `latest` wait for the owner
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          # The latest status of each context (CircleCI, Argos) must be success.
+          # The latest status of each context, such as Argos's, must be success.
           statuses=$(gh api --paginate "$repo/commits/$GITHUB_SHA/status?per_page=100" --jq '.statuses[] | [.context, .state] | @tsv')
           # Check runs, without those of any Release draft run on this commit, this one included, so a
           # run that failed doesn't block its retry, nor those of Canary, which publishes main's
@@ -78,13 +78,8 @@ jobs:
           checks=$(gh api --paginate "$repo/commits/$GITHUB_SHA/check-runs?per_page=100" \
             --jq '.check_runs[] | [.check_suite.id, .name, .conclusion // .status] | @tsv')
           missing=()
-          # A result that was never reported mustn't pass: main runs these, the browser tests in
-          # Chromium, Firefox and WebKit.
-          contexts=$(cut -f1 <<< "$statuses")
-          for context in 'ci/circleci: e2e'; do
-            grep -Fqx "$context" <<< "$contexts" || missing+=("$context: no status yet")
-          done
-          # Browser tests is GitHub's own, for the journeys on Arm.
+          # A result that was never reported mustn't pass: main runs both, and Browser tests is the
+          # journeys in Chromium, Firefox and WebKit, and on Arm.
           names=$(cut -f2 <<< "$checks")
           for name in 'Contribution checks' 'Browser tests'; do
             grep -Fqx "$name" <<< "$names" || missing+=("$name: no check run yet")

@@ -25,8 +25,8 @@ const ENV = {
   GIT_COMMITTER_EMAIL: "test@example.com",
 };
 
-// The CircleCI Arm job runs the tests in node:26-slim, which has no git. GitHub Actions has it, so
-// the required check always runs these.
+// A machine that runs the tests may have no git, such as a node:26-slim container. GitHub Actions
+// has it, so the required check always runs these.
 const HAS_GIT = spawnSync("git", ["--version"]).status === 0;
 
 interface Entry {
