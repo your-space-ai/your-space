@@ -83,8 +83,9 @@ const EGRESS_FILES = 4096;
 export const DNS_SERVICE = "ys-dns";
 /**
  * CoreDNS 1.15.0, the official image run unmodified, named by the digest of its index for every
- * processor type. The digest is fixed here, and not looked up, so that applying an app that is
- * already installed never needs its registry. A release of Your Space moves it.
+ * processor type. The digest is fixed here, and not looked up in the registry at each apply. The
+ * engine pulls the image the first time an app needs it and has it from then on, so applying an
+ * installed app needs the registry once, not every time. A release of Your Space moves the digest.
  */
 export const DNS_IMAGE = "coredns/coredns@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26";
 /** The lookup service's own memory is about 8 MB; the rest is room for the kernel's file cache. */

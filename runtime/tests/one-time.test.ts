@@ -29,6 +29,12 @@ describe("the one-time services an apply leaves as they are", () => {
     expect(finishedOnce(restarts, [{ ...api, state: "restarting" }, migrator], hashes)).toEqual(["migrator"]);
   });
 
+  it("count the running proxy as the app running, as before lookups, when the app's own service restarts only on failure", () => {
+    const web: ServiceRun = { service: "web", state: "running", hash: "h5" };
+    const egress: ServiceRun = { service: "ys-egress", state: "running", hash: "h6" };
+    expect(finishedOnce({ migrator: "no", web: "on-failure:3", "ys-egress": "unless-stopped" }, [web, egress, migrator], hashes)).toEqual(["migrator"]);
+  });
+
   it("leave out one whose image, command or settings changed, so Compose recreates and runs it", () => {
     expect(finishedOnce(restarts, [api, migrator], { migrator: "h9" })).toEqual([]);
     expect(finishedOnce(restarts, [api, { ...migrator, hash: undefined }], hashes)).toEqual([]);
@@ -125,6 +131,12 @@ describe("applying an app with a one-time service", () => {
       }
       throw new Error(`unexpected docker ${args.join(" ")}`);
     });
+  });
+
+  it("doesn't take a running lookup service for a running app, so a stopped app starts every service", async () => {
+    containers = [container("api", "exited", "h3"), container("ys-dns", "running", "h5"), container("migrator", "exited", "h1")];
+    await apply(spec, () => {});
+    expect(up).toEqual(["up", "-d", "--remove-orphans", "--pull", "never"]);
   });
 
   it("starts every other service, without the migration, when it finished and is unchanged", async () => {
@@ -285,6 +297,21 @@ describe("the range of an app's lookup network", () => {
     await expect(apply(spec, () => {})).rejects.toThrow("found no free address range for this app's lookups in 10.77.0.0/23");
     expect(subnets).toEqual(["10.77.0.0/24", "10.77.1.0/24"]);
     expect(removed).not.toHaveBeenCalled();
+  });
+
+  it("removes a network an earlier apply left behind, also when this apply keeps its range", async () => {
+    const calls: string[] = [];
+    vi.mocked(engineModule.engine).mockImplementation(async (method, path) => {
+      if (method === "DELETE") calls.push(`${method} ${path}`);
+      return { status: 200, body: "{}" };
+    });
+    networks = [
+      { Name: "ys-tasks_lookup_10.201.7.0-24", Id: "net-1", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } },
+      { Name: "ys-tasks_lookup_10.77.0.0-24", Id: "net-old", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.77.0.0/24" }] } },
+    ];
+    await apply(spec, () => {});
+    expect(subnets).toEqual(["10.201.7.0/24"]);
+    expect(calls).toEqual(["DELETE /networks/net-old"]);
   });
 
   it("removes no network for a new app or one that keeps its range", async () => {

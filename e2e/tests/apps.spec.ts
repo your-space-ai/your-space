@@ -314,8 +314,15 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   }).toPass({ timeout: 30_000 });
   // A subdomain of an approved host is still another name.
   expect(await look("www.example.com")).toContain("NXDOMAIN");
-  // Knowing the address opens no way out: the app's networks still have no route to it.
-  expect(await inApp("ys-probe-web-1", "if timeout 4 wget -Y off -qO- http://example.com/ >/dev/null 2>&1; then echo reached; else echo blocked; fi")).toBe("blocked");
+  // Knowing the address opens no way out: the app's networks still have no route, so not even a
+  // connection opens, to the host by name or to a public address.
+  const direct = await inApp(
+    "ys-probe-web-1",
+    `t(){ if timeout 4 "$@" >/dev/null 2>&1; then echo reached; else echo blocked; fi; }
+     t nc -z example.com 80
+     t nc -z 1.1.1.1 443`,
+  );
+  expect(direct.split("\n")).toEqual(["blocked", "blocked"]);
 });
 
 test("the owner sees each service, its logs and limits, and the engine", async ({ page }) => {

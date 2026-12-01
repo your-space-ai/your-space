@@ -322,7 +322,8 @@ Each app gets a second Your Space service, `ys-dns`, beside `ys-egress`.
   arm64 and more), run unmodified. Its version and the digest of its index are fixed in Your
   Space's code, and a release moves them. Squid's digest is looked up at install and stored with
   the app, which an app installed before this change never did for CoreDNS, so a lookup at apply
-  would make every later apply of that app depend on the registry.
+  would make every later apply of that app depend on the registry. With a fixed digest the engine
+  pulls the image the first time an app needs it and has it from then on.
 - **Networks.** On the app's second sealed network, `lookup`, at an address that doesn't change
   ([section 5](#5-an-address-that-doesnt-change)), and on `egress`, so it can ask the machine's
   resolver through Docker's resolver on that network. It is not on `app`. Nothing else runs on
@@ -572,7 +573,7 @@ without a role counts as the app itself when Your Space decides whether the app 
 
 - **FR-001**: Every app, on every supported Docker Engine and Compose version, runs `ys-dns`
   (section 1) from the CoreDNS image, at a version and digest fixed in Your Space's code, so an
-  apply of an installed app never needs the image's registry to find it.
+  apply of an installed app needs the image's registry only until the engine has the image.
 - **FR-002**: `ys-dns` answers A and AAAA lookups of each approved host, matched exactly and in any
   letter case, with the machine resolver's answer unchanged, and other types of those names with an
   empty answer.

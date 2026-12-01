@@ -346,10 +346,11 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
     const ownCompose = ["compose", "-p", spec.project, "--project-directory", dir, "-f", join(dir, "own.json")];
     // Compose starts every stopped container, a finished one-time service too, unless the others are
     // named without it.
-    // Only the app's own services decide whether the app is running. Your Space's own, the lookup
-    // service among them, never make a stopped app look like a running one.
-    const appServices = Object.fromEntries(own.map((name) => [name, services[name]!]));
-    const done = await finishedServices(spec.project, appServices, ownCompose, dir, ownDefinitions(adapted));
+    // The lookup service takes no part in telling whether the app is running, so adding it changes
+    // nothing about which one-time services an apply leaves alone. Every other service counts as it
+    // did before lookups existed.
+    const counted = Object.fromEntries(Object.entries(services).filter(([name]) => name !== DNS_SERVICE));
+    const done = await finishedServices(spec.project, counted, ownCompose, dir, ownDefinitions(adapted));
     const only = done.length > 0 ? ["--no-deps", ...Object.keys(services).filter((s) => !done.includes(s))] : [];
     let up: CliResult;
     const refused: string[] = [];
@@ -377,8 +378,9 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // The app runs on its lookup range now, so a network it had on another range can go.
-  if (lookup.fresh) await removeOldLookupNetworks(spec.project, lookup.range);
+  // The app runs on its lookup range now, so a network it had on another range can go. This runs
+  // after every start, so a network an earlier apply couldn't remove is removed by a later one.
+  await removeOldLookupNetworks(spec.project, lookup.range);
   await connectProxy(spec.project);
   emit({ step: "started" });
 }
