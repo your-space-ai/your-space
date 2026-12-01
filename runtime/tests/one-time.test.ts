@@ -1,8 +1,8 @@
 // A one-time service, such as Plane's migration, runs again only when it should (2026-11-20): not on
 // every apply, such as a change to the app's Caddy, while the app runs.
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apply, finishedOnce, INSTALLATION, type ServiceRun } from "../src/apps.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apply, finishedOnce, INSTALLATION, ownRole, type ServiceRun } from "../src/apps.ts";
 import * as engineModule from "../src/engine.ts";
 import type { CliResult, ContainerSummary } from "../src/engine.ts";
 
@@ -79,7 +79,14 @@ describe("applying an app with a one-time service", () => {
     };
   }
 
+  const inheritedPool = process.env.YS_LOOKUP_POOL;
+  afterEach(() => {
+    if (inheritedPool === undefined) delete process.env.YS_LOOKUP_POOL;
+    else process.env.YS_LOOKUP_POOL = inheritedPool;
+  });
+
   beforeEach(() => {
+    delete process.env.YS_LOOKUP_POOL;
     up = undefined;
     ups = [];
     networks = [];
@@ -137,6 +144,14 @@ describe("applying an app with a one-time service", () => {
     expect(up).not.toContain("migrator");
   });
 
+  it("goes by Compose's hash for a container from before lookups, even one whose own file set a label of that name", async () => {
+    const legacy = container("migrator", "exited", "h1");
+    legacy.Labels["ai.your-space.own-definition"] = "set-by-the-apps-own-file";
+    containers = [container("api", "running", "h3"), legacy];
+    await apply(spec, () => {});
+    expect(up).not.toContain("migrator");
+  });
+
   it("leaves a finished migration finished when only the lookup service's address changes, as after a pool change", async () => {
     await apply(spec, () => {});
     const label = file.services.migrator!.labels!["ai.your-space.own-definition"]!;
@@ -182,7 +197,7 @@ describe("applying an app with a one-time service", () => {
 
 describe("the range of an app's lookup network", () => {
   const spec = { project: "ys-tasks", app: "tasks", installation: INSTALLATION, compose: "services: {}", env: {}, interface: null };
-  let networks: { Name: string; IPAM: { Config: { Subnet: string }[] } | null }[];
+  let networks: { Name: string; Id?: string; Labels?: Record<string, string>; IPAM: { Config: { Subnet: string }[] } | null }[];
   let subnets: string[];
   let refuse: number;
   let services: number;
@@ -230,18 +245,18 @@ describe("the range of an app's lookup network", () => {
   });
 
   it("stays the same while the app's lookup network exists, so Compose never replaces it", async () => {
-    networks = [{ Name: "ys-tasks_lookup", IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     await apply(spec, () => {});
     expect(subnets).toEqual(["10.201.7.0/24"]);
   });
 
   it("moves into the pool the owner set, at the app's next apply, and removes the old network first", async () => {
-    networks = [{ Name: "ys-tasks_lookup", IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     process.env.YS_LOOKUP_POOL = "10.77.0.0/16";
     const calls: string[] = [];
     vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
       if (path === "/networks") return networks as never;
-      if (path === "/networks/ys-tasks_lookup") return { Containers: { c1: {}, c2: {} } } as never;
+      if (path === "/networks/ys-tasks_lookup") return { ...networks[0], Containers: { c1: {}, c2: {} } } as never;
       throw new Error(`unexpected ${path}`);
     });
     vi.mocked(engineModule.disconnectNetwork).mockImplementation(async (network, container) => void calls.push(`disconnect ${network} ${container}`));
@@ -251,8 +266,34 @@ describe("the range of an app's lookup network", () => {
     });
     await apply(spec, () => {});
     // Compose keeps a network whose range changed, so the runtime takes the old one away itself.
-    expect(calls).toEqual(["disconnect ys-tasks_lookup c1", "disconnect ys-tasks_lookup c2", "DELETE /networks/ys-tasks_lookup"]);
+    expect(calls).toEqual(["disconnect net-1 c1", "disconnect net-1 c2", "DELETE /networks/net-1"]);
     expect(subnets).toEqual(["10.77.0.0/24"]);
+  });
+
+  it("puts the app back on the range it had when the move to the new pool fails", async () => {
+    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    process.env.YS_LOOKUP_POOL = "10.77.0.0/23";
+    vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
+      if (path === "/networks") return networks as never;
+      if (path === "/networks/ys-tasks_lookup") return { ...networks[0], Containers: {} } as never;
+      throw new Error(`unexpected ${path}`);
+    });
+    // Another app takes each range of the small pool first, so the pool runs out during the move.
+    refuse = 2;
+    await expect(apply(spec, () => {})).rejects.toThrow("found no free address range for this app's lookups in 10.77.0.0/23");
+    expect(subnets).toEqual(["10.77.0.0/24", "10.77.1.0/24", "10.201.7.0/24"]);
+  });
+
+  it("leaves alone a network of that name that Compose didn't make for the app", async () => {
+    const removed = vi.fn();
+    vi.mocked(engineModule.engine).mockImplementation(async (method) => {
+      if (method === "DELETE") removed();
+      return { status: 200, body: "{}" };
+    });
+    networks = [{ Name: "ys-tasks_lookup", Id: "net-9", Labels: { "com.docker.compose.project": "someone-elses" }, IPAM: { Config: [{ Subnet: "192.168.90.0/24" }] } }];
+    await expect(apply(spec, () => {})).rejects.toThrow("A network named ys-tasks_lookup exists that Your Space didn't create for this app.");
+    expect(removed).not.toHaveBeenCalled();
+    expect(subnets).toEqual([]);
   });
 
   it("removes no network for a new app or one that keeps its range", async () => {
@@ -262,7 +303,7 @@ describe("the range of an app's lookup network", () => {
       return { status: 200, body: "{}" };
     });
     await apply(spec, () => {});
-    networks = [{ Name: "ys-tasks_lookup", IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     await apply(spec, () => {});
     expect(removed).not.toHaveBeenCalled();
   });
@@ -290,5 +331,15 @@ describe("the range of an app's lookup network", () => {
     services = 128;
     await expect(apply(spec, () => {})).rejects.toThrow("This app has 128 services, and the address range Your Space gives an app's lookups holds 127.");
     expect(subnets).toEqual([]);
+  });
+});
+
+describe("the role of a container in an app", () => {
+  it("is the lookup service only for the service of that name, whatever label an app's file sets", () => {
+    expect(ownRole({ "ai.your-space.role": "dns", "com.docker.compose.service": "ys-dns" })).toBe("dns");
+    expect(ownRole({ "ai.your-space.role": "dns", "com.docker.compose.service": "web" })).toBe("app");
+    expect(ownRole({ "ai.your-space.role": "egress", "com.docker.compose.service": "ys-egress" })).toBe("egress");
+    expect(ownRole({ "com.docker.compose.service": "web" })).toBe("app");
+    expect(ownRole({ "ai.your-space.role": "something", "com.docker.compose.service": "web" })).toBe("app");
   });
 });

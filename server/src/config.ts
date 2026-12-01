@@ -33,7 +33,9 @@ export class ConfigError extends Error {
   }
 }
 
-const OWNER_KEYS = ["YS_DOMAIN", "YS_PROXY_URL", "YS_PORT", "YS_ENGINE_SOCKET", "YS_DATA_KEY"];
+// YS_LOOKUP_POOL is the runtime manager's to read and check (journey 020). Compose gives every line of
+// .env to the server too, so the server has to know the name or it would refuse to start.
+const OWNER_KEYS = ["YS_DOMAIN", "YS_PROXY_URL", "YS_PORT", "YS_ENGINE_SOCKET", "YS_DATA_KEY", "YS_LOOKUP_POOL"];
 
 /**
  * This machine's address. Apps are at <app>.space.localhost, a subdomain of it, so they are same-site
