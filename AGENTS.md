@@ -67,3 +67,11 @@ documentation changes can skip product checks according to the workflow's path f
 current configuration and logs for the exact head. Argos receives selected synthetic Chromium
 screenshots only when configured and when the browser job runs. Use a local evidence run for HTML
 reports and video. See CONTRIBUTING.md for skip conditions and the contributor CI guide for required checks.
+
+## Comments, documentation and pull request text
+- Write complete sentences with a subject and a verb. Don't write fragments, and don't drop the subject from the start of a sentence, as in "Used only on main."
+- Start with what the code does, then give the reason.
+- Use the noun where "it" or "this" could point at two things.
+- Don't put a colon in the middle of a sentence to introduce a list or a point. Write a second sentence, or join the two with "because", "so" or "such as".
+- Use the ordinary technical word, such as overwrite, stale, race or lock, instead of describing around it.
+- Say only what a reader can't see in the code next to the comment, usually in one to three sentences. Don't restate the code.

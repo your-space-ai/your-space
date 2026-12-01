@@ -1004,8 +1004,10 @@ export class AppsService {
       const { state, reason } = row.desired === "stopped" && !running ? { state: "stopped" as const, reason: null } : stateFromServices(services);
       if (row.state === "failed" && !running) continue;
       if (state !== row.state || reason !== row.stateReason) {
-        // Only while the app is as this check read it. A change that finished since, such as a
-        // removal while the check was busy with another app, has recorded the app's state itself.
+        // The update applies only if the app's state in the database is still the state this check
+        // read, because the row can be stale by the time the loop reaches it. A removal can finish
+        // while the check is busy with another app, and an unconditional write would then overwrite
+        // `removed` with `stopped`.
         await this.db.update(app).set({ state, stateReason: reason, updatedAt: new Date() }).where(and(eq(app.id, row.id), eq(app.state, row.state)));
       }
       if (running) await this.collectDenials(row.id, row.name);
