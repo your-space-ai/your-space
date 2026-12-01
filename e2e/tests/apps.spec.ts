@@ -351,7 +351,7 @@ test("an app installed before lookups says so, and restarting it turns them on",
   }).toPass({ timeout: 60_000 });
   expect(await inspect("ys-probe-ys-dns-1", "{{.State.Running}}")).toBe("true");
   await expect(async () => {
-    expect(await inApp("ys-probe-web-1", "nslookup example.com 2>&1")).toMatch(/Address(?: \d+)?: [0-9a-f.:]+/);
+    expect(await inApp("ys-probe-web-1", "nslookup example.com 2>&1")).toMatch(ANSWERED);
   }).toPass({ timeout: 30_000 });
 });
 
