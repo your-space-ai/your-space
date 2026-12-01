@@ -1,7 +1,7 @@
 # Feature Specification: [FEATURE NAME]
 
 **Status**: To do
-<!-- One of To do, In progress, Implemented or Superseded, as specs/README.md defines them. -->
+<!-- The status is one of To do, In progress, Implemented or Superseded, which specs/README.md defines. -->
 
 **Feature Branch**: `[###-feature-name]`
 

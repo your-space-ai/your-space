@@ -7,7 +7,8 @@ Sync Impact Report (2026-12-01): 1.5.0 -> 1.6.0 (minor: materially expanded sect
   designs change during delivery.
 - Impact: the rule applies to work that starts after this amendment; pull requests open on
   2026-12-01 carry on as they are. Each specification now has a status line under its title, and
-  the spec map groups specifications by status. No principle changes.
+  the spec map groups specifications by status. The decision record gains an entry. No principle
+  changes.
 
 Sync Impact Report (2026-11-19): 1.4.1 -> 1.5.0 (minor: narrowed principle)
 - Changed: II. Preserve User Control and Hosting Choice. Your Space controls who reaches every
@@ -252,8 +253,8 @@ moves up to the pull request that first uses it.
 
 A specification merges before its build starts. Build work on a change that has a feature
 specification must not start until that specification is merged into the repository. A merged
-specification is not final. Follow-up pull requests amend it when the design changes during
-delivery, and it does not have to be complete before the work is done.
+specification can still change. Follow-up pull requests amend it when the design changes during
+delivery, and it does not have to be final before the work is done.
 
 ## Governance
 
