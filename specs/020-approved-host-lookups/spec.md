@@ -434,8 +434,11 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   range from it at its next apply. Compose keeps a network whose range changed, so the runtime
   takes the app's containers off the old `lookup` network and removes it, and `up` then creates it
   on the new range and restarts the app's containers once. Only the app's own containers are on
-  that network, which is why the runtime can remove it where it could not remove `app`. Restarting
-  the app is therefore the whole recovery for an owner who had to change the pool.
+  that network, which is why the runtime can remove it where it could not remove `app`. The runtime
+  removes it only when Compose's own labels say it is this app's lookup network. When the start on
+  the new range fails, as when another app took the last free range first, the runtime starts the
+  app again on the range it had, so a failed move leaves the app with its lookups. Restarting the
+  app is therefore the whole recovery for an owner who had to change the pool.
 - **A new app, an app from before this change, or one whose network is gone** gets the lowest `/24`
   of the pool that overlaps no range of any network Docker has. The runtime lists those ranges
   before it writes the file. Runtipi allocates a range for each of its apps the same way.
@@ -504,9 +507,13 @@ apps.
   the additions themselves change, as the responder's address does when the owner changes the
   pool. The runtime therefore judges a one-time service by its definition without the additions. It
   labels each one-time service's container with a hash of that definition, and compares the label
-  at the next apply. A container from before the change has no such label, so for it the runtime
-  compares Compose's own hash with the hash of the definition without the additions. A real change
-  to the service's own settings still runs it again, as today.
+  at the next apply. A container from before the change was made from the file without the
+  additions, so for it the runtime compares Compose's own hash with the hash of that file. A
+  service is unchanged when either comparison holds, so a label of the same name that an app's own
+  file had set can't make a finished service run again. A real change to the service's own settings
+  still runs it again, as today. This rule is about an app that is running, as today's rule is. A
+  stopped app that is started runs its one-time services again, which this change leaves as it is,
+  because a service that was stopped with the app can't be told from one that finished.
 - **Nothing else moves.** The app's `app` network keeps its identity and its range, Your Space's
   Caddy stays attached to it, and the proxy's container and the app's volumes stay as they are.
 
