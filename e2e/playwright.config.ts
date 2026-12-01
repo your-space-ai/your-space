@@ -31,7 +31,7 @@ export default defineConfig({
     baseURL,
     viewport: { width: 1280, height: 720 },
     // Off: recording a trace adds work around every action and can hide timing races in the app.
-    // A failed test's screenshot and error context (error-context.md) are kept, and CircleCI
+    // A failed test's screenshot and error context (error-context.md) are kept, and CI
     // stores them.
     trace: "off",
     screenshot: "only-on-failure",

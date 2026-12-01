@@ -2,7 +2,7 @@ name: Release draft
 
 # Step 3 of the release guide (docs/maintainers/releasing.md). Started by hand on main with an
 # existing version tag on that commit, once every status and check on that commit has passed (CircleCI's
-# browser and Arm jobs included). It builds every release file, installs from them on fresh
+# browser jobs and GitHub's Browser tests included). It builds every release file, installs from them on fresh
 # Linux machines, signs and notarizes the Mac apps, and creates a draft GitHub release with
 # SHA256SUMS. The Mac apps' update ZIPs and latest-mac.yml reach installed apps only once the owner
 # publishes the release. Only the versioned images are public afterwards; npm and `latest` wait for the owner
@@ -81,11 +81,14 @@ jobs:
           # A result that was never reported mustn't pass: main runs these, the browser tests in
           # Chromium, Firefox and WebKit.
           contexts=$(cut -f1 <<< "$statuses")
-          for context in 'ci/circleci: e2e' 'ci/circleci: e2e-arm64'; do
+          for context in 'ci/circleci: e2e'; do
             grep -Fqx "$context" <<< "$contexts" || missing+=("$context: no status yet")
           done
+          # Browser tests is GitHub's own, for the journeys on Arm.
           names=$(cut -f2 <<< "$checks")
-          grep -Fqx 'Contribution checks' <<< "$names" || missing+=("Contribution checks: no check run yet")
+          for name in 'Contribution checks' 'Browser tests'; do
+            grep -Fqx "$name" <<< "$names" || missing+=("$name: no check run yet")
+          done
           while IFS=$'\t' read -r context state; do
             if [[ -n $context && $state != success ]]; then missing+=("$context: $state"); fi
           done <<< "$statuses"

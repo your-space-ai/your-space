@@ -1,9 +1,9 @@
 version: 2.1
 
-# The browser tests on x86_64, which upload the story screenshots to Argos, and the browser tests on
-# Linux on Arm (aarch64), the other architecture Your Space ships for. GitHub Actions runs the
-# typecheck, tests and build on both architectures, and the Compose setups checks. The x86_64
-# browser tests run on several machines at once, so adding journeys adds machines, not waiting.
+# The browser tests on x86_64, which upload the story screenshots to Argos. GitHub Actions runs the
+# typecheck, tests and build on x86_64 and on Arm, the Compose setups checks, and the browser tests
+# on Arm (.github/workflows/browser.yml). The browser tests here run on several machines at once,
+# so adding journeys adds machines, not waiting.
 
 commands:
   node26:
@@ -207,8 +207,8 @@ commands:
   once-a-day:
     description: >-
       On main, stops the job early, as passed, when it already passed today (UTC): the first merge
-      of a day runs it, and later ones that day don't. A pipeline started with all-browsers or
-      arm-e2e runs it whatever the day.
+      of a day runs it, and later ones that day don't. A pipeline started with all-browsers runs it
+      whatever the day.
     parameters:
       what:
         description: What passed today, as the cache marker names it.
@@ -219,7 +219,6 @@ commands:
             and:
               - equal: [main, << pipeline.git.branch >>]
               - not: << pipeline.parameters.all-browsers >>
-              - not: << pipeline.parameters.arm-e2e >>
           steps:
             - run:
                 name: Today
@@ -437,7 +436,6 @@ jobs:
             and:
               - equal: [main, << pipeline.git.branch >>]
               - not: << pipeline.parameters.all-browsers >>
-              - not: << pipeline.parameters.arm-e2e >>
               - not:
                   equal: [chromium, << parameters.browser >>]
           steps:
@@ -530,58 +528,7 @@ jobs:
             - /tmp/e2e-pass
       - remember-pass
 
-  e2e-arm64:
-    machine:
-      image: ubuntu-2404:current
-    resource_class: arm.medium
-    steps:
-      - checkout
-      # A pipeline started with arm-e2e runs the tests whatever changed.
-      - unless:
-          condition: << pipeline.parameters.arm-e2e >>
-          steps:
-            - product-changes
-      - once-a-day:
-          what: e2e-arm64
-      - node26:
-          arch: arm64
-      - run: npm ci
-      - browser-test-hosts
-      - run:
-          name: Chromium
-          # A package mirror that doesn't answer can hold this step for half an hour, so it stops
-          # after 10 minutes.
-          command: timeout 10m npx playwright install --with-deps chromium
-          working_directory: e2e
-      - run:
-          # Builds the images for Arm, then runs the journeys against deploy/compose.yaml.
-          name: Browser journeys in Chromium on Arm
-          command: npx playwright test --project chromium
-          working_directory: e2e
-          no_output_timeout: 30m
-      - failed-journeys
-      - when:
-          condition:
-            and:
-              - equal: [main, << pipeline.git.branch >>]
-              - not: << pipeline.parameters.all-browsers >>
-              - not: << pipeline.parameters.arm-e2e >>
-          steps:
-            - run:
-                name: Remember it passed today
-                command: |
-                  mkdir -p /tmp/daily
-                  echo "$CIRCLE_BUILD_URL (commit $CIRCLE_SHA1)" | tee /tmp/daily/passed
-            - save_cache:
-                key: daily-v1-{{ checksum "/tmp/daily-key" }}
-                paths:
-                  - /tmp/daily
-
 parameters:
-  arm-e2e:
-    type: boolean
-    default: false
-    description: Run the Arm browser tests on a branch other than main.
   all-browsers:
     type: boolean
     default: false
@@ -639,13 +586,3 @@ workflows:
             - journeys-chromium
             - journeys-firefox
             - journeys-webkit
-  # The Arm browser tests are slow, so they run after the first merge to main of each day (UTC)
-  # rather than on every pull request or every merge. Start them on a branch, or on main whatever
-  # the day, by triggering a pipeline with arm-e2e set to true.
-  arm64-e2e:
-    when:
-      or:
-        - equal: [main, << pipeline.git.branch >>]
-        - << pipeline.parameters.arm-e2e >>
-    jobs:
-      - e2e-arm64
