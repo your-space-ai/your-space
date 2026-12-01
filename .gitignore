@@ -13,3 +13,4 @@ screenshots/
 cli/LICENSE
 npm/your-space/LICENSE
 npm/your-space-ai/LICENSE
+e2e/chromium/.build/
