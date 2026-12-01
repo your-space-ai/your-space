@@ -121,7 +121,8 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
   runtime manager reads and the server turns into an access request.
 - **An app looking a host up:** app → Docker's resolver in its container → the app's `ys-dns` on its
   lookup network → the machine's resolver for an approved host, or "no such name" from `ys-dns`
-  itself for any other name.
+  itself for any other name, which the runtime manager reads from its log and the server turns into
+  an access request.
 - **An agent.** The CLI sends the agent’s key and requested action to the server through the edge.
   The gateway checks the current grant. A route-based action uses the kit’s method and route and any
   required owner approval. An app-scoped GET must fall under the kit’s API path. The server adds the stored app credential and sends the request through

@@ -137,6 +137,11 @@ const HOST_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
  * name "no such name" itself and never forwards it, which is what stops an app from carrying data
  * out through lookups. Names are matched exactly, in any letter case, and each has passed the
  * server's host name check, so none can change the file's meaning.
+ *
+ * Only the third block logs, one line for each refused lookup with its kind and name. An app that
+ * looks a host up before it fetches it never reaches the proxy with a host that isn't approved, so
+ * this log is the only place such a host shows, and the runtime reads it to make an access request
+ * (`parseLookupDenials`). Answered lookups are never logged.
  */
 export function lookupConfig(approved: string[]): string {
   // The server checks each host before it approves it. This check is the file's own guard, so a name
@@ -150,6 +155,51 @@ export function lookupConfig(approved: string[]): string {
       [". {", "    view approved-other {", `        expr name() in [${names}]`, "    }", "    template ANY ANY {", "        rcode NOERROR", "    }", "}"].join("\n"),
     );
   }
-  blocks.push([". {", "    template ANY ANY {", "        rcode NXDOMAIN", "    }", "}"].join("\n"));
+  blocks.push([". {", '    log . "{type} {name} {rcode}"', "    template ANY ANY {", "        rcode NXDOMAIN", "    }", "}"].join("\n"));
   return `${blocks.join("\n")}\n`;
+}
+
+/** A host the app tried and was refused: how often, and when last. */
+export interface Denial {
+  host: string;
+  attempts: number;
+  lastSeen: string;
+}
+
+/**
+ * The hosts the lookup service refused, from its log as `docker logs --timestamps` prints it. Each
+ * line is the time Docker saw it, then CoreDNS's `[INFO]`, the kind of lookup, the name and the
+ * answer. Only address lookups count. A program that looks a host up usually asks for its IPv4 and
+ * its IPv6 address together, so the two kinds are counted apart and the larger count is the number
+ * of tries. Other kinds, such as a reverse lookup of an address, are not hosts the owner could
+ * approve.
+ */
+export function parseLookupDenials(log: string): Denial[] {
+  const hosts = new Map<string, { a: number; aaaa: number; lastSeen: number }>();
+  for (const line of log.split("\n")) {
+    const match = /^(\S+)\s+\[INFO\]\s+(A|AAAA)\s+(\S+?)\.\s+NXDOMAIN\s*$/.exec(line.trim());
+    if (!match) continue;
+    const time = Date.parse(match[1]!);
+    const host = match[3]!.toLowerCase();
+    if (Number.isNaN(time) || !HOST_NAME.test(host)) continue;
+    const entry = hosts.get(host) ?? { a: 0, aaaa: 0, lastSeen: 0 };
+    if (match[2] === "A") entry.a += 1;
+    else entry.aaaa += 1;
+    entry.lastSeen = Math.max(entry.lastSeen, time);
+    hosts.set(host, entry);
+  }
+  return [...hosts].map(([host, entry]) => ({ host, attempts: Math.max(entry.a, entry.aaaa), lastSeen: new Date(entry.lastSeen).toISOString() }));
+}
+
+/**
+ * One list from the proxy's refusals and the lookup service's, so a host the app tried both ways is
+ * one access request. Its attempts are added up and the later time is kept.
+ */
+export function mergeDenials(...lists: Denial[][]): Denial[] {
+  const hosts = new Map<string, Denial>();
+  for (const denial of lists.flat()) {
+    const known = hosts.get(denial.host);
+    hosts.set(denial.host, known ? { host: denial.host, attempts: known.attempts + denial.attempts, lastSeen: known.lastSeen > denial.lastSeen ? known.lastSeen : denial.lastSeen } : denial);
+  }
+  return [...hosts.values()];
 }
