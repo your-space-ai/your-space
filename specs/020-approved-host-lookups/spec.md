@@ -445,7 +445,9 @@ proposal for it, and they await the owner's confirmation with decisions 1, 2 and
   later is like any failed start today. Compose may already have recreated some containers on the
   new network, the app shows as failed, and both networks exist. The next apply keeps the network
   whose range lies in the pool, finishes the move, and removes the other one, and every successful
-  apply removes a lookup network the app no longer uses. The runtime knows an app's lookup network
+  apply removes a lookup network the app no longer uses. The server runs one job for an app at a
+  time and refuses a second while the first is busy, so that removal never runs beside another
+  apply of the same app. The runtime knows an app's lookup network
   by the labels Compose and Your Space put on it, and never by its name. Restarting the app is the
   whole recovery for an owner who had to change the pool.
 - **Two applies at once.** Docker refuses a network on a range another network holds, and Compose
