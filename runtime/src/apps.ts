@@ -894,7 +894,8 @@ export async function stats(project: string) {
 /** The hosts the app was refused, from its egress proxy's access log and its lookup service's log. */
 export async function denials(project: string) {
   const containers = await projectContainers(project);
-  const running = (role: string) => containers.find((c) => c.Labels["ai.your-space.role"] === role && c.State === "running");
+  // By `ownRole`, so a container of the app's own that sets the label is never read as the lookup service.
+  const running = (role: string) => containers.find((c) => ownRole(c.Labels) === role && c.State === "running");
   const egress = running("egress");
   const dns = running("dns");
   // The proxy's refusals, and the lookup service's (journey 020): a host the app only looked up

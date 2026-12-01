@@ -194,6 +194,9 @@ describe("the hosts the lookup service refused", () => {
     "2026-11-30T19:59:13.000000002Z [INFO] AAAA feeds.example.com. NXDOMAIN",
     "2026-11-30T20:05:00.000000000Z [INFO] A Feeds.Example.com. NXDOMAIN",
     "2026-11-30T20:06:00.000000000Z [INFO] AAAA v6only.example.org. NXDOMAIN",
+    "2026-11-30T20:06:30.000000000Z [INFO] A mostly6.example.org. NXDOMAIN",
+    "2026-11-30T20:06:31.000000000Z [INFO] AAAA mostly6.example.org. NXDOMAIN",
+    "2026-11-30T20:06:32.000000000Z [INFO] AAAA mostly6.example.org. NXDOMAIN",
     "2026-11-30T20:07:00.000000000Z [INFO] PTR 1.0.0.127.in-addr.arpa. NXDOMAIN",
     "2026-11-30T20:08:00.000000000Z [INFO] TXT made-up.example.net. NXDOMAIN",
     "2026-11-30T20:09:00.000000000Z [INFO] A bad'name.example.com. NXDOMAIN",
@@ -206,6 +209,7 @@ describe("the hosts the lookup service refused", () => {
     expect(parseLookupDenials(log)).toEqual([
       { host: "feeds.example.com", attempts: 2, lastSeen: "2026-11-30T20:05:00.000Z" },
       { host: "v6only.example.org", attempts: 1, lastSeen: "2026-11-30T20:06:00.000Z" },
+      { host: "mostly6.example.org", attempts: 2, lastSeen: "2026-11-30T20:06:32.000Z" },
     ]);
     expect(parseLookupDenials("")).toEqual([]);
   });
@@ -219,6 +223,7 @@ describe("the hosts the lookup service refused", () => {
       { host: "feeds.example.com", attempts: 5, lastSeen: "2026-11-30T21:00:00.000Z" },
       { host: "cdn.example.com", attempts: 1, lastSeen: "2026-11-30T19:00:00.000Z" },
       { host: "v6only.example.org", attempts: 1, lastSeen: "2026-11-30T20:06:00.000Z" },
+      { host: "mostly6.example.org", attempts: 2, lastSeen: "2026-11-30T20:06:32.000Z" },
     ]);
   });
 });

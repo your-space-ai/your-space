@@ -170,9 +170,9 @@ export interface Denial {
  * The hosts the lookup service refused, from its log as `docker logs --timestamps` prints it. Each
  * line is the time Docker saw it, then CoreDNS's `[INFO]`, the kind of lookup, the name and the
  * answer. Only address lookups count. A program that looks a host up usually asks for its IPv4 and
- * its IPv6 address together, so the IPv4 questions are counted, and the IPv6 ones only for a host
- * that was never asked for IPv4. Other kinds, such as a reverse lookup of an address, are not hosts
- * the owner could approve.
+ * its IPv6 address together, so the two kinds are counted apart and the larger count is the number
+ * of tries. Other kinds, such as a reverse lookup of an address, are not hosts the owner could
+ * approve.
  */
 export function parseLookupDenials(log: string): Denial[] {
   const hosts = new Map<string, { a: number; aaaa: number; lastSeen: number }>();
@@ -188,7 +188,7 @@ export function parseLookupDenials(log: string): Denial[] {
     entry.lastSeen = Math.max(entry.lastSeen, time);
     hosts.set(host, entry);
   }
-  return [...hosts].map(([host, entry]) => ({ host, attempts: entry.a > 0 ? entry.a : entry.aaaa, lastSeen: new Date(entry.lastSeen).toISOString() }));
+  return [...hosts].map(([host, entry]) => ({ host, attempts: Math.max(entry.a, entry.aaaa), lastSeen: new Date(entry.lastSeen).toISOString() }));
 }
 
 /**
