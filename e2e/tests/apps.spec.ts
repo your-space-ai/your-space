@@ -63,6 +63,9 @@ async function inspect(container: string, format: string): Promise<string> {
   return (await docker(["inspect", container, "--format", format], false)).stdout.trim();
 }
 
+/** What busybox's nslookup prints for a name it resolved: the name, then an address of it. */
+const ANSWERED = /Name:\s+\S+\s+Address(?: \d+)?: [0-9a-f.:]+/;
+
 async function inspectNetwork(network: string, format: string): Promise<string> {
   return (await docker(["network", "inspect", network, "--format", format], false)).stdout.trim();
 }
@@ -282,8 +285,9 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   }
   // Service names resolve as before, the machine's search domains don't reach the app, and a real
   // host that isn't approved gets "no such name" from the lookup service itself.
-  expect(await look("web")).toMatch(/Address(?: \d+)?: \d+\.\d+\.\d+\.\d+/);
-  expect(await look("ys-egress")).toMatch(/Address(?: \d+)?: \d+\.\d+\.\d+\.\d+/);
+  // An answer is a name with an address under it. The resolver's own line above it has neither form.
+  expect(await look("web")).toMatch(ANSWERED);
+  expect(await look("ys-egress")).toMatch(ANSWERED);
   expect(await inApp("ys-probe-web-1", "grep -c '^search' /etc/resolv.conf; true")).toBe("0");
   expect(await look("example.com")).toContain("NXDOMAIN");
   expect(await look("www.approve-me.example")).toContain("NXDOMAIN");
@@ -304,7 +308,7 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   await expect(async () => {
     const answer = await look("example.com");
     expect(answer).not.toContain("NXDOMAIN");
-    expect(answer).toMatch(/Address(?: \d+)?: [0-9a-f.:]+/);
+    expect(answer).toMatch(ANSWERED);
   }).toPass({ timeout: 30_000 });
   // A subdomain of an approved host is still another name.
   expect(await look("www.example.com")).toContain("NXDOMAIN");
