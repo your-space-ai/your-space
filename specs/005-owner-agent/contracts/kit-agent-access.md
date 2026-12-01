@@ -15,10 +15,10 @@ agentAccess:
 
 `agentAccess` has exactly two fields ([journey 018](../../018-app-access/spec.md), 2026-11-29):
 
-- `api`: the path of the app's API that an agent may read. It starts with `/`, is at most 256 characters, uses literal path segments with no `.`, `..`, empty segment, query or percent-encoding, and may end in a slash, which is dropped. `/` is the whole interface. The validated path limits the agent's GET by whole segments; the [gateway contract](gateway.md#calls) describes calls and discovery.
+- `api`: the path of the app's API that an agent may call. It starts with `/`, is at most 256 characters, uses literal path segments with no `.`, `..`, empty segment, query or percent-encoding, and may end in a slash, which is dropped. `/` is the whole interface. The validated path limits the agent's calls by whole segments; the [gateway contract](gateway.md#calls) describes calls and discovery.
 - `key`: the header the app's API key is sent in. `header` is `Authorization` with `scheme: Bearer`, or `X-API-Key`, `API-Key` or `SecretKey` with no `scheme`. Other headers, such as routing, cookie and hop-by-hop headers, and other schemes are refused. Additional formats require a contract change.
 
-The kit holds no key value and names no keys. The owner saves one app key for each agent and installation in Your Space, and the gateway sends it only to that installation's registered interface. The gateway never follows redirects and passes on no provider errors. The agent gets the app's JSON response as the app returned it: any shape, of at most 256 KiB. A response that isn't JSON, is larger, or contains an app key saved for that installation, raw or JSON-escaped, fails with a generic outcome and nothing is saved.
+The kit holds no key value and names no keys. The owner saves one app key for each agent and installation in Your Space, and the gateway sends it only to that installation's registered interface. The gateway never follows redirects and passes on no provider errors. The agent gets the app's JSON response as the app returned it: any shape, of at most 256 KiB. A response that isn't JSON, is larger, or contains an app key saved for that installation, raw or JSON-escaped, is withheld and nothing is saved. A read then fails with a generic outcome. A write the app answered with a 2xx status other than 202 was applied, so it succeeds without a result.
 
 Your Space doesn't look up reviews of a kit, and a kit can't assert that it is vetted.
 

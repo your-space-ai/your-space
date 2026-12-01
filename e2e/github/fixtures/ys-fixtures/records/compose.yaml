@@ -1,5 +1,5 @@
-# Synthetic app used to verify an agent's reads through the edge with the app key its owner saved.
-# Like many REST APIs it wraps its list and nests fields, and the agent gets its response unchanged.
+# Synthetic app used to verify an agent's reads and writes through the edge with the app key its owner
+# saved. Like many REST APIs it wraps its list and nests fields, and the agent gets its response unchanged.
 services:
   app:
     image: node:26-slim
@@ -20,10 +20,28 @@ services:
             res.end(JSON.stringify(data));
           };
           if (req.headers["x-api-key"] !== "local-fixture-key") return send(401, {});
-          if (req.method !== "GET") return send(405, {});
-          if (req.url === "/items") return send(200, { data: { items: records }, totalCount: records.length });
-          const record = records.find((record) => req.url === "/items/" + record.id);
-          return record ? send(200, record) : send(404, {});
+          const at = records.findIndex((record) => req.url === "/items/" + record.id);
+          if (req.method === "GET") {
+            if (req.url === "/items") return send(200, { data: { items: records }, totalCount: records.length });
+            return at < 0 ? send(404, {}) : send(200, records[at]);
+          }
+          if (req.method === "DELETE") return at < 0 ? send(404, {}) : send(200, records.splice(at, 1)[0]);
+          const chunks = [];
+          req.on("data", (chunk) => chunks.push(chunk));
+          req.on("end", () => {
+            let body;
+            try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return send(400, {}); }
+            if (req.headers["content-type"] !== "application/json" || !body || typeof body.title !== "string") return send(400, {});
+            if (req.method === "POST" && req.url === "/items") {
+              records.push({ id: "7b1d9e4c-2a6f-4c8b-9e3d-5f0a1c2b3d4e", revision: 1, title: body.title, assignee: body.assignee ?? null });
+              return send(201, records.at(-1));
+            }
+            if (req.method === "PATCH" && at >= 0) {
+              Object.assign(records[at], { title: body.title, revision: records[at].revision + 1 });
+              return send(200, records[at]);
+            }
+            return send(at < 0 ? 404 : 405, {});
+          });
         }).listen(8080);
 volumes:
   records-data: {}

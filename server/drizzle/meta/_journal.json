@@ -141,6 +141,13 @@
       "when": 1795991268167,
       "tag": "0019_agent_app_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796067495241,
+      "tag": "0020_agent_app_writes",
+      "breakpoints": true
     }
   ]
 }

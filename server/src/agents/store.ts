@@ -98,13 +98,13 @@ export async function activity(client: pg.PoolClient, owner: string, before?: st
   const events = rows.slice(0, 50);
   return { events, nextCursor: rows.length > 50 ? events.at(-1)?.id : null };
 }
-/** What the owner sees: which apps each agent has a key for, never a key's value. */
+/** What the owner sees: which apps each agent has a key for and whether it may write there, never a key's value. */
 export async function dashboard(client: pg.PoolClient, owner: string) {
   const agents = (
     await client.query(
       `select a.id,a.name,a.disabled,
     coalesce((select json_agg(json_build_object('id',k.id,'revoked',k.revoked)) from agent_key k where k.agent_id=a.id),'[]') as keys,
-    coalesce((select json_agg(p.app_id) from agent_app_key p where p.agent_id=a.id),'[]') as apps
+    coalesce((select json_agg(json_build_object('id',p.app_id,'writes',p.writes)) from agent_app_key p where p.agent_id=a.id),'[]') as apps
     from external_agent a where owner_id=$1 order by name,id`,
       [owner],
     )

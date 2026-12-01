@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { api } from "../apps-api.ts";
-import { agentPath, useAgentAction, type Agent, type AgentInstallation } from "../agents-api.ts";
+import { agentPath, useAgentAction, type Agent, type AgentInstallation, type AppWrites } from "../agents-api.ts";
+
+const WRITES: [AppWrites, string][] = [
+  ["none", "Read only"],
+  ["allow", "Read and write"],
+];
 
 export function ActionFeedback({ action }: { action: ReturnType<typeof useAgentAction> }) {
   return (
@@ -15,32 +20,40 @@ export function ActionFeedback({ action }: { action: ReturnType<typeof useAgentA
   );
 }
 
-/** The app API key one agent uses for one installed app: save it, replace it, or remove the access. */
+/**
+ * The app API key one agent uses for one installed app, and whether the agent may write there. The
+ * owner saves or replaces the key, chooses what the agent may do, or removes the access.
+ */
 export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation }) {
   const action = useAgentAction();
   const [key, setKey] = useState("");
-  const saved = agent.apps.includes(app.id);
+  const [picked, setPicked] = useState<AppWrites>();
+  const saved = agent.apps.find((entry) => entry.id === app.id);
+  const writes = picked ?? saved?.writes ?? "none";
   const title = app.title || app.name;
   const path = agentPath + "/" + encodeURIComponent(agent.id) + "/apps/" + encodeURIComponent(app.id);
   return (
     <details className="agent-details">
       <summary>
-        {title} · {saved ? "Read access" : app.api ? "No access" : "Not available"}
+        {title} · {saved ? WRITES.find(([value]) => value === saved.writes)?.[1] : app.api ? "No access" : "Not available"}
       </summary>
       {app.api ? (
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void action.run(async () => {
-              await api("PUT", path, { key });
+              // The answer is sent only when the owner picked one here, so saving a key alone keeps the
+              // answer the server has, which another tab may have changed.
+              await api("PUT", path, { ...(key ? { key } : {}), ...(picked ? { writes: picked } : {}) });
               setKey("");
-            }, "Key saved.");
+              setPicked(undefined);
+            }, "Saved.");
           }}
         >
           <p className="muted small">
-            Paste an API key you created in {title}. Your Space sends it with this agent’s GET requests under{" "}
-            <code>{app.api}</code>, and the agent never sees it. Use a key that can read only what this agent should
-            see.
+            Paste an API key you created in {title}. Your Space sends it with this agent’s requests under{" "}
+            <code>{app.api}</code>, and the agent never sees it. The key decides what {title} allows, so use one that
+            can reach only what this agent should.
           </p>
           <label>
             {saved ? "Replacement API key" : "API key"}
@@ -48,7 +61,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
               type="password"
               autoComplete="new-password"
               value={key}
-              required
+              required={!saved}
               disabled={action.busy}
               maxLength={4096}
               onChange={(e) => setKey(e.target.value)}
@@ -59,8 +72,27 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
               Saving a different key replaces the one this agent uses. Revoke the replaced key in {title} afterwards.
             </p>
           )}
+          <fieldset className="mode-choice" disabled={action.busy}>
+            <legend>What may this agent do in {title}?</legend>
+            {WRITES.map(([value, label]) => (
+              <label key={value} className="checkbox">
+                <input
+                  type="radio"
+                  name={"writes-" + agent.id + "-" + app.id}
+                  checked={writes === value}
+                  onChange={() => setPicked(value)}
+                />{" "}
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {writes === "allow" && (
+            <p className="muted small">
+              The agent can create, edit and delete whatever this key allows in {title}, without asking you.
+            </p>
+          )}
           <div className="actions">
-            <button disabled={action.busy || !key}>Save key</button>
+            <button disabled={action.busy || !(key || (saved && writes !== saved.writes))}>Save</button>
             {saved && (
               <button
                 className="danger-outline"
@@ -71,6 +103,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
                     void action.run(async () => {
                       await api("PUT", path, { key: null });
                       setKey("");
+                      setPicked(undefined);
                     }, "Access removed.");
                 }}
               >

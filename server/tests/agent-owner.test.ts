@@ -103,7 +103,7 @@ it("saves an app key for one agent, shows only that it has one, and clears it", 
   expect(await saved.json()).toEqual({ access: true });
   const after = await view();
   expect(after).not.toContain(secret);
-  expect(JSON.parse(after)).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [install] }] });
+  expect(JSON.parse(after)).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [{ id: install, writes: "none" }] }] });
   expect(await (await change(path, "PUT", { key: null })).json()).toEqual({ access: false });
   expect(JSON.parse(await view())).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [] }] });
   // A disabled agent takes no key.

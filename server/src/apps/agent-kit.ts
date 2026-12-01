@@ -1,6 +1,7 @@
-// The declaration lives in the pinned installation kit: the path of the app's API that an agent may read,
+// The declaration lives in the pinned installation kit: the path of the app's API that an agent may call,
 // and the header the app's API key is sent in. The owner saves one key per agent and app (spec 018).
-// Only this module turns an agent's path into an upstream request and checks what the app returns.
+// Only this module turns an agent's call into an upstream request and checks what the app returns.
+// A write's body passes to the app as it is. The app checks it, and only its size is limited here.
 // The app's JSON response reaches the agent unchanged (decision 2026-11-24).
 export interface KeyPlacement {
   header: string;
@@ -12,12 +13,23 @@ export interface AgentAccess {
 }
 /** The largest app result, in bytes of JSON, that an agent gets; the transport stops reading past it. */
 export const AGENT_RESULT_LIMIT = 256 * 1024;
+/** The largest body, in bytes of JSON, that a write sends to the app. */
+export const AGENT_BODY_LIMIT = 32 * 1024;
+/** The methods an agent's call may use. A GET reads, and each of the others is a write. */
+export const APP_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
+export type AppMethod = (typeof APP_METHODS)[number];
+export interface AppCall {
+  method: AppMethod;
+  path: string;
+  /** A write's body, as JSON text. */
+  body?: string;
+}
 export class AgentKitError extends Error {}
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new AgentKitError(message);
 }
 const FORM =
-  "agentAccess takes api, the path of the app's API that an agent may read, and key, the header the app's API key is sent in, such as key: {header: Authorization, scheme: Bearer}.";
+  "agentAccess takes api, the path of the app's API that an agent may call, and key, the header the app's API key is sent in, such as key: {header: Authorization, scheme: Bearer}.";
 /** What a kit declared for route-based access, removed on 2026-11-29. */
 const REMOVED = ["roles", "routes", "credential", "credentials"];
 function mapping(value: unknown): Record<string, unknown> {
@@ -50,8 +62,24 @@ function apiRoot(value: unknown): string {
   return "/" + parts.join("/");
 }
 
-/** Check each decoded segment before passing the encoded path to the installed interface. */
-export function renderAppRead(api: string, raw: string): { method: "GET"; path: string } {
+/**
+ * The upstream request for an agent's call. Each decoded path segment is checked before the encoded
+ * path goes to the installed interface. A GET takes no body, and a write's body is optional.
+ */
+export function renderAppCall(api: string, method: unknown, raw: unknown, json?: unknown): AppCall {
+  check(APP_METHODS.includes(method as AppMethod), "The method is GET, POST, PATCH, PUT or DELETE.");
+  let body: string | undefined;
+  if (json !== undefined) {
+    check(method !== "GET", "A GET takes no body.");
+    try {
+      body = JSON.stringify(json);
+    } catch {
+      // A cycle or a BigInt isn't JSON.
+    }
+    check(typeof body === "string", "The body must be JSON.");
+    check(Buffer.byteLength(body) <= AGENT_BODY_LIMIT, "The body is larger than 32 KiB.");
+  }
+  check(typeof raw === "string", "Expected an API path.");
   check(raw.startsWith("/") && raw.length <= 2048 && !/[#\x00-\x1f\x7f]/.test(raw), "Expected a bounded API path.");
   const mark = raw.indexOf("?");
   const path = mark < 0 ? raw : raw.slice(0, mark);
@@ -68,7 +96,7 @@ export function renderAppRead(api: string, raw: string): { method: "GET"; path: 
   check(root.every((part, i) => part === decoded[i]), "The path is outside the app API.");
   // URLSearchParams drops one leading "?", the delimiter; a second one belongs to the first name.
   const query = mark < 0 ? "" : new URLSearchParams(raw.slice(mark)).toString();
-  return { method: "GET", path: query ? path + "?" + query : path };
+  return { method: method as AppMethod, path: query ? path + "?" + query : path, ...(body === undefined ? {} : { body }) };
 }
 
 export function parseAgentAccess(value: unknown): AgentAccess {

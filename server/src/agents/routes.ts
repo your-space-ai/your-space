@@ -25,18 +25,37 @@ function verifier(req: Request) {
     throw new AgencyError(401, "invalid_credential", "A current agent key is required.");
   return hash(value.slice(7));
 }
+/** Marks a refusal as Your Space's own decision, in the JSON and in the first words of its message. */
+const BY_YOUR_SPACE = { blockedBy: "your-space" };
+const blocked = (reason: string) => "Your Space blocked this call. " + reason;
+/** What each outcome that isn't a success tells the agent, and who stopped the call. */
+const REFUSALS: Record<string, { message: string; blockedBy?: string }> = {
+  denied: {
+    ...BY_YOUR_SPACE,
+    message: blocked("The owner hasn't given this agent that access to the app. Run `your-space agent apps` to see what this agent may do."),
+  },
+  stale: { ...BY_YOUR_SPACE, message: blocked("The owner changed this agent's access while the call was being sent, so it was not sent.") },
+  refused: { blockedBy: "app", message: "Your Space sent the call and the app refused it." },
+  unknown: { message: "Your Space sent the call and the app gave no usable answer. A write may or may not have been made, so check in the app before sending it again." },
+};
 export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
   const router = Router();
+  // `forAgent` marks the routes an agent calls, whose refusals name Your Space. The owner's pages show
+  // an owner route's message as it is.
   const route =
-    (handler: (req: Request, res: Response) => Promise<void>) =>
+    (handler: (req: Request, res: Response) => Promise<void>, forAgent = false) =>
     async (req: Request, res: Response, next: NextFunction) => {
       res.set("Cache-Control", "no-store");
       try {
         await handler(req, res);
       } catch (err) {
-        if (err instanceof AgencyError) res.status(err.status).json({ error: err.code, message: err.message });
+        // A refusal by Your Space says so, so that an agent never takes it for a broken app or connection.
+        // A stopped app is the one failure here that Your Space didn't choose.
+        if (err instanceof AgencyError && (!forAgent || err.status === 503)) res.status(err.status).json({ error: err.code, message: err.message });
+        else if (err instanceof AgencyError) res.status(err.status).json({ error: err.code, message: blocked(err.message), ...BY_YOUR_SPACE });
         else if (err instanceof AgentKitError)
-          res.status(400).json({ error: "invalid_input", message: "Supply a valid path within the app API." });
+          // The message names the rule the call broke, and nothing of the call or the app.
+          res.status(400).json({ error: "invalid_input", message: blocked(err.message), ...BY_YOUR_SPACE });
         else next(err);
       }
     };
@@ -93,14 +112,14 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     route(async (r, res) => {
       const key = verifier(r);
       res.json(await transaction(db, async (c) => discoverApps(c, await identity(c, key))));
-    }),
+    }, true),
   );
   router.get(
     "/agent/requests/:id",
     route(async (r, res) => {
       const key = verifier(r);
       res.json(await requestOutcome(db, key, uuid(r.params.id), dataKey));
-    }),
+    }, true),
   );
   router.post(
     "/agent/call",
@@ -108,12 +127,11 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
       if (!r.is("application/json")) invalid();
       const outcome = await callApp(db, dataKey, verifier(r), r.body);
       const status = { denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
-      if (outcome.status === "denied") {
-        res.status(403).json({ error: "denied", status: "denied" });
-      } else {
-        res.status(status).json(status >= 400 ? { ...outcome, error: outcome.status } : outcome);
-      }
-    }),
+      // A denied call has no request of its own to look up, so its ID is left out.
+      const { id, ...denied } = outcome;
+      const body = outcome.status === "denied" ? denied : outcome;
+      res.status(status).json(status >= 400 ? { ...body, error: outcome.status, ...REFUSALS[outcome.status] } : body);
+    }, true),
   );
   return router;
 }

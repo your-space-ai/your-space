@@ -48,6 +48,8 @@ const newAgent = (name: string) =>
   });
 const save = (value: unknown, who = agent, appId = installation) =>
   transaction(t.db, (c) => setAppKey(c, owner, who, appId, { key: value }, key));
+const setWrites = (writes: unknown, who = agent, appId = installation) =>
+  transaction(t.db, (c) => setAppKey(c, owner, who, appId, { writes }, key));
 const apps = (token = verifier) => transaction(t.db, async (c) => discoverApps(c, await identity(c, token)));
 const read = (path = "/items", token = verifier, appId = installation) =>
   callApp(t.db, key, token, { installationId: appId, method: "GET", path });
@@ -76,10 +78,10 @@ it("gives an agent GETs under the app's API with the key saved for it, and withd
   expect(stored).toHaveLength(1);
   expect(stored[0].key).not.toContain(secret);
   expect(decrypt(key, stored[0].key)).toBe(secret);
-  expect(await apps()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items" }] });
+  expect(await apps()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items", writes: "none" }] });
 
-  // Only a GET under the API path, with nothing else from the agent.
-  for (const fields of [{ method: "POST" }, { body: null }, { headers: {} }, { key: "other" }, { path: "/metadata" }, { path: "/itemsx" }])
+  // Only a known method under the API path, with nothing else from the agent, and no body on a GET.
+  for (const fields of [{ method: "HEAD" }, { method: "get" }, { body: null }, { headers: {} }, { key: "other" }, { path: "/metadata" }, { path: "/itemsx" }, { path: 7 }])
     await expect(callApp(t.db, key, verifier, { installationId: installation, method: "GET", path: "/items", ...fields })).rejects.toThrow();
   expect(dispatchAppAction).not.toHaveBeenCalled();
   const response = await read("/items/42?view=full&view=size");
@@ -115,13 +117,131 @@ it("gives an agent GETs under the app's API with the key saved for it, and withd
   expect(dispatchAppAction).toHaveBeenCalledTimes(2);
 });
 
+const write = (method: string, path: string, json?: unknown, token = verifier) =>
+  callApp(t.db, key, token, { installationId: installation, method, path, ...(json === undefined ? {} : { body: json }) });
+
+it("keeps a saved key read only until the owner lets the agent write, per agent and app", async () => {
+  await expect(setWrites("allow")).rejects.toMatchObject({ status: 400, message: "Save the app's API key first." });
+  await save(secret);
+  expect((await apps()).apps[0]).toMatchObject({ writes: "none" });
+  for (const method of ["POST", "PATCH", "PUT", "DELETE"]) expect((await write(method, "/items/1")).status).toBe("denied");
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+  for (const value of ["ask", "", true, null]) await expect(setWrites(value)).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setAppKey(c, owner, agent, installation, {}, key))).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setAppKey(c, owner, agent, installation, { key: null, writes: "allow" }, key))).rejects.toMatchObject({ status: 400 });
+
+  // Another agent's setting for the same app, and this agent's for another app, are their own.
+  const other = await newAgent("Observer");
+  await save("other-key", other.id);
+  expect(await setWrites("allow")).toEqual({ access: true });
+  const keyId = (await t.pool.query("select id from agent_app_key where agent_id=$1", [agent])).rows[0].id;
+  expect((await apps()).apps[0]).toMatchObject({ writes: "allow" });
+  expect((await write("POST", "/items", {})).status).toBe("succeeded");
+  expect((await write("POST", "/items", {}, other.verifier)).status).toBe("denied");
+  expect(sentHeaders()).toEqual([{ Authorization: "Bearer " + secret }]);
+  const seen = (await transaction(t.db, (c) => dashboard(c, owner))).agents.map((a) => [a.name, a.apps]);
+  expect(seen).toEqual([["Observer", [{ id: installation, writes: "none" }]], ["Test", [{ id: installation, writes: "allow" }]]]);
+
+  // The setting isn't a new key, so receipts stay readable. A replacement key keeps the setting.
+  const done = await read();
+  await setWrites("none");
+  expect(await requestOutcome(t.db, verifier, done.id, key)).toEqual(done);
+  expect((await write("DELETE", "/items/1")).status).toBe("denied");
+  expect((await read()).status).toBe("succeeded");
+  await transaction(t.db, (c) => setAppKey(c, owner, agent, installation, { key: secret + "-2", writes: "allow" }, key));
+  await save(secret + "-3");
+  const row = (await t.pool.query("select id,writes from agent_app_key where agent_id=$1", [agent])).rows[0];
+  expect(row.writes).toBe("allow");
+  expect(row.id).not.toBe(keyId);
+  // The access is the agent's, so rotating the agent's own key keeps it too.
+  const rotated = await transaction(t.db, (c) => manageKey(c, owner, agent, agentKey));
+  verifier = hash(rotated.key!);
+  expect((await apps()).apps[0]).toMatchObject({ writes: "allow" });
+  expect((await write("POST", "/items", {})).status).toBe("succeeded");
+  // A key saved after the access was removed starts read only again.
+  await save(null);
+  await save(secret);
+  expect((await apps()).apps[0]).toMatchObject({ writes: "none" });
+});
+
+it("doesn't send a write whose leave the owner withdrew before the handoff", async () => {
+  await save(secret);
+  await setWrites("allow");
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await setWrites("none");
+    return "127.0.0.1:1234";
+  });
+  expect((await write("POST", "/items", {})).status).toBe("stale");
+  // A read admitted before the same write is still sent.
+  await setWrites("allow");
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await setWrites("none");
+    return "127.0.0.1:1234";
+  });
+  expect((await read()).status).toBe("succeeded");
+  expect(dispatchAppAction).toHaveBeenCalledTimes(1);
+});
+
+it("sends a write's method and JSON body with the agent's key, once, and keeps no copy of the body", async () => {
+  await save(secret);
+  await setWrites("allow");
+  const body = { name: { firstName: "Ada" }, note: "body-marker" };
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 201, body: item, usable: true });
+  const created = await write("POST", "/items?depth=1", body);
+  expect(created).toEqual({ id: created.id, status: "succeeded", result: item });
+  expect(dispatchAppAction).toHaveBeenLastCalledWith(
+    {
+      installation: { id: installation, name: "example", interfaceService: "example", interfacePort: 1234 },
+      method: "POST",
+      path: "/items?depth=1",
+      body: JSON.stringify(body),
+      headers: { Authorization: "Bearer " + secret },
+    },
+    "127.0.0.1:1234",
+  );
+  expect(await requestOutcome(t.db, verifier, created.id, key)).toEqual(created);
+  for (const [method, path, json] of [["PATCH", "/items/1", { note: "x" }], ["PUT", "/items/1", body], ["DELETE", "/items/1", undefined]] as const)
+    expect((await write(method, path, json)).status).toBe("succeeded");
+  expect(vi.mocked(dispatchAppAction).mock.calls.at(-1)![0]).not.toHaveProperty("body");
+  const rows = (await t.pool.query("select * from agent_request order by created_at,id")).rows;
+  expect(rows.map((row) => row.route)).toEqual(["POST /items", "PATCH /items/1", "PUT /items/1", "DELETE /items/1"]);
+  expect(JSON.stringify(rows)).not.toContain("body-marker");
+
+  // The app applied a write it answered with a 2xx status, so a response that can't be passed on
+  // still reports the write as done, without a result.
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: null, usable: false });
+  const withheld = await write("POST", "/items", body);
+  expect(withheld).toEqual({ id: withheld.id, status: "succeeded" });
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: { echoed: secret }, usable: true });
+  const echoed = await write("POST", "/items", body);
+  expect(echoed).toEqual({ id: echoed.id, status: "succeeded" });
+  expect(await requestOutcome(t.db, verifier, echoed.id, key)).toEqual(echoed);
+  // Nothing is sent again when the app refused a write, queued it, or didn't answer.
+  const sent = vi.mocked(dispatchAppAction).mock.calls.length;
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 422, body: null, usable: false });
+  expect((await write("POST", "/items", body)).status).toBe("refused");
+  vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 202, body: null, usable: false });
+  expect((await write("POST", "/items", body)).status).toBe("unknown");
+  vi.mocked(dispatchAppAction).mockRejectedValueOnce(new Error("timeout"));
+  expect((await write("POST", "/items", body)).status).toBe("unknown");
+  expect(dispatchAppAction).toHaveBeenCalledTimes(sent + 3);
+
+  // A body over 32 KiB, a write outside the API path and a write without a key send nothing.
+  await expect(write("POST", "/items", "x".repeat(32 * 1024))).rejects.toThrow("larger than 32 KiB");
+  await expect(write("DELETE", "/metadata/1")).rejects.toThrow("outside the app API");
+  await save(null);
+  expect((await write("DELETE", "/items/1")).status).toBe("denied");
+  expect(dispatchAppAction).toHaveBeenCalledTimes(sent + 3);
+  expect((await t.pool.query("select route from agent_request where status='denied'")).rows).toEqual([{ route: "DELETE" }]);
+});
+
 it("keeps two agents' keys and receipts apart, on one app and across apps", async () => {
   const sensor = await install("sensor", parseAgentAccess({ api: "/", key: { header: "X-API-Key" } }));
   const other = await newAgent("Observer");
   await save(secret);
   await save("sensor-fixture", other.id, sensor);
-  expect(await apps()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items" }] });
-  expect(await apps(other.verifier)).toEqual({ apps: [{ installationId: sensor, appName: "Sensor", api: "/" }] });
+  expect(await apps()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items", writes: "none" }] });
+  expect(await apps(other.verifier)).toEqual({ apps: [{ installationId: sensor, appName: "Sensor", api: "/", writes: "none" }] });
   expect((await read("/observations", verifier, sensor)).status).toBe("denied");
   expect((await read("/items", other.verifier)).status).toBe("denied");
   expect(dispatchAppAction).not.toHaveBeenCalled();
@@ -239,6 +359,20 @@ it("lets a call already handed off finish through a replacement, and sends the n
   expect(sentHeaders()).toEqual([{ Authorization: "Bearer " + secret }, { Authorization: "Bearer " + secret + "-2" }]);
 });
 
+it("doesn't send a call whose claim was already reported unknown", async () => {
+  await save(secret);
+  // The claim outlives its minute while the target resolves, and the sweep reports it before the handoff.
+  vi.mocked(resolveAppTarget).mockImplementationOnce(async () => {
+    await t.pool.query("update agent_request set expires_at=now()-interval '1 second' where status='dispatching'");
+    await apps();
+    return "127.0.0.1:1234";
+  });
+  const outcome = await read();
+  expect(outcome).toEqual({ id: outcome.id, status: "unknown" });
+  expect(dispatchAppAction).not.toHaveBeenCalled();
+  expect(await requestOutcome(t.db, verifier, outcome.id, key)).toEqual(outcome);
+});
+
 it("keeps an interrupted claim unknown after its deadline and never sends it again", async () => {
   await save(secret);
   const { id: appKey } = (await t.pool.query("select id from agent_app_key")).rows[0];
@@ -317,7 +451,7 @@ it("removes a disabled agent's app keys and moves the others to a replacement da
   expect(decrypt(next, rows[0].key)).toBe(secret);
   expect(await requestOutcome(t.db, verifier, receipt.id, next)).toEqual(receipt);
   const overview = await transaction(t.db, (c) => dashboard(c, owner));
-  expect(overview.agents.map((a) => [a.name, a.apps])).toEqual([["Other", []], ["Test", [installation]]]);
+  expect(overview.agents.map((a) => [a.name, a.apps])).toEqual([["Other", []], ["Test", [{ id: installation, writes: "none" }]]]);
 });
 
 it("keeps owner cookies and agent keys on separate authority paths", async () => {
@@ -342,7 +476,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     expect((await server.request(appKey, { method: "PUT", headers: { cookie, origin: "https://other.example.test" }, body: JSON.stringify({ key: secret }) })).status).toBe(403);
     const denied = await call(bearer);
     expect(denied.status).toBe(403);
-    expect(await denied.json()).toEqual({ error: "denied", status: "denied" });
+    expect(await denied.json()).toEqual({ error: "denied", status: "denied", blockedBy: "your-space", message: expect.stringMatching(/^Your Space blocked this call\. .*agent apps/) });
 
     const saved = await server.request(appKey, { method: "PUT", headers: { cookie }, body: JSON.stringify({ key: secret }) });
     expect(saved.status).toBe(200);
@@ -350,7 +484,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     expect(await saved.json()).toEqual({ access: true });
     const listed = await server.request("/api/agent/apps", { headers: bearer });
     expect(listed.headers.get("cache-control")).toBe("no-store");
-    expect(await listed.json()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items" }] });
+    expect(await listed.json()).toEqual({ apps: [{ installationId: installation, appName: "Example", api: "/items", writes: "none" }] });
     const answered = await call(bearer);
     expect(answered.status).toBe(200);
     const receipt = (await answered.json()) as { id: string };
@@ -358,9 +492,40 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     expect(await (await server.request("/api/agent/requests/" + receipt.id, { headers: bearer })).json()).toEqual(receipt);
     const outside = await call(bearer, "/items/../metadata");
     expect(outside.status).toBe(400);
-    expect(await outside.json()).toEqual({ error: "invalid_input", message: "Supply a valid path within the app API." });
+    expect(await outside.json()).toEqual({ error: "invalid_input", blockedBy: "your-space", message: "Your Space blocked this call. Invalid path segment." });
     vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 404, body: null, usable: false });
-    expect((await call(bearer)).status).toBe(422);
+    // A refusal by the app, and an app that gives no usable answer, say that Your Space sent the call.
+    const refusedByApp = await call(bearer);
+    expect(refusedByApp.status).toBe(422);
+    expect(await refusedByApp.json()).toMatchObject({ error: "refused", status: "refused", blockedBy: "app", message: "Your Space sent the call and the app refused it." });
+    vi.mocked(dispatchAppAction).mockRejectedValueOnce(new Error("timeout"));
+    const unanswered = (await (await call(bearer)).json()) as Record<string, unknown>;
+    expect(unanswered).toMatchObject({ error: "unknown", message: expect.stringMatching(/^Your Space sent the call and the app gave no usable answer/) });
+    expect(unanswered).not.toHaveProperty("blockedBy");
+    // Every refusal by Your Space says so, whatever the reason, and a stopped app is not one of them.
+    const wrongKey = await server.request("/api/agent/apps", { headers: { authorization: "Bearer ysa_" + "x".repeat(43) } });
+    expect(await wrongKey.json()).toEqual({ error: "invalid_credential", blockedBy: "your-space", message: "Your Space blocked this call. A current agent key is required." });
+    await t.pool.query("update app set state='stopped' where id=$1", [installation]);
+    const stopped = await call(bearer);
+    expect(stopped.status).toBe(503);
+    expect(await stopped.json()).toEqual({ error: "app_unavailable", message: "The app is not running, so Your Space did not send the call." });
+    await t.pool.query("update app set state='running' where id=$1", [installation]);
+
+    // A write is denied until the owner allows writes, which an agent key can't do for itself.
+    const post = (body: unknown) =>
+      server.request("/api/agent/call", { method: "POST", headers: bearer, body: JSON.stringify({ installationId: installation, method: "POST", path: "/items", body }) });
+    const readOnly = await post({ title: "New" });
+    expect(readOnly.status).toBe(403);
+    expect(await readOnly.json()).toMatchObject({ status: "denied", blockedBy: "your-space" });
+    expect((await server.request(appKey, { method: "PUT", headers: bearer, body: JSON.stringify({ writes: "allow" }) })).status).toBe(401);
+    expect(await (await server.request(appKey, { method: "PUT", headers: { cookie }, body: JSON.stringify({ writes: "allow" }) })).json()).toEqual({ access: true });
+    const written = await post({ title: "New" });
+    expect(written.status).toBe(200);
+    expect(await written.json()).toMatchObject({ status: "succeeded", result: item });
+    expect(vi.mocked(dispatchAppAction).mock.calls.at(-1)![0]).toMatchObject({ method: "POST", path: "/items", body: '{"title":"New"}' });
+    const large = await post("x".repeat(33 * 1024));
+    expect(large.status).toBe(400);
+    expect(await large.json()).toEqual({ error: "invalid_input", blockedBy: "your-space", message: "Your Space blocked this call. The body is larger than 32 KiB." });
 
     // Route-based access is gone: its endpoints don't exist for either caller.
     for (const [path, method] of [["/api/agent/actions", "GET"], ["/api/agent/invoke", "POST"]] as const)
@@ -371,7 +536,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     const overview = await (await server.request("/api/agents/dashboard", { headers: { cookie } })).text();
     expect(overview).not.toContain(token);
     expect(overview).not.toContain(secret);
-    expect(JSON.parse(overview)).toMatchObject({ agents: [{ id: agent, apps: [installation] }], installations: [{ id: installation, api: "/items" }] });
+    expect(JSON.parse(overview)).toMatchObject({ agents: [{ id: agent, apps: [{ id: installation, writes: "allow" }] }], installations: [{ id: installation, api: "/items" }] });
     const cleared = await server.request(appKey, { method: "PUT", headers: { cookie }, body: JSON.stringify({ key: null }) });
     expect(await cleared.json()).toEqual({ access: false });
     expect((await call(bearer)).status).toBe(403);

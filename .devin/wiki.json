@@ -121,7 +121,7 @@
     },
     {
       "title": "Agent App Keys and Gateway",
-      "purpose": "One app API key per agent per app, saved by the owner; the kit's API path and key header; the GET-only gateway, response checks, receipts and attribution. Kits declare no roles or routes.",
+      "purpose": "One app API key per agent per app, saved by the owner; the kit's API path and key header; the owner's choice of read only or read and write per agent and app; the gateway's calls, write bodies, response checks, receipts and attribution. Kits declare no roles or routes.",
       "parent": "Agent Delegation"
     },
     {

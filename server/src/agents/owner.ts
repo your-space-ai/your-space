@@ -47,9 +47,11 @@ export async function manageKey(client: pg.PoolClient, owner: string, id: string
   return { id: result.rows[0].id, key };
 }
 /**
- * Saves, replaces or clears the app API key one agent uses for one installed app (spec 018). A
- * replacement gets a new ID, so a call admitted with the old key isn't sent and its receipts stop
- * being readable; saving the key already stored changes nothing. `key: null` withdraws access.
+ * Saves, replaces or clears the app API key one agent uses for one installed app (spec 018), and sets
+ * whether the agent may write there. A replacement gets a new ID, so a call admitted with the
+ * old key isn't sent and its receipts stop being readable; saving the key already stored writes
+ * nothing. `key: null` withdraws access. A new key starts read only, and a replacement keeps the
+ * setting of the key it replaces, unless `writes` says otherwise.
  */
 export async function setAppKey(
   client: pg.PoolClient,
@@ -60,18 +62,26 @@ export async function setAppKey(
   dataKey: string,
 ) {
   await owned(client, id, owner);
-  if (Object.keys(body).some((k) => k !== "key")) invalid();
+  if (Object.keys(body).some((k) => k !== "key" && k !== "writes") || !Object.keys(body).length) invalid();
+  const { writes } = body;
+  if (writes !== undefined && writes !== "none" && writes !== "allow") invalid("Choose Read only or Read and write.");
   // Clearing needs nothing of the app: a key is removable whatever its app offers now.
   if (body.key === null) {
+    if (writes !== undefined) invalid();
     await client.query("delete from agent_app_key where agent_id=$1 and app_id=$2", [id, appId]);
     return { access: false };
   }
   const { access } = await installation(client, appId);
   if (!access)
     invalid("This app's kit is in a format that no longer gives agent access. Install the app again from a kit that names api and key.");
+  const stored = (await client.query("select key from agent_app_key where agent_id=$1 and app_id=$2", [id, appId])).rows[0];
+  if (body.key === undefined) {
+    if (!stored) invalid("Save the app's API key first.");
+    await client.query("update agent_app_key set writes=$3 where agent_id=$1 and app_id=$2", [id, appId, writes]);
+    return { access: true };
+  }
   if (typeof body.key !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(body.key))
     invalid("Enter the app's API key, up to 4096 characters with no spaces.");
-  const stored = (await client.query("select key from agent_app_key where agent_id=$1 and app_id=$2", [id, appId])).rows[0];
   let same = false;
   try {
     same = !!stored && decrypt(dataKey, stored.key) === body.key;
@@ -84,5 +94,7 @@ export async function setAppKey(
       on conflict(agent_id,app_id) do update set id=gen_random_uuid(),key=excluded.key`,
       [id, appId, encrypt(dataKey, body.key)],
     );
+  if (writes !== undefined)
+    await client.query("update agent_app_key set writes=$3 where agent_id=$1 and app_id=$2", [id, appId, writes]);
   return { access: true };
 }

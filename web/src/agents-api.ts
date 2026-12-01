@@ -8,17 +8,20 @@ export interface AgentInstallation {
   name: string;
   title?: string;
   source: string | null;
-  /** The path of the app's API an agent may read. Unset when the app's stored kit is in the removed roles and routes form. */
+  /** The path of the app's API an agent may call. Unset when the app's stored kit is in the removed roles and routes form. */
   api?: string;
 }
+
+/** What the owner lets an agent do in an app beyond reading it. */
+export type AppWrites = "none" | "allow";
 
 export interface Agent {
   id: string;
   name: string;
   disabled: boolean;
   keys: { id: string; revoked: boolean }[];
-  /** The installations this agent has an app key saved for. */
-  apps: string[];
+  /** The installations this agent has an app key saved for, and whether it may write to each. */
+  apps: { id: string; writes: AppWrites }[];
 }
 
 export interface ActivityEntry {

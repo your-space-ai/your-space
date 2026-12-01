@@ -9,9 +9,9 @@ title: "Your Space Architecture Overview"
     Owner's browser → localhost / HTTPS proxy or domain → dashboard and server
     Owner's CLI → Docker Compose → server, runtime, installed apps
     Owner's CLI → channel feed → that build's CLI → upgrade
-    External AI agent → CLI → gateway → read from one installed app
+    External AI agent → CLI → gateway → call one installed app
 
-The owner manages agent identities in the web UI and saves, for each agent, the API key it uses for each app. The gateway checks that an agent's request is a GET under the API path the app's kit declares, then adds that agent's key for that app. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
+The owner manages agent identities in the web UI and saves, for each agent, the API key it uses for each app. The owner also chooses, for each agent and app, whether the agent only reads or may write. The gateway checks that an agent's request is under the API path the app's kit declares, and that a request other than a GET is one the owner allowed, then adds that agent's key for that app. The runtime identifies the installed service on its private Docker network. The app checks the injected credential and enforces its native permissions. The [Mac launcher](../install/macos-desktop.md) opens this same dashboard. It can be built from source ahead of the first public DMG. Teams (004), lifecycle tooling (006), SDKs (007), Windows and Linux desktops, and the bundled engine follow publication. The [roadmap](../roadmap.md) gives their delivery stage.
 
 ## Layers
 
@@ -26,7 +26,7 @@ Owner's browser ──────► Caddy ─────► web UI and server
                     rclone bisync, one per synced base ─► egress ─► Drive folder
 
 Owner's local CLI ────► Docker Compose and operator commands
-Agent CLI (005) ──────► edge ─► gateway ─► read from the app, with its saved key
+Agent CLI (005) ──────► edge ─► gateway ─► call the app, with its saved key
 ```
 
 ## What Each Layer Does
@@ -124,8 +124,9 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
   itself for any other name, which the runtime manager reads from its log and the server turns into
   an access request.
 - **An agent.** The CLI sends the agent’s key and requested action to the server through the edge.
-  The gateway checks the current grant. A route-based action uses the kit’s method and route and any
-  required owner approval. An app-scoped GET must fall under the kit’s API path. The server adds the stored app credential and sends the request through
+  The gateway checks that the agent has a key saved for the app, that the request falls under the
+  kit’s API path, and that a request other than a GET is one the owner allowed for that agent and
+  app. The server adds that agent’s saved app key and sends the request through
   Caddy’s private socket to the installed app. The owner can review the action in the activity log.
 
 ## Still Open
