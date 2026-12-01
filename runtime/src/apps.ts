@@ -346,14 +346,13 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
     const ownCompose = ["compose", "-p", spec.project, "--project-directory", dir, "-f", join(dir, "own.json")];
     // Compose starts every stopped container, a finished one-time service too, unless the others are
     // named without it.
-    const done = await finishedServices(spec.project, services, ownCompose, dir, ownDefinitions(adapted));
+    // Only the app's own services decide whether the app is running. Your Space's own, the lookup
+    // service among them, never make a stopped app look like a running one.
+    const appServices = Object.fromEntries(own.map((name) => [name, services[name]!]));
+    const done = await finishedServices(spec.project, appServices, ownCompose, dir, ownDefinitions(adapted));
     const only = done.length > 0 ? ["--no-deps", ...Object.keys(services).filter((s) => !done.includes(s))] : [];
     let up: CliResult;
     const refused: string[] = [];
-    // Compose keeps a network whose range changed and then can't place `ys-dns` in it, so a lookup
-    // network on another range is removed here and Compose makes it again.
-    const before = lookup.replaces ? lookup.previous : undefined;
-    if (lookup.replaces) await removeLookupNetwork(spec.project);
     for (let attempt = 1; ; attempt += 1) {
       writeFileSync(join(dir, "compose.json"), JSON.stringify(file), { mode: 0o600 });
       up = await docker([...compose, "up", "-d", "--remove-orphans", "--pull", "never", ...only], {}, dir);
@@ -362,18 +361,9 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
       // was, and the next free range is tried.
       if (up.code === 0 || !lookup.fresh || attempt >= LOOKUP_TRIES || !rangeTaken(up.stderr)) break;
       refused.push(lookup.range);
-      try {
-        lookup = await lookupRange(spec.project, own.length, refused);
-      } catch (error) {
-        // The new pool ran out while the app was moving to it. Its old lookup network is gone by
-        // now, so the app is put back on its old range before the owner is told.
-        if (before) await restoreLookupNetwork(compose, dir, withLookups(adapted, spec, before), only);
-        throw error;
-      }
+      lookup = await lookupRange(spec.project, own.length, refused);
       file = withLookups(adapted, spec, lookup.range);
     }
-    // The same when the move failed for any other reason: the app goes back to the range it had.
-    if (up.code !== 0 && before) await restoreLookupNetwork(compose, dir, withLookups(adapted, spec, before), only);
     if (up.code !== 0) {
       // Checked when the owner saved; something can still have taken the port since.
       if (spec.publish && portTaken(up.stderr)) {
@@ -387,6 +377,8 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  // The app runs on its lookup range now, so a network it had on another range can go.
+  if (lookup.fresh) await removeOldLookupNetworks(spec.project, lookup.range);
   await connectProxy(spec.project);
   emit({ step: "started" });
 }
@@ -400,25 +392,33 @@ export function rangeTaken(message: string): boolean {
 }
 
 interface NetworkSummary {
-  Id?: string;
+  Id: string;
   Name: string;
   Labels?: Record<string, string> | null;
   IPAM?: { Config?: { Subnet?: string }[] | null } | null;
 }
 
-/** Whether Compose made this network as the `lookup` network of this app's project. */
+/**
+ * Whether Compose made this network as the lookup network of this app in this installation. The
+ * labels decide, never the name, so a network someone else made is never taken for the app's, and
+ * two installations on one engine never touch each other's.
+ */
 function isLookupNetwork(network: NetworkSummary, project: string): boolean {
-  return network.Labels?.["com.docker.compose.project"] === project && network.Labels?.["com.docker.compose.network"] === LOOKUP_NETWORK;
+  const labels = network.Labels ?? {};
+  return labels["com.docker.compose.project"] === project && labels["com.docker.compose.network"] === LOOKUP_NETWORK && labels["ai.your-space.installation"] === INSTALLATION;
 }
 
 /**
  * The range of the app's lookup network (journey 020), and whether this apply chose it.
  *
- * An app whose lookup network exists keeps its range, so the file never asks Compose to change the
- * network and nothing has to be stored. Every other app gets the lowest free /24 of the pool: a new
- * app, an app installed before lookups existed, one whose network is gone, and one whose range lies
- * outside the pool because the owner changed `YS_LOOKUP_POOL`. For that last one the apply removes the
- * old lookup network first (`removeLookupNetwork`), and the app's containers restart on the new one.
+ * An app whose lookup network exists keeps its range, so nothing has to be stored and the app's
+ * containers aren't recreated. Every other app gets the lowest free /24 of the pool: a new app, an
+ * app installed before lookups existed, and one whose range lies outside the pool because the owner
+ * changed `YS_LOOKUP_POOL`. The network's name carries its range (`withLookups`), so that last app
+ * gets a new network beside the old one. Compose creates it before it touches a container, the
+ * app's containers move to it, and the old one is removed only after the start has succeeded
+ * (`removeOldLookupNetworks`). A move that fails part way therefore never leaves the app without
+ * the network its running containers use.
  *
  * The ranges of every network Docker has are read first, so the choice overlaps none of them. The
  * runtime has no network of its own and can't see the machine's LAN or VPN, so it doesn't check those.
@@ -427,7 +427,7 @@ function isLookupNetwork(network: NetworkSummary, project: string): boolean {
  * pool. When no range is free, or the app has more containers than a range holds, the apply stops
  * here, before it changes anything.
  */
-async function lookupRange(project: string, containers: number, skip: string[] = []): Promise<{ range: string; fresh: boolean; replaces: boolean; previous?: string }> {
+async function lookupRange(project: string, containers: number, skip: string[] = []): Promise<{ range: string; fresh: boolean }> {
   let pool: string;
   try {
     pool = lookupPool(process.env.YS_LOOKUP_POOL);
@@ -437,17 +437,9 @@ async function lookupRange(project: string, containers: number, skip: string[] =
   }
   const networks = await engineJson<NetworkSummary[]>("GET", "/networks");
   const ranges = (network: NetworkSummary) => (network.IPAM?.Config ?? []).map((c) => c.Subnet).filter((r): r is string => !!r);
-  const name = `${project}_${LOOKUP_NETWORK}`;
-  const existing = networks.find((n) => n.Name === name);
-  // A network of that name that Compose didn't make for this app isn't Your Space's to keep or remove.
-  if (existing && !isLookupNetwork(existing, project)) {
-    throw new EngineError(`A network named ${name} exists that Your Space didn't create for this app. Remove or rename it, and start the app again.`, 409);
-  }
-  const current = existing ? ranges(existing)[0] : undefined;
-  const kept = current && inPool(pool, current) && !skip.includes(current) ? current : undefined;
-  // The app's own lookup network doesn't count against a new choice: Compose replaces it.
-  const taken = [...networks.filter((n) => n.Name !== name).flatMap(ranges), ...skip];
-  const range = kept ?? pickRange(pool, taken);
+  const own = networks.filter((n) => isLookupNetwork(n, project)).flatMap(ranges);
+  const kept = own.find((range) => inPool(pool, range) && !skip.includes(range));
+  const range = kept ?? pickRange(pool, [...networks.flatMap(ranges), ...skip]);
   if (!range) {
     throw new EngineError(
       `Your Space found no free address range for this app's lookups in ${pool}. Set YS_LOOKUP_POOL in Your Space's settings to another private range, such as 10.202.0.0/16, and start the app again.`,
@@ -458,36 +450,22 @@ async function lookupRange(project: string, containers: number, skip: string[] =
   if (containers > capacity) {
     throw new EngineError(`This app has ${containers} services, and the address range Your Space gives an app's lookups holds ${capacity}.`, 409);
   }
-  return { range, fresh: !kept, replaces: !kept && current !== undefined, ...(current ? { previous: current } : {}) };
+  return { range, fresh: !kept };
 }
 
 /**
- * Starts the app again on the lookup range it had, after a move to another pool failed part way. The
- * old network was removed for the move, so without this the app's containers would run on with no
- * lookup network until its next apply. It is a best effort: the failure that caused it is what the
- * owner is told, whatever this start does.
+ * Removes the lookup networks the app no longer uses, after it has started on another range. They
+ * are the app's own by Compose's labels, each is removed by its ID, and Docker refuses to remove one
+ * that still has a running container, so nothing in use can be taken away. A network that can't be
+ * removed is left for the next apply, since it does no harm beyond holding its range.
  */
-async function restoreLookupNetwork(compose: string[], dir: string, file: Record<string, unknown>, only: string[]): Promise<void> {
-  writeFileSync(join(dir, "compose.json"), JSON.stringify(file), { mode: 0o600 });
-  await docker([...compose, "up", "-d", "--remove-orphans", "--pull", "never", ...only], {}, dir).catch(() => undefined);
-}
-
-/**
- * Removes the app's lookup network, so Compose creates it again on another range. Only the app's own
- * containers are on it, and never Your Space's Caddy, which is why this is safe where replacing the
- * app's `app` network is not. Each container is taken off the network first, since Docker keeps a
- * network that has containers. They keep running on `app` and answer each other meanwhile, without
- * outside lookups, until `up` recreates them with the lookup service's new address.
- */
-async function removeLookupNetwork(project: string): Promise<void> {
-  const name = `${project}_${LOOKUP_NETWORK}`;
-  const network = await engineJson<NetworkSummary & { Containers?: Record<string, unknown> | null }>("GET", `/networks/${encodeURIComponent(name)}`).catch(() => undefined);
-  if (!network) return;
-  // Checked again on the network itself, and removed by its ID, so nothing else of that name is touched.
-  if (!isLookupNetwork(network, project) || !network.Id) throw new EngineError(`A network named ${name} exists that Your Space didn't create for this app. Remove or rename it, and start the app again.`, 409);
-  for (const container of Object.keys(network.Containers ?? {})) await disconnectNetwork(network.Id, container);
-  const answer = await engine("DELETE", `/networks/${encodeURIComponent(network.Id)}`);
-  if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Moving the app's lookups to another address range failed: ${answer.body.trim().slice(0, 300)}`);
+async function removeOldLookupNetworks(project: string, range: string): Promise<void> {
+  const networks = await engineJson<NetworkSummary[]>("GET", "/networks").catch(() => []);
+  for (const network of networks) {
+    if (!isLookupNetwork(network, project)) continue;
+    if ((network.IPAM?.Config ?? []).some((c) => c.Subnet === range)) continue;
+    await engine("DELETE", `/networks/${encodeURIComponent(network.Id)}`).catch(() => undefined);
+  }
 }
 
 /**

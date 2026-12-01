@@ -273,14 +273,16 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   const look = (name: string) => inApp("ys-probe-web-1", `nslookup ${name} 2>&1`);
   // The lookup service sits at the last usable address of the app's second sealed network, and the
   // app's own container uses that address as its DNS server.
-  const range = await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPPrefixLen}}`);
-  const resolver = await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPAddress}}`);
-  expect(range).toBe("24");
+  // The network's name carries its range, so it is found by the labels Compose gives it.
+  const lookup = (await docker(["network", "ls", "--filter", "label=com.docker.compose.project=ys-probe", "--filter", "label=com.docker.compose.network=lookup", "--format", "{{.Name}}"])).stdout.trim();
+  expect(lookup).toMatch(/^ys-probe_lookup_10\.201\.\d+\.0-24$/);
+  const address = `{{(index .NetworkSettings.Networks "${lookup}").IPAddress}}`;
+  const resolver = await inspect("ys-probe-ys-dns-1", address);
   expect(resolver).toMatch(/^10\.201\.\d+\.254$/);
   expect(await inspect("ys-probe-web-1", "{{json .HostConfig.Dns}}")).toBe(JSON.stringify([resolver]));
-  expect(await inspect("ys-probe-ys-dns-1", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}")).toBe("ys-probe_egress ys-probe_lookup");
+  expect(await inspect("ys-probe-ys-dns-1", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}")).toBe(`ys-probe_egress ${lookup}`);
   // Both networks are sealed the same way: neither has an address on the machine.
-  for (const network of ["ys-probe_app", "ys-probe_lookup"]) {
+  for (const network of ["ys-probe_app", lookup]) {
     expect(await inspectNetwork(network, "{{.Internal}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}}")).toBe("true isolated");
   }
   // Service names resolve as before, the machine's search domains don't reach the app, and a real
@@ -304,7 +306,7 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   await page.getByRole("button", { name: "Approve example.com" }).click();
   await waitForJob(page);
   expect(await inspect("ys-probe-web-1", "{{.Id}}")).toBe(web);
-  expect(await inspect("ys-probe-ys-dns-1", `{{(index .NetworkSettings.Networks "ys-probe_lookup").IPAddress}}`)).toBe(resolver);
+  expect(await inspect("ys-probe-ys-dns-1", address)).toBe(resolver);
   await expect(async () => {
     const answer = await look("example.com");
     expect(answer).not.toContain("NXDOMAIN");

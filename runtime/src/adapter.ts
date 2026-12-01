@@ -662,6 +662,11 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
   return { services: summaries, adaptations, refusals, adapted };
 }
 
+/** The engine's name for an app's lookup network on a range, such as `ys-notes_lookup_10.201.7.0-24`. */
+export function lookupNetworkName(project: string, subnet: string): string {
+  return `${project}_${LOOKUP_NETWORK}_${subnet.replace("/", "-")}`;
+}
+
 /** A hash of one service's definition, for telling whether the app's own settings for it changed. */
 function definitionHash(service: unknown): string {
   return createHash("sha256").update(JSON.stringify(service)).digest("hex").slice(0, 32);
@@ -699,7 +704,7 @@ export function ownDefinitions(adapted: Record<string, unknown>): Record<string,
  * it, so the runtime can tell that nothing of the app's own changed when only these additions did,
  * and leave a finished one finished.
  */
-export function withLookups(adapted: Record<string, unknown>, spec: Pick<AppSpec, "installation" | "app" | "egress">, range: string): Record<string, unknown> {
+export function withLookups(adapted: Record<string, unknown>, spec: Pick<AppSpec, "project" | "installation" | "app" | "egress">, range: string): Record<string, unknown> {
   const layout = lookupLayout(range);
   const own = ownDefinitions(adapted);
   const labels = { "ai.your-space.installation": spec.installation, "ai.your-space.app": spec.app };
@@ -745,6 +750,10 @@ export function withLookups(adapted: Record<string, unknown>, spec: Pick<AppSpec
     networks: {
       ...(adapted.networks as Json),
       [LOOKUP_NETWORK]: {
+        // The network's name carries its range. When the owner changes the pool, the app's new
+        // range is a network of another name, which Compose creates beside the old one before it
+        // moves a container, so a move that fails leaves the app on the network it had.
+        name: lookupNetworkName(spec.project, layout.subnet),
         internal: true,
         driver: "bridge",
         driver_opts: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },

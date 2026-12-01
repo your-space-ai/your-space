@@ -195,16 +195,21 @@ describe("applying an app with a one-time service", () => {
   });
 });
 
+/** The labels Compose and Your Space put on this app's lookup network in this installation. */
+const OWN_LOOKUP = { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup", "ai.your-space.installation": INSTALLATION };
+
 describe("the range of an app's lookup network", () => {
   const spec = { project: "ys-tasks", app: "tasks", installation: INSTALLATION, compose: "services: {}", env: {}, interface: null };
   let networks: { Name: string; Id?: string; Labels?: Record<string, string>; IPAM: { Config: { Subnet: string }[] } | null }[];
   let subnets: string[];
+  let names: string[];
   let refuse: number;
   let services: number;
 
   beforeEach(() => {
     networks = [];
     subnets = [];
+    names = [];
     refuse = 0;
     services = 1;
     delete process.env.YS_LOOKUP_POOL;
@@ -221,8 +226,9 @@ describe("the range of an app's lookup network", () => {
       if (args.includes("--variables")) return ok("{}");
       if (args.includes("--format")) return ok(JSON.stringify({ name: "ys-tasks", services: Object.fromEntries(Array.from({ length: services }, (_, i) => [`s${i}`, { image: "busybox:1.37" }])) }));
       if (args.includes("up")) {
-        const file = JSON.parse(readFileSync(args[args.indexOf("-f") + 1]!, "utf8")) as { networks: { lookup: { ipam: { config: { subnet: string }[] } } } };
+        const file = JSON.parse(readFileSync(args[args.indexOf("-f") + 1]!, "utf8")) as { networks: { lookup: { name: string; ipam: { config: { subnet: string }[] } } } };
         subnets.push(file.networks.lookup.ipam.config[0]!.subnet);
+        names.push(file.networks.lookup.name);
         if (refuse > 0) {
           refuse -= 1;
           return { code: 1, stdout: "", stderr: "cannot create network (br-1): conflicts with network (br-2): networks have overlapping IPv4" };
@@ -245,55 +251,40 @@ describe("the range of an app's lookup network", () => {
   });
 
   it("stays the same while the app's lookup network exists, so Compose never replaces it", async () => {
-    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    networks = [{ Name: "ys-tasks_lookup_10.201.7.0-24", Id: "net-1", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     await apply(spec, () => {});
     expect(subnets).toEqual(["10.201.7.0/24"]);
   });
 
-  it("moves into the pool the owner set, at the app's next apply, and removes the old network first", async () => {
-    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+  it("moves into the pool the owner set as a new network beside the old one, which goes once the app has started", async () => {
+    networks = [{ Name: "ys-tasks_lookup_10.201.7.0-24", Id: "net-1", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     process.env.YS_LOOKUP_POOL = "10.77.0.0/16";
     const calls: string[] = [];
-    vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
-      if (path === "/networks") return networks as never;
-      if (path === "/networks/ys-tasks_lookup") return { ...networks[0], Containers: { c1: {}, c2: {} } } as never;
-      throw new Error(`unexpected ${path}`);
-    });
     vi.mocked(engineModule.disconnectNetwork).mockImplementation(async (network, container) => void calls.push(`disconnect ${network} ${container}`));
     vi.mocked(engineModule.engine).mockImplementation(async (method, path) => {
-      if (method === "DELETE") calls.push(`${method} ${path}`);
+      if (method === "DELETE") calls.push(`${method} ${path} after ${subnets.length} start`);
       return { status: 200, body: "{}" };
     });
     await apply(spec, () => {});
-    // Compose keeps a network whose range changed, so the runtime takes the old one away itself.
-    expect(calls).toEqual(["disconnect net-1 c1", "disconnect net-1 c2", "DELETE /networks/net-1"]);
     expect(subnets).toEqual(["10.77.0.0/24"]);
+    expect(names).toEqual(["ys-tasks_lookup_10.77.0.0-24"]);
+    // Nothing is taken off the old network. It is removed by its ID, and only after the start.
+    expect(calls).toEqual(["DELETE /networks/net-1 after 1 start"]);
   });
 
-  it("puts the app back on the range it had when the move to the new pool fails", async () => {
-    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+  it("keeps the old network when the start on the new range fails, so the app's running containers keep theirs", async () => {
+    networks = [{ Name: "ys-tasks_lookup_10.201.7.0-24", Id: "net-1", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     process.env.YS_LOOKUP_POOL = "10.77.0.0/23";
-    vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
-      if (path === "/networks") return networks as never;
-      if (path === "/networks/ys-tasks_lookup") return { ...networks[0], Containers: {} } as never;
-      throw new Error(`unexpected ${path}`);
-    });
-    // Another app takes each range of the small pool first, so the pool runs out during the move.
-    refuse = 2;
-    await expect(apply(spec, () => {})).rejects.toThrow("found no free address range for this app's lookups in 10.77.0.0/23");
-    expect(subnets).toEqual(["10.77.0.0/24", "10.77.1.0/24", "10.201.7.0/24"]);
-  });
-
-  it("leaves alone a network of that name that Compose didn't make for the app", async () => {
     const removed = vi.fn();
     vi.mocked(engineModule.engine).mockImplementation(async (method) => {
       if (method === "DELETE") removed();
       return { status: 200, body: "{}" };
     });
-    networks = [{ Name: "ys-tasks_lookup", Id: "net-9", Labels: { "com.docker.compose.project": "someone-elses" }, IPAM: { Config: [{ Subnet: "192.168.90.0/24" }] } }];
-    await expect(apply(spec, () => {})).rejects.toThrow("A network named ys-tasks_lookup exists that Your Space didn't create for this app.");
+    // Another app takes each range of the small pool first, so the pool runs out during the move.
+    refuse = 2;
+    await expect(apply(spec, () => {})).rejects.toThrow("found no free address range for this app's lookups in 10.77.0.0/23");
+    expect(subnets).toEqual(["10.77.0.0/24", "10.77.1.0/24"]);
     expect(removed).not.toHaveBeenCalled();
-    expect(subnets).toEqual([]);
   });
 
   it("removes no network for a new app or one that keeps its range", async () => {
@@ -303,8 +294,24 @@ describe("the range of an app's lookup network", () => {
       return { status: 200, body: "{}" };
     });
     await apply(spec, () => {});
-    networks = [{ Name: "ys-tasks_lookup", Id: "net-1", Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.network": "lookup" }, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
+    networks = [{ Name: "ys-tasks_lookup_10.201.7.0-24", Id: "net-1", Labels: OWN_LOOKUP, IPAM: { Config: [{ Subnet: "10.201.7.0/24" }] } }];
     await apply(spec, () => {});
+    expect(removed).not.toHaveBeenCalled();
+  });
+
+  it("never takes another installation's network, or one someone else made, for the app's own", async () => {
+    const removed = vi.fn();
+    vi.mocked(engineModule.engine).mockImplementation(async (method) => {
+      if (method === "DELETE") removed();
+      return { status: 200, body: "{}" };
+    });
+    networks = [
+      { Name: "ys-tasks_lookup_10.201.0.0-24", Id: "net-8", Labels: { ...OWN_LOOKUP, "ai.your-space.installation": "another-installation" }, IPAM: { Config: [{ Subnet: "10.201.0.0/24" }] } },
+      { Name: "ys-tasks_lookup", Id: "net-9", Labels: { "com.docker.compose.project": "someone-elses" }, IPAM: { Config: [{ Subnet: "10.201.1.0/24" }] } },
+    ];
+    await apply(spec, () => {});
+    // Their ranges are taken, like any network's, and neither is kept or removed.
+    expect(subnets).toEqual(["10.201.2.0/24"]);
     expect(removed).not.toHaveBeenCalled();
   });
 

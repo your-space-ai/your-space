@@ -112,6 +112,8 @@ describe("an app's file with lookups added", () => {
 
   it("adds a second network sealed the same way, with its range in the file", () => {
     expect(networks.lookup).toEqual({
+      // The name carries the range, so another range is another network beside this one.
+      name: "ys-notes_lookup_10.201.7.0-24",
       internal: true,
       driver: "bridge",
       driver_opts: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
@@ -146,6 +148,11 @@ describe("an app's file with lookups added", () => {
       expect(services[name]!.depends_on["ys-egress"]).toEqual({ condition: "service_healthy", required: true });
     }
     expect(services.web!.depends_on.migrate).toEqual({ condition: "service_completed_successfully" });
+  });
+
+  it("names the network after its range, so a move to another pool never replaces a network in use", () => {
+    const moved = withLookups(base, spec, "10.77.0.0/24").networks as Record<string, { name: string }>;
+    expect(moved.lookup!.name).toBe("ys-notes_lookup_10.77.0.0-24");
   });
 
   it("recreates the lookup service when the approved hosts change, and only then", () => {
