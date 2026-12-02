@@ -234,19 +234,32 @@ Docker fills a new, empty volume with the image's files at the folder. It never 
 running container wrote there, and those files are the ones the owner asked to keep. So when a
 folder is added to a running app, Your Space carries its files over in one job.
 
-1. The job stops the service's container.
+1. The job records the folder in the app's record as pending and stops the service's container.
 2. The job snapshots the container with `docker commit`. The snapshot is an image that holds the
-   image's files and everything the container wrote outside its volumes.
+   image's files and everything the container wrote outside its volumes. It is labelled with the app
+   and the job.
 3. The job creates a container from the snapshot with the new volume on the folder and doesn't start
    it. Docker fills the empty volume from the snapshot, with each file's owner.
 4. The job removes that container and the snapshot, then applies the app with the volume attached.
+   The folder is kept from the moment Compose replaces the service's container.
 
-If any step fails, the job deletes the new volume and the snapshot and starts the service as it was.
-A snapshot left behind by a stopped Your Space is deleted the next time it starts.
+**Failure.** Until Compose replaces the container, the stopped container still holds the files. A
+failure then deletes the new volume and the snapshot, clears the pending folder and starts the
+service as it was. Once the container is replaced, the volume holds the only copy, so nothing
+deletes it. An apply that fails after that point leaves the folder kept and the app Failed, as any
+failed apply does, and the next apply attaches the same volume.
+
+**Interruption.** When Your Space starts and finds a pending folder, it looks at the service's
+container. If the container is still the old one, it undoes the steps as a failure does. If the
+container was replaced, it marks the folder kept. It deletes every snapshot whose job isn't
+running, found by the label. An app runs one job at a time, as today, so an update, a removal or a
+deletion waits for this job.
 
 **What it costs.** The service is down for the length of the job. The files exist twice for that
-time, once in the snapshot and once in the volume. The snapshot also holds the service's settings,
-as the container itself does, and it exists only during the job.
+time, once in the snapshot and once in the volume. The snapshot holds everything the container
+wrote, not only the chosen folder, and the service's settings, as the stopped container itself
+does. It stays on the engine, where only Your Space's runtime manager reaches images, and it exists
+only during the job.
 
 **Where Docker's behaviour stops.** Docker's copy applies to an empty volume only, so a folder is
 filled once. It doesn't apply to host folders, which Your Space refuses. A volume on a folder the
@@ -305,7 +318,9 @@ A kept folder may contain another mount. A kit can keep `/config` and set its kn
 image that first filled it, and a later image's files at that path are hidden, as the check above
 showed. An app that writes its settings beside its program leaves no other folder to keep, so Your
 Space allows it and warns the owner once, at the moment of choosing. A kit's author is expected to
-know.
+know. The page marks every kept folder that came with the image, a kit's included. The owner can't
+stop keeping a kit's folder in this version. The remedy is a kit that no longer lists it, after
+which the folder is the owner's to stop ([section 9](#9-updates)).
 
 **Secrets.** Your Space puts no secret into an app's files. Settings reach the app only as
 environment variables, and no settings file is written. A kept folder can still hold secrets the app
@@ -409,8 +424,9 @@ The update rules above are built with whichever of the two journeys lands second
    data, **Then** the folder and its files are back.
 7. **Given** a folder the owner keeps, **When** they stop keeping it, **Then** the app sees the
    image's folder, the files are listed under **No longer in use**, and deleting them asks first.
-8. **Given** a job that fails while carrying files over, **When** it ends, **Then** the app runs as
-   before, with no new volume and no snapshot left.
+8. **Given** a job that fails before the service's container is replaced, **When** it ends,
+   **Then** the app runs as before, with no new volume and no snapshot left. **Given** an apply that
+   fails after the container is replaced, **Then** the volume and its files stay.
 
 ## Requirements
 
@@ -421,7 +437,8 @@ The update rules above are built with whichever of the two journeys lands second
 - **FR-003**: A kept folder is a named volume of the app's Compose project. It survives recreation,
   removal that keeps data, and a reinstall that reuses data.
 - **FR-004**: When a folder is added to an installed app, the files in it at that moment are in the
-  volume afterwards with their owners. A failure leaves the app as it was.
+  volume afterwards with their owners. A failure before the container is replaced leaves the app as
+  it was, and nothing deletes the volume after that point.
 - **FR-005**: Your Space refuses the paths of [section 7](#7-what-can-be-kept) with a reason, and
   warns before keeping a folder that came with the image.
 - **FR-006**: The app's page shows what is kept, what is kept only until removal, what isn't kept,
