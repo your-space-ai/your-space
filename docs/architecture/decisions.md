@@ -146,6 +146,20 @@ The rest of the 2026-11-29 model stands. The API key's role in the app is the li
 
 **Decision update (2026-11-24):** At the owner's decision, an agent's read passes the app's JSON response through unchanged, and kits no longer declare `outputFields`. The field listed the top-level scalar fields the gateway returned from a record or a list of records. Real REST APIs don't fit it: Twenty, for example, wraps a list as `{data: {companies: [...]}, pageInfo, totalCount}` and nests fields such as `name.firstName`, so the gateway returned empty rows or refused the response. The gateway keeps its safety checks: the response must be JSON of at most 256 KiB, and one that contains the app credential, raw or JSON-escaped, anywhere in it is refused with a generic outcome and nothing saved. A kit that declares `outputFields` is refused with a message saying the response is passed through; a kit stored before keeps it on record, and the gateway ignores it. What a granted route returns is now limited by the app credential's own scope, not by the kit. This supersedes the "allowed output" of each route in [journey 005](https://github.com/your-space-ai/your-space/blob/main/specs/005-owner-agent/spec.md) and its [kit contract](https://github.com/your-space-ai/your-space/blob/main/specs/005-owner-agent/contracts/kit-agent-access.md#declaration).
 
+### Kept app files
+
+**Proposed (2026-12-02), not yet decided.** The owner asked on 2026-12-01 for a way to keep the files of an installed app that the owner cares about, such as its configuration, when its container is recreated, built on what Docker already offers. Today an app keeps only what its Compose file puts in named volumes, and Compose discards every other file the app wrote whenever it recreates the container.
+
+The [keep an app's files journey](https://github.com/your-space-ai/your-space/blob/main/specs/021-keep-app-files/spec.md) recommends the following, and each point waits for the owner.
+
+- **A named volume for each kept folder.** The adapter writes the volume into the app's Compose file, so removal, kept data, reuse and deletion work as they do for the app's own volumes. Host folders stay refused.
+- **The kit and the owner both decide.** A kit lists folders in a new `keep` field, and the owner adds folders on the app's page from the folders the app wrote to, which Docker reports.
+- **Existing files are carried over.** Docker fills an empty volume from the image only, so Your Space snapshots the stopped container with `docker commit` and lets Docker fill the volume from that snapshot. No platform that was read does this, so the step is this project's own, made of Docker's own calls.
+- **Folders only, with refusals.** System folders, temporary folders, paths inside an existing mount and Your Space's own services are refused. A folder that came with the image is allowed with a warning, because updates stop changing its files.
+- **Nothing new about storage.** Kept files are neither encrypted nor backed up nor limited in size, as an app's own volumes are today.
+
+The alternatives and their costs are in the journey's decisions table. This entry becomes accepted, with the date, when the owner decides.
+
 ### Approved host lookups
 
 **Direction (2026-11-27, accepted).** An app must be able to look up the internet hosts approved for it. Today an app's sealed network resolves only container names, so an app that checks a URL's address before it fetches the URL can use none of its approved hosts. The fix belongs in Your Space and not in each app. Each app gets a small DNS responder of its own, fed the same approved hosts as its egress proxy, that answers those names with their real addresses and answers every other name "no such name" without forwarding it. Opening DNS to every name was rejected, because lookups would then carry data out of the app. Requests still reach the internet only through the proxy.

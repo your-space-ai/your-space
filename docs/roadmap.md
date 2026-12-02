@@ -102,6 +102,11 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   - [x] The page of an app installed earlier says that restarting it turns lookups on. (2026-11-30, [PR #184](https://github.com/your-space-ai/your-space/pull/184))
   - [x] Acceptance with an independent app that checks a host's address before it fetches from the host, on an installation built from the last of those pull requests on Docker Engine 28.3.3. A feed was added, its items were imported, one was downloaded, and an unapproved feed host showed as an access request. (2026-11-30, [PR #185](https://github.com/your-space-ai/your-space/pull/185))
   - [ ] The end-to-end check on a Mac engine, which the build had none of.
+- [ ] **Keep an app's files (021)** · *To do*. Keep the folders an owner cares about when an app's container is recreated, in Docker named volumes of the app. The [journey 021 spec](https://github.com/your-space-ai/your-space/blob/main/specs/021-keep-app-files/spec.md) is proposed, and its decisions wait for the owner ([Kept app files](architecture/decisions.md#kept-app-files)).
+  - [ ] An app installed from a kit that lists folders to keep still has their files after a restart with a change, a removal and a reinstall with its data. The app's page shows what is kept and its size.
+  - [ ] The owner sees which folders a restart would discard and keeps one, with the files in it at that moment.
+  - [ ] The owner stops keeping a folder and deletes its files.
+  - [ ] Acceptance with a fixture app that runs as a user other than root, on an engine without user namespace remapping and on the Mac app's engine.
 - [ ] **First packaged release.** Follow the documented install from a live upstream GitHub source through the server, open the independent app in each supported browser, and identify its supported agent actions. Include native Safari on macOS with the local app hostnames.
 
 <details>
