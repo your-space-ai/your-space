@@ -240,7 +240,7 @@ const ACTIVITY_CHOICES: [number | null, string][] = [
  */
 function Limits({ data }: { data: AgentDashboard }) {
   const action = useAgentAction();
-  // What the owner picked, with the saved limit the page showed at that moment. A save names that
+  // What the owner picked last, with the saved limit the page showed at that moment. A save names that
   // limit, so one saved in another window since then is noticed by the server.
   const [picked, setPicked] = useState<{ days: string; seen: number | null }>();
   const saved = String(data.limits.activityDays);
@@ -267,7 +267,7 @@ function Limits({ data }: { data: AgentDashboard }) {
       >
         <label>
           Keep Activity for
-          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : { days: e.target.value, seen: picked ? picked.seen : data.limits.activityDays })}>
+          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : { days: e.target.value, seen: data.limits.activityDays })}>
             {ACTIVITY_CHOICES.map(([value, label]) => (
               <option key={label} value={String(value)}>
                 {label}
