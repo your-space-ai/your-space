@@ -347,7 +347,8 @@ The quotations are copied from the RFC texts at `https://www.rfc-editor.org/rfc/
 - **Resync.** The page always offers **Resync**, rclone's own recovery action. It copies both ways
   and removes no file from either side, so a file deleted on one side comes back from the other.
   Where both sides have different copies of a file, the newer copy replaces the older one, and no
-  conflict copy is made. Your Space keeps no copy of a local file replaced this way. Drive keeps a
+  conflict copy is made. When two different copies have the same time, neither is newer, and
+  rclone's own rule for ties picks which one replaces the other. Your Space keeps no copy of a local file replaced this way. Drive keeps a
   replaced Drive file in its own version history. The page says this before the owner chooses
   **Resync**.
 - **Disconnect (2026-12-02).** Disconnecting stops and removes that knowledge base's rclone and its
