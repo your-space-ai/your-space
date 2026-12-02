@@ -70,7 +70,7 @@ export function Agents() {
             )}
           </section>
           <Activity data={data} />
-          <Limits key={String(data.limits.activityDays)} data={data} />
+          <Limits data={data} />
         </>
       )}
     </main>
@@ -233,7 +233,10 @@ const ACTIVITY_CHOICES: [number | null, string][] = [
   [null, "Forever"],
 ];
 
-/** How long the owner keeps what Your Space records about agents' calls. */
+/**
+ * How long the owner keeps what Your Space records about agents' calls. The form keeps what the owner
+ * picked through the refresh that follows a save, so the confirmation stays on the page.
+ */
 function Limits({ data }: { data: AgentDashboard }) {
   const action = useAgentAction();
   const [days, setDays] = useState(String(data.limits.activityDays));
