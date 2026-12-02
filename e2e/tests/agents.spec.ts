@@ -181,7 +181,7 @@ test("an owner saves an app's API key for an agent, the agent reads the app, wri
   // Asked only before a delete, the agent's other writes run, and its delete waits and is approved.
   await access.getByRole("radio", { name: "Read and write, and ask me before it deletes" }).check();
   await access.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(access.locator("summary")).toContainText("asks before deleting");
+  await expect(access.locator("summary")).toContainText("asks before a DELETE");
   const plumber: string = approved.result.id;
   expect((await write("PATCH", "/items/" + plumber, { title: "Call the plumber today" })).json).toMatchObject({ status: "succeeded" });
   const removal = await write("DELETE", "/items/" + plumber);

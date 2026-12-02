@@ -233,7 +233,7 @@ const ACTIONS: Record<string, string> = { POST: "Create", PATCH: "Edit", PUT: "R
 const DECIDED: Record<string, string> = {
   succeeded: "Approved and sent. The app accepted the write.",
   refused: "Approved and sent, but the app refused the write.",
-  unknown: "Approved and sent, but the app didn’t answer usably. Check in the app whether the write was made.",
+  unknown: "Approved, but Your Space couldn’t confirm that the app made the write. Check in the app before asking for it again.",
   stale: "Approved, but not sent. This agent’s access to the app changed after it asked.",
   rejected: "Denied. Nothing was sent.",
 };
@@ -267,8 +267,15 @@ function Waiting({ write, data, onDecided }: { write: WaitingWrite; data: AgentD
   const decide = (approve: boolean) =>
     void action.run(async () => {
       onDecided("");
-      const outcome = await api<{ status: string }>("POST", agentPath + "/requests/" + encodeURIComponent(write.id) + "/decision", { approve });
-      onDecided(DECIDED[outcome.status] ?? "Answered. Activity shows the result.");
+      // This row leaves the page as soon as the request stops waiting, which can be before the answer
+      // arrives, so what happened is reported to the section, which stays.
+      try {
+        const outcome = await api<{ status: string }>("POST", agentPath + "/requests/" + encodeURIComponent(write.id) + "/decision", { approve });
+        onDecided(DECIDED[outcome.status] ?? "Answered. Activity shows the result.");
+      } catch (error) {
+        onDecided("Your answer may not have reached Your Space. Look for this request in Activity before answering again. " + errorMessage(error));
+        throw error;
+      }
     }, "");
   return (
     <li>

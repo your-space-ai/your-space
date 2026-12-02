@@ -6,7 +6,7 @@ import { agentPath, useAgentAction, type Agent, type AgentInstallation, type App
 const WRITES: [AppWrites, string, string][] = [
   ["none", "Read only", "Read only"],
   ["ask", "Read and write, and ask me before every write", "Read and write, asks first"],
-  ["ask_delete", "Read and write, and ask me before it deletes", "Read and write, asks before deleting"],
+  ["ask_delete", "Read and write, and ask me before it deletes", "Read and write, asks before a DELETE"],
   ["allow", "Read and write without asking", "Read and write"],
 ];
 const HINTS: Record<AppWrites, string> = {

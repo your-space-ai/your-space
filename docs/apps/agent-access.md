@@ -88,6 +88,8 @@ A write that asks you first appears on **Agents** under **Waiting for you**. Eac
 - **Approve once** sends that request, once. The agent doesn't send it again. When it next runs `agent request` it gets the status, and the app's reply under `result` while Your Space still keeps it. A write that succeeded without a `result` was still made, and must not be sent again. Your approval covers that one request and nothing after it.
 - **Deny** ends the request without sending it.
 
+If the app is stopped when you choose **Approve once**, Your Space says so and sends nothing, and the write keeps waiting. Start the app and approve again before the write's time runs out.
+
 A request you don't answer in time expires without being sent. The time is 24 hours unless you set another under **Records and time limits**. One agent can have at most 20 writes waiting, and Your Space refuses more until you answer some.
 
 A waiting write belongs to the agent, not to a key. It stays in the queue when you replace the app's API key or rotate the agent's own key, and an approval sends it with the API key saved at that moment. It is dropped when you remove the agent's access to the app, return the access to Read only, disable the agent or remove the app. If you rotate an agent's key because it leaked, look through what is waiting and deny anything you don't recognize.
