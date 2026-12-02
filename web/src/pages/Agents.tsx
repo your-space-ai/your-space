@@ -240,15 +240,17 @@ const ACTIVITY_CHOICES: [number | null, string][] = [
  */
 function Limits({ data }: { data: AgentDashboard }) {
   const action = useAgentAction();
-  const [picked, setPicked] = useState<string>();
+  // What the owner picked, with the saved limit the page showed at that moment. A save names that
+  // limit, so one saved in another window since then is noticed by the server.
+  const [picked, setPicked] = useState<{ days: string; seen: number | null }>();
   const saved = String(data.limits.activityDays);
-  const days = picked ?? saved;
+  const days = picked?.days ?? saved;
   return (
     <section className="card" aria-label="Records and time limits">
       <h2>Records and time limits</h2>
       <p className="muted">
-        Activity keeps one line for each call an agent makes, with its method, path, status and time. Your Space
-        never records what a call sent or what the app answered.
+        Activity keeps one line for each call an agent makes, with its method, path, status and time, and a sample
+        of the calls Your Space denied. Your Space never records what a call sent or what the app answered.
       </p>
       <form
         className="inline"
@@ -257,7 +259,7 @@ function Limits({ data }: { data: AgentDashboard }) {
           void action.run(async () => {
             await api("PUT", agentPath + "/limits", {
               activityDays: days === "null" ? null : Number(days),
-              seenActivityDays: data.limits.activityDays,
+              seenActivityDays: picked ? picked.seen : data.limits.activityDays,
             });
             setPicked(undefined);
           }, "Saved.");
@@ -265,7 +267,7 @@ function Limits({ data }: { data: AgentDashboard }) {
       >
         <label>
           Keep Activity for
-          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : e.target.value)}>
+          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : { days: e.target.value, seen: picked ? picked.seen : data.limits.activityDays })}>
             {ACTIVITY_CHOICES.map(([value, label]) => (
               <option key={label} value={String(value)}>
                 {label}
