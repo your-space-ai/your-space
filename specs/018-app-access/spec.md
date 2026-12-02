@@ -509,9 +509,9 @@ Delivered with the first deliverable unless marked later.
   removal that ends it, the upgrade from a workspace with route-based grants, refusing a kit with
   roles, routes or named credentials, and an app whose stored kit is in the old format, without
   access and saying why. Tests also cover a write
-  blocked under Read only and sent under Read and write, and each refusal of FR-014. Not yet built
-  are tests for FR-015 and FR-016, and for a write approved, denied and expired under an answer
-  that asks.
+  blocked under Read only and sent under Read and write, and each refusal of FR-014. Tests cover that no
+  reply to a direct call is kept and that Activity past the owner's limit is deleted. Not yet built
+  are tests for a write approved, denied and expired under an answer that asks.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kit and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
