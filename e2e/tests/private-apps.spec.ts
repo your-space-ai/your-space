@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { composeWithInput, createOwner, logs, resetStack, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -28,7 +27,7 @@ limits:
   web: { memory: 64M, cpus: 0.5 }
 `;
 
-test("the owner installs kits whose Compose file is in a private repository", async ({ page, browserName }, testInfo) => {
+test("the owner installs kits whose Compose file is in a private repository", async ({ page, browserName }) => {
   test.setTimeout(480_000);
   await resetStack();
   const owner = await createOwner();
@@ -42,7 +41,6 @@ test("the owner installs kits whose Compose file is in a private repository", as
   await expect(alert).toContainText("Your Space can't find ys-fixtures/private-app, where the kit's Compose file is, on public GitHub.");
   await expect(alert).toContainText("If the repository is private, connect GitHub with a token that can read it");
   await expect(alert.getByRole("link", { name: "Connect GitHub" })).toHaveAttribute("href", "/github");
-  await evidence(page, testInfo, "015-private-app-not-connected");
   await expect(composeWithInput(["exec", "-T", "server", "install-app", "--kit", "-"], KIT_FILE)).rejects.toThrow(
     /on public GitHub\. If the repository is private, connect GitHub with a token that can read it, then try again\. Connect GitHub with: docker compose exec server github connect\.\n/,
   );
@@ -61,7 +59,6 @@ test("the owner installs kits whose Compose file is in a private repository", as
   await expect(page.locator('[data-private="compose"]')).toHaveText(LABEL);
   await expect(page.locator('[data-private="kit"]')).toHaveCount(0);
   await expect(page.locator("[data-field=reads-repository]")).toHaveText(READS);
-  await evidence(page, testInfo, "015-private-app-review");
 
   await installReviewed(page);
   await page.getByRole("region", { name: "Install an app" }).getByRole("link", { name: "Open Private App" }).click();
@@ -72,8 +69,6 @@ test("the owner installs kits whose Compose file is in a private repository", as
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-app.space.localhost", { timeout: 30_000 });
   }
-  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
-  await evidence(page, testInfo, "015-private-app-open", { mask: [APP_PANE] });
 
   // A private kit naming a Compose file in another private repository: both are labelled, with the line.
   await review(page, PRIVATE_KIT);
@@ -81,7 +76,6 @@ test("the owner installs kits whose Compose file is in a private repository", as
   await expect(page.locator('[data-private="kit"]')).toHaveText(LABEL);
   await expect(page.locator('[data-private="compose"]')).toHaveText(LABEL);
   await expect(page.locator("[data-field=reads-repository]")).toHaveText(READS);
-  await evidence(page, testInfo, "015-private-both-review");
   await installReviewed(page);
 
   // The server command installs a kit file whose Compose file is private through the same connection,

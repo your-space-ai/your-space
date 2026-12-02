@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { compose, composeWithInput, createOwner, logs, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -14,7 +13,7 @@ const PRIVATE_KIT = "https://github.com/ys-fixtures/private-kits/blob/main/whoam
 const COMMAND_KIT = "https://github.com/ys-fixtures/private-kits/blob/main/command.yaml";
 const PUBLIC_KIT = "https://github.com/ys-fixtures/catalog/blob/main/apps/ys-fixtures/whoami.yaml";
 
-test("the owner installs a kit from a private repository through the GitHub connection", async ({ page, browserName }, testInfo) => {
+test("the owner installs a kit from a private repository through the GitHub connection", async ({ page, browserName }) => {
   test.setTimeout(480_000);
   await resetStack();
   const owner = await createOwner();
@@ -27,7 +26,6 @@ test("the owner installs a kit from a private repository through the GitHub conn
   await expect(alert).toContainText("Your Space can't find ys-fixtures/private-kits, or that branch, tag or commit in it, on public GitHub.");
   await expect(alert).toContainText("If the repository is private, connect GitHub with a token that can read it");
   await expect(alert.getByRole("link", { name: "Connect GitHub" })).toHaveAttribute("href", "/github");
-  await evidence(page, testInfo, "015-private-kit-not-connected");
 
   // Connected (the GitHub page's own journey is github.spec.ts), the kit is read through the connection
   // and labelled Private.
@@ -40,7 +38,6 @@ test("the owner installs a kit from a private repository through the GitHub conn
     `https://github.com/ys-fixtures/private-kits/blob/${fixtureCommit("ys-fixtures/private-kits")}/whoami.yaml`,
   );
   await expect(page.locator('[data-private="kit"]')).toHaveText(`Private · read with your GitHub connection (@${LOGIN})`);
-  await evidence(page, testInfo, "015-private-kit-review");
 
   await installReviewed(page);
   await page.getByRole("region", { name: "Install an app" }).getByRole("link", { name: "Open Private Who Am I" }).click();
@@ -51,8 +48,6 @@ test("the owner installs a kit from a private repository through the GitHub conn
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-whoami.space.localhost", { timeout: 30_000 });
   }
-  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
-  await evidence(page, testInfo, "015-private-kit-open", { mask: [APP_PANE] });
   // The app records how each file was read (R4).
   expect(await sql("select provenance->'kit', provenance->'compose' from app where name = 'private-whoami'")).toEqual([
     `{"read": "connection", "login": "${LOGIN}"}\t{"read": "anonymous"}`,
@@ -67,7 +62,6 @@ test("the owner installs a kit from a private repository through the GitHub conn
   await review(page, "https://github.com/ys-fixtures/private-other/blob/main/kit.yaml");
   await expect(alert).toContainText(`GitHub doesn't show ys-fixtures/private-other to your GitHub connection (@${LOGIN}).`);
   await expect(alert.getByRole("link", { name: "Open the GitHub page" })).toBeVisible();
-  await evidence(page, testInfo, "015-private-kit-not-visible");
   await review(page, "https://github.com/ys-fixtures/private-kits/blob/main/missing.yaml");
   await expect(alert).toHaveText("There is no file missing.yaml in ys-fixtures/private-kits at main.");
 
@@ -79,7 +73,6 @@ test("the owner installs a kit from a private repository through the GitHub conn
   await alert.getByRole("link", { name: "Reconnect GitHub" }).click();
   await expect(page.getByRole("heading", { name: "Reconnect", exact: true })).toBeVisible();
   await expect(page.getByText("GitHub no longer accepts this token")).toBeVisible();
-  await evidence(page, testInfo, "015-private-kit-reconnect");
   expect((await serverCommand("github", ["status"])).json).toMatchObject({ ok: true, contents: { set: true, accepted: false, problem: "refused" } });
   await review(page, PUBLIC_KIT);
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();

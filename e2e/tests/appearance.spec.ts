@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { builtInThemes, bundledFonts } from "../../shared/appearance/theme.mjs";
-import { evidence } from "./helpers/evidence.ts";
 import { createOwner, resetStack } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
@@ -17,7 +16,7 @@ async function chooseMode(page: Page, label: string) {
   ]);
 }
 
-test("the owner previews, shares and applies workspace themes in light and dark", async ({ page, browser }, testInfo) => {
+test("the owner previews, shares and applies workspace themes in light and dark", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const fonts: string[] = [];
   page.on("request", (request) => { if (request.resourceType() === "font") fonts.push(request.url()); });
@@ -48,12 +47,10 @@ test("the owner previews, shares and applies workspace themes in light and dark"
   expect(fonts.length).toBeGreaterThan(0);
   expect(fonts.filter((url) => new URL(url).origin !== origin)).toEqual([]);
   await expect.poll(() => background(page)).toBe(cerulean.light.bg);
-  await evidence(page, testInfo, "appearance-light-library");
 
   await chooseMode(page, "Dark");
   await expect.poll(() => colorScheme(page)).toBe("dark");
   await expect.poll(() => background(page)).toBe(cerulean.dark.bg);
-  await evidence(page, testInfo, "appearance-dark-library");
   await chooseMode(page, "Light");
   await expect.poll(() => background(page)).toBe(cerulean.light.bg);
   await page.emulateMedia({ colorScheme: "dark" });
@@ -106,7 +103,6 @@ test("the owner previews, shares and applies workspace themes in light and dark"
   await page.getByLabel("Dark Text", { exact: true }).fill("#fff2e1");
   await expect(page.getByText(/Low contrast in/)).toHaveCount(0);
   await expect(page.locator(".preview-title").first()).toHaveCSS("font-family", /Georgia/);
-  await evidence(page, testInfo, "appearance-theme-editor");
   await page.getByRole("checkbox", { name: "Use this theme after saving" }).check();
   await page.getByRole("button", { name: "Save theme" }).click();
   await expect(page.getByRole("button", { name: "Night study is current" })).toBeDisabled();

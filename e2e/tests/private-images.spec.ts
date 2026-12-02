@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { APP_PANE, evidence } from "./helpers/evidence.ts";
 import { blobsServed, pushPrivateImage } from "./helpers/registry.ts";
 import { compose, composeWithInput, createOwner, docker, logs, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { installReviewed, reviewKit as review, setPassword, signIn } from "./helpers/ui.ts";
@@ -28,7 +27,7 @@ limits:
   web: { memory: 64M, cpus: 0.5 }
 `;
 
-test("the owner adds an image token and installs a kit whose image is private", async ({ page, browserName }, testInfo) => {
+test("the owner adds an image token and installs a kit whose image is private", async ({ page, browserName }) => {
   test.setTimeout(480_000);
   await resetStack();
   const digest = await pushPrivateImage("traefik/whoami:latest", IMAGE, LOGIN, IMAGE_TOKEN);
@@ -43,7 +42,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(refusals).toContainText(`GitHub's container registry doesn't show ${IMAGE} without signing in: it is private, or it doesn't exist.`);
   await expect(refusals).toContainText("add an image token, a classic token with only read:packages, on Your Space's GitHub page");
   await expect(page.getByRole("button", { name: "Install", exact: true })).toBeDisabled();
-  await evidence(page, testInfo, "015-private-image-no-token");
 
   // The GitHub page takes an image token on its own, without a contents token. One with more scopes
   // than read:packages is refused before it is stored.
@@ -62,7 +60,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(images).toContainText("read:packages reads every package your account can see");
   await expect(images).toContainText("SAML single sign-on");
   await images.scrollIntoViewIfNeeded();
-  await evidence(page, testInfo, "015-images-add");
   await images.getByLabel("Token").fill(WIDE_TOKEN);
   await images.getByRole("button", { name: "Add image token" }).click();
   await expect(images.getByRole("alert")).toContainText("This token has the scopes read:packages, write:packages, repo. The image token must have only read:packages");
@@ -78,7 +75,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(page.locator("[data-field=github-images]")).toHaveText(`Images: @${OTHER_LOGIN}`);
   await review(page, KIT);
   await expect(refusals).toContainText(`Your image token (@${OTHER_LOGIN}) can't read ${IMAGE}, or it doesn't exist.`);
-  await evidence(page, testInfo, "015-private-image-cannot-read");
 
   // Replaced with the server command, from standard input; the page shows it.
   const replaced = await composeWithInput(["exec", "-T", "server", "github", "image-token", "--json"], `${IMAGE_TOKEN}\n`);
@@ -88,7 +84,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(page.locator("[data-field=github-images]")).toHaveText(`Images: @${LOGIN}`);
   await expect(page.getByRole("region", { name: "Images" })).toContainText("GitHub accepts the token.");
   await page.getByRole("region", { name: "Images" }).scrollIntoViewIfNeeded();
-  await evidence(page, testInfo, "015-images-login");
   const [stored] = await sql("select token from registry_credential");
   expect(stored).toMatch(/^v2\./);
   expect(stored).not.toContain(IMAGE_TOKEN);
@@ -98,7 +93,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
   await expect(page.locator('[data-private="image"]')).toHaveText("Private image");
   await expect(page.locator(`code[title="${digest}"]`)).toBeVisible();
-  await evidence(page, testInfo, "015-private-image-review");
   const looked = await blobsServed();
   await installReviewed(page);
   // The install downloaded the image, which isn't on the engine, signed in with the image token: its job
@@ -116,8 +110,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   } else {
     await expect(pane.locator("body")).toContainText("Host: private-image.space.localhost", { timeout: 30_000 });
   }
-  // The pane's contents are checked above. They differ from run to run, so the screenshot covers them.
-  await evidence(page, testInfo, "015-private-image-open", { mask: [APP_PANE] });
   // Recorded pinned to its digest and private; the engine runs that digest.
   expect(await sql("select images->'127.0.0.1:5591/ys-fixtures/private-image:1' from app where name = 'private-image'")).toEqual([
     `{"digest": "${digest}", "private": true}`,
@@ -142,7 +134,6 @@ test("the owner adds an image token and installs a kit whose image is private", 
   await expect(refusals).toContainText(
     "localhost:5591 doesn't show localhost:5591/ys-fixtures/private-image:1 without signing in: it is private, or it doesn't exist. Your Space pulls private images only from GitHub's container registry, ghcr.io, with an image token; from other registries it pulls public images only.",
   );
-  await evidence(page, testInfo, "015-private-image-other-registry");
 
   // The command removes the image token alone; the page shows it gone, and the app keeps running.
   expect((await serverCommand("github", ["disconnect", "--image-token"])).json).toMatchObject({ ok: true, removed: true, images: { set: false } });

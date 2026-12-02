@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          # The latest status of each context, such as Argos's, must be success.
+          # The latest status of each context an outside service reported must be success.
           statuses=$(gh api --paginate "$repo/commits/$GITHUB_SHA/status?per_page=100" --jq '.statuses[] | [.context, .state] | @tsv')
           # Check runs, without those of any Release draft run on this commit, this one included, so a
           # run that failed doesn't block its retry, nor those of Canary, which publishes main's

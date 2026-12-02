@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { evidence } from "./helpers/evidence.ts";
 import { composeWithInput, createOwner, logs, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
@@ -8,7 +7,7 @@ import { setPassword, signIn } from "./helpers/ui.ts";
 const TOKEN = "github_pat_ys_fixture_contents";
 const LOGIN = "ys-fixture-owner";
 
-test("the owner connects GitHub on its page or with the server command, and disconnects", async ({ page }, testInfo) => {
+test("the owner connects GitHub on its page or with the server command, and disconnects", async ({ page }) => {
   test.setTimeout(240000);
   await resetStack();
   const owner = await createOwner();
@@ -25,7 +24,6 @@ test("the owner connects GitHub on its page or with the server command, and disc
   expect(create.searchParams.get("contents")).toBe("read");
   // The token must reach the Compose files kits name as well as the kits.
   await expect(page.getByText("pick the ones with your kits and their Compose files.")).toBeVisible();
-  await evidence(page, testInfo, "github-connect");
 
   // A classic token is refused before GitHub is asked: it could reach every repository.
   await page.getByLabel("Token").fill("ghp_ys_fixture_classic");
@@ -43,7 +41,6 @@ test("the owner connects GitHub on its page or with the server command, and disc
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("[data-field=github-login]")).toHaveText(`Connected as @${LOGIN}`);
   await expect(page.getByText("GitHub accepts the token.")).toBeVisible();
-  await evidence(page, testInfo, "github-connected");
   // Stored encrypted under the data key, never as it is.
   const [stored] = await sql("select token from source_credential");
   expect(stored).toMatch(/^v2\./);
@@ -68,13 +65,11 @@ test("the owner connects GitHub on its page or with the server command, and disc
   expect(connected.stdout + connected.stderr).not.toContain(TOKEN);
   await page.reload();
   await expect(page.locator("[data-field=github-login]")).toHaveText(`Connected as @${LOGIN}`);
-  await evidence(page, testInfo, "github-connected-by-command");
 
   // Disconnected with the command, the page is back to Connect.
   expect((await serverCommand("github", ["disconnect"])).json).toMatchObject({ ok: true, removed: true });
   await page.reload();
   await expect(page.getByRole("heading", { name: "Connect", exact: true })).toBeVisible();
-  await evidence(page, testInfo, "github-disconnected");
 
   expect(await logs()).not.toContain(TOKEN);
 });

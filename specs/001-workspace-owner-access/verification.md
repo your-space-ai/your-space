@@ -63,8 +63,9 @@ through `YS_E2E_COMPOSE`.
   Compose stack, including `docker compose restart`, `down`/`up` recreation, a stopped database,
   and a stopped server.
 
-Screenshots of each story step in each browser are in Argos, which CircleCI's `e2e` job uploads
-them to, and that job's `playwright-report` artifact holds a video of every journey.
+When this was verified, CI uploaded a screenshot of each story step to Argos and kept a video of
+every journey. CI does neither now: it keeps a failed journey's screenshot and error context, and a
+local run with `YS_E2E_EVIDENCE=1` records the videos.
 
 ## Each Setup Opens Only Its Own Ports
 

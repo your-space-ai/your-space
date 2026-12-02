@@ -51,8 +51,8 @@ which Mintlify doesn't publish. Check changes with `npx mint@4 validate` and
 Write pull request descriptions with the [template](.github/pull_request_template.md). Its visible
 part answers three questions in a minute: what the PR changes and why (Summary), where to look
 (Review focus), and what the reviewer must decide (Decisions needed). Keep it to about a screen.
-Everything else goes in collapsed sections, and a section that doesn't apply is left out. CI, code
-review and visual evidence show in the PR's checks, so the description doesn't repeat them. Keep
+Everything else goes in collapsed sections, and a section that doesn't apply is left out. CI and code
+review show in the PR's checks, so the description doesn't repeat them. Keep
 the description current as the PR changes rather than appending history.
 
 For local checks and hosted CI behavior, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
@@ -64,9 +64,8 @@ A maintainer may need to approve a fork's workflow run; contributors need no pro
 The **Browser tests** workflow skips drafts and starts when a pull request is marked ready.
 CodeRabbit reviews drafts and pull requests against any base branch. CI configuration and
 documentation changes can skip product checks according to the workflow's path filters; check the
-current configuration and logs for the exact head. Argos receives selected synthetic Chromium
-screenshots only when configured and when the browser job runs. Use a local evidence run for HTML
-reports and video. See CONTRIBUTING.md for skip conditions and the contributor CI guide for required checks.
+current configuration and logs for the exact head. CI keeps a failed journey's screenshot and error
+context, and compares no screenshots. Use a local evidence run for HTML reports and video. See CONTRIBUTING.md for skip conditions and the contributor CI guide for required checks.
 
 ## Comments, documentation and pull request text
 - Write complete sentences with a subject and a verb. Don't write fragments, and don't drop the subject from the start of a sentence, as in "Used only on main."

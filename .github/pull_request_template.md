@@ -49,7 +49,7 @@ doesn't apply. See AGENTS.md.
 <summary>Checks</summary>
 
 <!-- Checks run outside CI, each with its command and result, on which commit; what wasn't run, and
-why. CI, code review and Argos results show in the PR's checks, so don't repeat them here. -->
+why. CI and code review results show in the PR's checks, so don't repeat them here. -->
 
 </details>
 

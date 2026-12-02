@@ -4,7 +4,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { evidence } from "./helpers/evidence.ts";
 import { compose, createOwner, resetStack, up } from "./helpers/stack.ts";
 import { PASSWORD, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -16,7 +15,7 @@ test.beforeAll(async () => {
   await resetStack();
 });
 
-test("sign in, sign out, and a replayed session is refused", async ({ page, context }, testInfo) => {
+test("sign in, sign out, and a replayed session is refused", async ({ page, context }) => {
   const { url } = await createOwner(USERNAME, "Sam Rivera");
   await setPassword(page, url);
 
@@ -24,12 +23,10 @@ test("sign in, sign out, and a replayed session is refused", async ({ page, cont
   await signIn(page, USERNAME, "not the right password");
   await expect(page.getByRole("alert")).toHaveText("That username and password don't match.");
   await expect(page).toHaveURL(/\/sign-in/);
-  await evidence(page, testInfo, "us2-1-wrong-password");
 
   // The right password opens the workspace.
   await signIn(page, USERNAME);
   await expect(page.getByRole("heading", { name: "Sam Rivera's space" })).toBeVisible();
-  await evidence(page, testInfo, "us2-2-home");
 
   // The session cookie is host-only and HttpOnly, so it is never sent to another host, including
   // the subdomains where apps live (FR-021; journey 002, FR-014).
@@ -95,7 +92,7 @@ test("sign in, sign out, and a replayed session is refused", async ({ page, cont
   expect(workspaces.status()).toBe(401);
 });
 
-test("repeated failures are limited and the page says so", async ({ page }, testInfo) => {
+test("repeated failures are limited and the page says so", async ({ page }) => {
   await page.waitForTimeout(11_000);
   await page.goto("/sign-in");
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -105,7 +102,6 @@ test("repeated failures are limited and the page says so", async ({ page }, test
   await signIn(page, USERNAME, PASSWORD);
   await expect(page.getByRole("alert")).toHaveText("Too many sign-in attempts. Wait a few seconds, then try again.");
   await expect(page).toHaveURL(/\/sign-in/);
-  await evidence(page, testInfo, "us2-3-rate-limited");
 
   // After the window passes, the right password works again.
   await page.waitForTimeout(11_000);
@@ -113,7 +109,7 @@ test("repeated failures are limited and the page says so", async ({ page }, test
   await expect(page.getByRole("heading", { name: "Sam Rivera's space" })).toBeVisible();
 });
 
-test("a stopped server shows that it can't be reached, not an empty workspace", async ({ page }, testInfo) => {
+test("a stopped server shows that it can't be reached, not an empty workspace", async ({ page }) => {
   await signIn(page, USERNAME);
   await expect(page.getByRole("heading", { name: "Sam Rivera's space" })).toBeVisible();
 
@@ -131,7 +127,6 @@ test("a stopped server shows that it can't be reached, not an empty workspace", 
     await expect(page.getByText("Sam Rivera's space")).toHaveCount(0);
     await expect(page.getByText("Nothing is in this workspace yet.")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Your Space has no owner yet" })).toHaveCount(0);
-    await evidence(page, testInfo, "us2-4-server-unreachable");
 
     await page.goto("/sign-in");
     await expect(page.getByRole("heading", { name: "Can't reach Your Space" })).toBeVisible();
