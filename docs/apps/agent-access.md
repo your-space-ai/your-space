@@ -49,7 +49,7 @@ A call returns the app's JSON response under `result`, unchanged, up to 256 KiB.
 
 | Outcome | Meaning |
 | --- | --- |
-| `succeeded` | The app accepted the call. For a read, its response was passed on. For a write, the app made the write, and its response was passed on unless Your Space withheld it. |
+| `succeeded` | The app answered with a success status other than `202 Accepted`. For a read, its response was passed on. For a write, the app made the write, and its response was passed on unless Your Space withheld it. |
 | `refused` | The app answered with a 4xx status, for example because the key is wrong or can't read that record. |
 | `unknown` | The app didn't answer usably, or Your Space withheld a read's response: it wasn't JSON, was larger than 256 KiB, or contained an app key saved for this app. |
 | `stale` | The key was replaced or removed, the agent's own key stopped working, or you turned a write's permission back to Read only, before the call was sent. |
@@ -60,7 +60,7 @@ A call returns the app's JSON response under `result`, unchanged, up to 256 KiB.
 Your Space passes an app's response to the agent only when it is JSON, is at most 256 KiB, and contains none of the API keys saved for that app. Otherwise it withholds the response, and the agent gets no `result`.
 
 - A read whose response is withheld is `unknown`, because the agent got nothing from it.
-- A write the app accepted is still `succeeded`, because the app has already made it. For example, an agent creates a note and the app answers with a page of HTML where Your Space expects JSON. The note exists, so Your Space reports `succeeded` without a `result`. Reporting it as failed would invite the agent to create the note a second time.
+- A write the app answered with a success status other than `202 Accepted` is still `succeeded`, because the app has already made it. A `202 Accepted` only says the app queued the write, so that outcome is `unknown`. For example, an agent creates a note and the app answers with a page of HTML where Your Space expects JSON. The note exists, so Your Space reports `succeeded` without a `result`. Reporting it as failed would invite the agent to create the note a second time.
 
 ### When a call is refused
 

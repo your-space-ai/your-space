@@ -20,8 +20,10 @@ export interface Agent {
   name: string;
   disabled: boolean;
   keys: { id: string; revoked: boolean }[];
-  /** The installations this agent has an app key saved for, and whether it may write to each. */
-  apps: { id: string; writes: AppWrites }[];
+  /** The installations this agent has an app key saved for. */
+  apps: string[];
+  /** What the agent may do in each of those installations, by installation ID. */
+  access: Record<string, AppWrites>;
 }
 
 export interface ActivityEntry {

@@ -36,7 +36,7 @@ All paths are relative to the configured workspace origin. Owner routes require 
 
 | Method and path | Input | Result |
 | --- | --- | --- |
-| GET `/api/agents/dashboard` | | `agents`: each with its ID, name, disabled flag, agent key IDs and status, and `apps`, the installations it has an app key for, each as `{id, writes}`. `installations`: each installed app whose kit declares agent access, with ID, name, title, kit source and `api`; `api` is absent when the stored kit is in the removed roles and routes form. The first page of activity. |
+| GET `/api/agents/dashboard` | | `agents`: each with its ID, name, disabled flag, agent key IDs and status, `apps`, the IDs of the installations it has an app key for, and `access`, which gives `writes` for each of those IDs. `installations`: each installed app whose kit declares agent access, with ID, name, title, kit source and `api`; `api` is absent when the stored kit is in the removed roles and routes form. The first page of activity. |
 | POST `/api/agents` | `{name}` | New agent ID and name. It starts with no agent keys and no app keys. |
 | PATCH `/api/agents/:id` | `{name}` or `{disabled:true}` | Rename or disable the identity. Disabling revokes all of its agent keys and removes its app keys. |
 | POST `/api/agents/:id/keys` | `{}` | `{id,key}`. Store the clear agent key now. |

@@ -139,8 +139,8 @@ it("keeps a saved key read only until the owner lets the agent write, per agent 
   expect((await write("POST", "/items", {})).status).toBe("succeeded");
   expect((await write("POST", "/items", {}, other.verifier)).status).toBe("denied");
   expect(sentHeaders()).toEqual([{ Authorization: "Bearer " + secret }]);
-  const seen = (await transaction(t.db, (c) => dashboard(c, owner))).agents.map((a) => [a.name, a.apps]);
-  expect(seen).toEqual([["Observer", [{ id: installation, writes: "none" }]], ["Test", [{ id: installation, writes: "allow" }]]]);
+  const seen = (await transaction(t.db, (c) => dashboard(c, owner))).agents.map((a) => [a.name, a.apps, a.access]);
+  expect(seen).toEqual([["Observer", [installation], { [installation]: "none" }], ["Test", [installation], { [installation]: "allow" }]]);
 
   // The setting isn't a new key, so receipts stay readable. A replacement key keeps the setting.
   const done = await read();
@@ -451,7 +451,7 @@ it("removes a disabled agent's app keys and moves the others to a replacement da
   expect(decrypt(next, rows[0].key)).toBe(secret);
   expect(await requestOutcome(t.db, verifier, receipt.id, next)).toEqual(receipt);
   const overview = await transaction(t.db, (c) => dashboard(c, owner));
-  expect(overview.agents.map((a) => [a.name, a.apps])).toEqual([["Other", []], ["Test", [{ id: installation, writes: "none" }]]]);
+  expect(overview.agents.map((a) => [a.name, a.apps, a.access])).toEqual([["Other", [], {}], ["Test", [installation], { [installation]: "none" }]]);
 });
 
 it("keeps owner cookies and agent keys on separate authority paths", async () => {
@@ -536,7 +536,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     const overview = await (await server.request("/api/agents/dashboard", { headers: { cookie } })).text();
     expect(overview).not.toContain(token);
     expect(overview).not.toContain(secret);
-    expect(JSON.parse(overview)).toMatchObject({ agents: [{ id: agent, apps: [{ id: installation, writes: "allow" }] }], installations: [{ id: installation, api: "/items" }] });
+    expect(JSON.parse(overview)).toMatchObject({ agents: [{ id: agent, apps: [installation], access: { [installation]: "allow" } }], installations: [{ id: installation, api: "/items" }] });
     const cleared = await server.request(appKey, { method: "PUT", headers: { cookie }, body: JSON.stringify({ key: null }) });
     expect(await cleared.json()).toEqual({ access: false });
     expect((await call(bearer)).status).toBe(403);

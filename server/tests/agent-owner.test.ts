@@ -63,7 +63,7 @@ it("lets the owner issue and retire keys while keeping the dashboard free of sec
   const dashboard = await server.request("/api/agents/dashboard", { headers: { cookie } });
   expect(dashboard.status).toBe(200);
   const view = (await dashboard.json()) as { agents: { keys: { id: string; revoked: boolean }[] }[] };
-  expect(view.agents).toEqual([{ id, name: "Researcher", disabled: false, apps: [], keys: expect.any(Array) }]);
+  expect(view.agents).toEqual([{ id, name: "Researcher", disabled: false, apps: [], access: {}, keys: expect.any(Array) }]);
   expect(view.agents[0]!.keys).toHaveLength(2);
   expect(view.agents[0]!.keys).toEqual(expect.arrayContaining([{ id: first.id, revoked: true }, { id: next.id, revoked: true }]));
   expect((await change(agent, "PATCH", { disabled: true })).status).toBe(200);
@@ -103,7 +103,7 @@ it("saves an app key for one agent, shows only that it has one, and clears it", 
   expect(await saved.json()).toEqual({ access: true });
   const after = await view();
   expect(after).not.toContain(secret);
-  expect(JSON.parse(after)).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [{ id: install, writes: "none" }] }] });
+  expect(JSON.parse(after)).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [install], access: { [install]: "none" } }] });
   expect(await (await change(path, "PUT", { key: null })).json()).toEqual({ access: false });
   expect(JSON.parse(await view())).toMatchObject({ agents: [{ id: other, apps: [] }, { id, apps: [] }] });
   // A disabled agent takes no key.

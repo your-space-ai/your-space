@@ -28,14 +28,15 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
   const action = useAgentAction();
   const [key, setKey] = useState("");
   const [picked, setPicked] = useState<AppWrites>();
-  const saved = agent.apps.find((entry) => entry.id === app.id);
-  const writes = picked ?? saved?.writes ?? "none";
+  // The answer the server has, or nothing when this agent has no access to the app.
+  const saved = agent.apps.includes(app.id) ? (agent.access[app.id] ?? "none") : undefined;
+  const writes = picked ?? saved ?? "none";
   const title = app.title || app.name;
   const path = agentPath + "/" + encodeURIComponent(agent.id) + "/apps/" + encodeURIComponent(app.id);
   return (
     <details className="agent-details">
       <summary>
-        {title} · {saved ? WRITES.find(([value]) => value === saved.writes)?.[1] : app.api ? "No access" : "Not available"}
+        {title} · {saved ? WRITES.find(([value]) => value === saved)?.[1] : app.api ? "No access" : "Not available"}
       </summary>
       {app.api ? (
         <form
@@ -80,7 +81,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
                   type="radio"
                   name={"writes-" + agent.id + "-" + app.id}
                   checked={writes === value}
-                  onChange={() => setPicked(value)}
+                  onChange={() => setPicked(value === (saved ?? "none") ? undefined : value)}
                 />{" "}
                 {label}
               </label>
@@ -92,7 +93,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
             </p>
           )}
           <div className="actions">
-            <button disabled={action.busy || !(key || (saved && writes !== saved.writes))}>Save</button>
+            <button disabled={action.busy || !(key || (saved && writes !== saved))}>Save</button>
             {saved && (
               <button
                 className="danger-outline"

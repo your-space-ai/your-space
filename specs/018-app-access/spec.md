@@ -10,8 +10,8 @@
 on 2026-11-29 (decisions 13 and 14), with one app key per agent per app and route-based access
 removed. On 2026-11-30 and 2026-12-01 the owner settled how writes are allowed, what a refusal says
 and what Your Space records about a call (decisions 15 to 22). Decision 15 supersedes decisions 4 and
-6. Reads are delivered, and so are writes under Read only or Read and write without asking, and
-refusals that say who stopped a call. The answers that ask the owner first and the changes to what
+6. Reads are delivered, and so are blocking a write under Read only, sending a write under Read and
+write without asking, and refusals that say who stopped a call. The answers that ask the owner first and the changes to what
 is recorded are specified here and not yet built. The owner confirmed the last open points of
 decisions 20 to 22 on 2026-12-02.
 

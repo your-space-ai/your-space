@@ -104,7 +104,8 @@ export async function dashboard(client: pg.PoolClient, owner: string) {
     await client.query(
       `select a.id,a.name,a.disabled,
     coalesce((select json_agg(json_build_object('id',k.id,'revoked',k.revoked)) from agent_key k where k.agent_id=a.id),'[]') as keys,
-    coalesce((select json_agg(json_build_object('id',p.app_id,'writes',p.writes)) from agent_app_key p where p.agent_id=a.id),'[]') as apps
+    coalesce((select json_agg(p.app_id) from agent_app_key p where p.agent_id=a.id),'[]') as apps,
+    coalesce((select json_object_agg(p.app_id,p.writes) from agent_app_key p where p.agent_id=a.id),'{}') as access
     from external_agent a where owner_id=$1 order by name,id`,
       [owner],
     )
