@@ -177,6 +177,63 @@ can't name external volumes or host folders. A knowledge base is the one shared 
 mount, and only Your Space adds the mount. Removing an app, and deleting its data, never deletes a
 knowledge base. [Journey 014](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
 
+**Owner decisions, 2026-12-01 and 2026-12-02.** The owner reviewed journey 014's specification piece
+by piece before any build. The decisions below change the entries that follow, which are kept as
+the record of what was decided earlier. Each names what it supersedes. The owner confirmed that the
+ten decisions of the specification's first list hold.
+
+- **An install gives no knowledge base (2026-12-01).** The owner adds knowledge bases on the app's
+  page ("on the app page afterwards is fine"). This supersedes picking them in the install review
+  (2026-11-25, above).
+- **The kit says which services get the folders (2026-12-01).** The owner: "kit should define where
+  the kb becomes available." The kit's `knowledge` takes an optional `services` mapping of a service
+  to its path, so a background worker can get the folders too. The one-line form still means the
+  interface service. Changing an app's knowledge bases recreates the listed services, and the check
+  that finishes a change after a restart compares mounts by service. This supersedes mounting in the
+  interface service only (2026-11-25, above).
+- **Sync behaviour is rclone's (2026-12-02).** The owner: "basically everything that involves the
+  sync behavior with gdrive should be handled by rclone, we are not making it the responsibility of
+  your space to manage it. your space just manages the rclone instance to keep the cloud drive
+  synced with your space." Your Space runs one rclone for each synced knowledge base, gives it the
+  sign-in and the folder, starts a sync on a timer and on Sync now, shows rclone's own result, and
+  offers Resync and Disconnect. This supersedes Your Space's own resync after an interrupted run and
+  the recording of each run (**Stopping and recovery**, 2026-11-26, below), **Apply these
+  deletions** with its dry run (**Smaller cases**, 2026-11-26, below), and the marker files, the
+  backup folder and the lists of conflicts and backups that journey 014's earlier draft described.
+  The specification lists each piece taken out and what the owner loses. Three of them touch the
+  owner's files and await the owner's confirmation with the revised specification. They are the
+  marker files, a way to push a large deletion through, and the backup folder.
+- **The sync containers are Your Space's own (2026-12-01).** The owner: "should just go through the
+  your space network or similar perms? cause its owned by your space, not a third party app". They
+  share one ordinary network and reach the remote straight out through the engine. No app is on
+  that network, and a sync container listens on no network port. This supersedes reaching Google
+  only through a proxy of their own (2026-11-27, below). What is given up is the limit on where
+  rclone can connect.
+- **The Google sign-in (2026-12-01).** The owner's own Web application client, with the standard
+  authorization code flow, a single-use `state` and PKCE ("lets go with the PKCE approach"). On a
+  local install the redirect is the loopback address, since Google refuses `space.localhost`, and
+  Your Space's Caddy already forwards that address. The sign-in opens in the system browser. One
+  started in an ordinary browser must return in the same owner session, and one started in the Mac
+  app may finish on the `state` and PKCE alone ("split is fine"). The page shows which Google
+  account is connected, and nothing syncs until the owner gives a folder. One Google account serves
+  the installation.
+- **Named dependencies (2026-12-01).** *A remote folder* is the concept, and rclone with Google
+  Drive is its first adapter, pinned by digest ("yes rclone will be a clear dependency here"). *A
+  remote account sign-in* is the concept, and Google through `google-auth-library` is its first
+  adapter, pinned to an exact version ("yes lets just use google-auth-library to achieve this
+  functionality"). It replaces the hand-written sign-in code of the closed build.
+- **A stopped app is stopped again (2026-12-01).** After deleting a knowledge base has started a
+  stopped app to release the volume, Your Space stops that app again. This adds to **Taking a
+  knowledge base away finishes after a restart** (2026-11-26, below).
+- **Files between apps stay as they are (2026-12-02).** A file keeps the owner and permissions of
+  the app that made it, so another app running as another user may not be able to change it. The
+  owner: "ok lets leave as is for now and address if it becomes an issue". Making every file belong
+  to Your Space between apps too is later direction.
+- **No third-party app is named (2026-12-02).** The specification names no app the project has no
+  relationship with, and the demo with a note-taking app is not part of the journey.
+
+**Earlier decisions (2026-11-25 to 2026-11-28).**
+
 - **Local and synced.** A local knowledge base is only the volume. A synced one adds a two-way sync
   with a remote folder: `rclone bisync` against the local volume, about once a minute for each
   knowledge base, run by a long-running container of stock `rclone rcd` of its own, with only two
