@@ -194,7 +194,10 @@ the review changed a detail, the bullet says so with the date.
 - **Deleting a knowledge base.** Deleting applies again every app whose containers mount it, running
   or not, since Docker keeps a volume that any container mounts. A stopped app is started without
   it, and then stopped again (2026-12-01). When an app can't be applied without it, nothing is
-  deleted, that app keeps it, and the refusal names the app.
+  deleted, that app keeps it, and the refusal names the app. When Your Space stops before a
+  deletion ends, the knowledge base and its files remain, the check after a restart finishes taking
+  it from the apps that lost their grant, and the owner deletes it again. No pending deletion is
+  saved.
 - **Finishing after a restart (2026-11-26).** When Your Space stops or restarts before an apply
   ends, it finishes the change once it is back. Each time it checks its apps, at start once the
   runtime manager answers and about every 15 seconds after, it compares what the runtime manager
@@ -204,8 +207,11 @@ the review changed a detail, the bullet says so with the date.
     stopped, mounts a knowledge base the app isn't given. It is applied again, with only its
     grants, until it no longer mounts it.
   - A running app mounts too little when a listed service has a running container that lacks a
-    knowledge base the app is given. It is applied again the same way, until it mounts it. A listed
-    service with no container doesn't count as missing.
+    knowledge base the app is given, or when a listed service that the app's file starts has no
+    container at all. It is applied again the same way, until every such service mounts it. An
+    apply gives every service the file starts a container, also one that runs once and exits, so a
+    missing container means an apply was interrupted. The runtime manager reports which services
+    the file starts. A listed service the file doesn't start is not counted.
   - An app the owner asked to remove, whose removal didn't finish, is removed instead.
   - An apply that fails is tried again later, after a minute, then twice as long each time, up to
     an hour.
@@ -339,7 +345,11 @@ The quotations are copied from the RFC texts at `https://www.rfc-editor.org/rfc/
 - **What the page shows.** When the knowledge base last synced, and the result of the last run with
   rclone's own message. Your Space keeps only that last result.
 - **Resync.** The page always offers **Resync**, rclone's own recovery action. It copies both ways
-  and deletes nothing, so a file deleted on one side comes back from the other.
+  and removes no file from either side, so a file deleted on one side comes back from the other.
+  Where both sides have different copies of a file, the newer copy replaces the older one, and no
+  conflict copy is made. Your Space keeps no copy of a local file replaced this way. Drive keeps a
+  replaced Drive file in its own version history. The page says this before the owner chooses
+  **Resync**.
 - **Disconnect (2026-12-02).** Disconnecting stops and removes that knowledge base's rclone and its
   working files and forgets the folder. The local files and the Drive folder stay as they are.
   Forgetting the Google sign-in is a separate action, since one sign-in serves every knowledge base.
@@ -392,7 +402,7 @@ confirms each option in Your Space's container.
 | A run stops when one side is empty. | none, built in | [--resync](https://rclone.org/bisync/#resync) |
 | A file changed on both sides is kept twice. The knowledge base's copy keeps its name, and Drive's copy is renamed with `.conflict1`, on both sides. | `--conflict-resolve path2` | [--conflict-resolve](https://rclone.org/bisync/#conflict-resolve) |
 | A run that stopped or was interrupted is retried or recovered at the next run, and a lock left behind expires. | `--resilient --recover --max-lock 2m` | [--resilient](https://rclone.org/bisync/#resilient), [--recover](https://rclone.org/bisync/#recover), [--max-lock](https://rclone.org/bisync/#max-lock) |
-| The first sync and **Resync** copy both ways and delete nothing. Where both sides have a file, the newer copy wins. | `--resync-mode newer` | [--resync-mode](https://rclone.org/bisync/#resync-mode) |
+| The first sync and **Resync** copy both ways and remove no file from either side. Where both sides have different copies of a file, the newer copy replaces the older one. | `--resync-mode newer` | [--resync-mode](https://rclone.org/bisync/#resync-mode) |
 | Links are skipped in both directions, and rclone never writes through one. | the local backend's `links` option and one exclude rule, `*.rclonelink` | [local backend](https://rclone.org/local/#symlinks-junction-points) |
 | A sync covers exactly the chosen folder. Google Docs, Sheets and Slides, and Drive shortcuts, are skipped. | the Drive remote's `root_folder_id`, `skip_gdocs` and `skip_shortcuts` | [Drive](https://rclone.org/drive/) |
 | Empty folders sync too. | `--create-empty-src-dirs` | [empty directories](https://rclone.org/bisync/#empty-directories) |
@@ -402,6 +412,10 @@ confirms each option in Your Space's container.
 
 - **The conflict option is the one departure from a default.** By default rclone renames both
   copies, so a file an app points to would lose its name.
+- **Links.** A link in a knowledge base stays where it is and doesn't reach Drive. When Drive has a
+  file with the same name as a local link, the sync replaces the link with that file and leaves the
+  link's target alone. The guide says so, and says to keep Drive folders and local links to folders
+  at different paths.
 - **When rclone asks for a resync.** Some errors make bisync refuse further runs until a resync.
   The page then shows rclone's message, and the owner chooses **Resync**.
 - **Deleting most of a knowledge base.** A run stops when over half the files were deleted on one
@@ -480,12 +494,15 @@ Local knowledge bases.
 - Remove an app and delete its data. Its knowledge bases and their files remain.
 - Delete a knowledge base. It leaves the apps that had it, or whose containers still mount it. A
   stopped app is started without it and is stopped again. When an app can't be applied without it,
-  nothing is deleted, that app keeps it, and the refusal names the app.
+  nothing is deleted, that app keeps it, and the refusal names the app. Stop Your Space before a
+  deletion ends and start it again. The knowledge base and its files remain, and deleting it again
+  works.
 - Take a knowledge base from a running app, and stop the runtime manager and the server before the
   apply ends. The app's container still mounts it and has no grant for it. Start them again. Once
   Your Space is back, the app's container no longer mounts it. A stopped app isn't started for it.
   Give a running app a knowledge base the same way. Once Your Space is back, every listed service's
-  container mounts it, and `knowledge.granted` is recorded once.
+  container mounts it, also a listed service whose container the interrupted apply had removed, and
+  `knowledge.granted` is recorded once.
 
 The Google sign-in, against a stand-in for Google that the tests run.
 
@@ -507,7 +524,8 @@ Space's side. They don't test rclone's own behaviour again.
   makes a folder and a file only it can read in a synced knowledge base. Both reach the fixture
   remote, and the app can still edit a file the sync wrote.
 - Delete over half the files on one side. The run stops, the page shows rclone's message, and
-  nothing is deleted on the other side. **Resync** brings the files back.
+  nothing is deleted on the other side. **Resync** brings the files back. The page says, before
+  the owner chooses it, that the newer of two different copies replaces the older.
 - Two synced knowledge bases sync through containers of their own, each mounting only its own
   knowledge base, working files and socket's folder, on the sync network, with no published port.
 - The token is in no file in the sync containers' volumes, and in no container's environment or
