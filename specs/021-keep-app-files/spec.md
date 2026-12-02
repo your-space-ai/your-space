@@ -253,8 +253,9 @@ only copy, so nothing deletes it, also when Compose failed before it created the
 folder is then kept and the app is Failed, as after any failed apply, and the next apply attaches
 the same volume.
 
-**Interruption.** When Your Space starts and finds a pending folder, it looks for the container
-whose ID the job recorded. Only when that container still exists does it undo the steps as a
+**Interruption.** When Your Space starts and finds a pending folder, it first waits until the
+runtime manager runs no apply for the app, because an apply that outlived the server may still be
+removing the old container. It then looks for the container whose ID the job recorded. Only when that container still exists does it undo the steps as a
 failure does. In every other case, which includes the moment when Compose has removed the old
 container and not yet named the new one, it keeps the volume, marks the folder kept and applies the
 app. In both cases it first removes every temporary container and then every snapshot whose job
