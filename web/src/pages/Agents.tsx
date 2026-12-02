@@ -257,11 +257,16 @@ function Limits({ data }: { data: AgentDashboard }) {
         onSubmit={(event) => {
           event.preventDefault();
           void action.run(async () => {
-            await api("PUT", agentPath + "/limits", {
-              activityDays: days === "null" ? null : Number(days),
-              seenActivityDays: picked ? picked.seen : data.limits.activityDays,
-            });
-            setPicked(undefined);
+            // The pick is dropped whether or not the save went through. After a refusal the form then
+            // shows the limit that is saved now, for the owner to check and pick again.
+            try {
+              await api("PUT", agentPath + "/limits", {
+                activityDays: days === "null" ? null : Number(days),
+                seenActivityDays: picked ? picked.seen : data.limits.activityDays,
+              });
+            } finally {
+              setPicked(undefined);
+            }
           }, "Saved.");
         }}
       >
