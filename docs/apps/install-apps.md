@@ -310,7 +310,8 @@ every other name "no such name" without sending it anywhere. An app that checks 
 it fetches it, as a podcast app does with a feed, needs this to use an approved host. Removing a host
 stops the app from reaching it at once and from looking it up again. A lookup of a host you haven't
 approved shows as an access request too, so you see the host even when the app never got as far as
-asking for it. An app installed before Your Space had lookups gets them the next time it restarts.
+asking for it. An app installed before Your Space had lookups gets them the next time it restarts,
+and until then its page says the app needs a restart and offers it.
 
 The lookup service sits on a second private network that Your Space adds to each app, in a small
 address range taken from `10.201.0.0/16`. That range never appears on this machine's own network, so

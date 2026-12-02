@@ -326,6 +326,50 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   expect(direct.split("\n")).toEqual(["blocked", "blocked"]);
 });
 
+test("an app installed before lookups says so, and restarting it turns them on", async ({ page }, testInfo) => {
+  await asOwner(page);
+  await page.goto("/apps/probe");
+  const note = page.getByTestId("lookups-off");
+  // An app that has its lookup service shows no note.
+  await expect(page.getByRole("heading", { name: "Outbound access" })).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // Without the lookup service, the app is as one installed before Your Space answered lookups.
+  await docker(["rm", "-f", "ys-probe-ys-dns-1"]);
+  await expect(async () => {
+    await page.reload();
+    await expect(note).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  // The note says only that the app needs a restart. The reason is behind the icon beside it, which
+  // opens on a click or a tap, and with the keyboard.
+  await expect(note.locator("p")).toContainText("probe needs a restart.");
+  await expect(note).not.toContainText("lookups");
+  const why = note.getByRole("button", { name: "Why probe needs a restart" });
+  const detail = note.getByRole("tooltip", { includeHidden: true });
+  await expect(detail).toBeHidden();
+  await why.focus();
+  await page.keyboard.press("Enter");
+  await expect(detail).toBeVisible();
+  await expect(detail).toHaveText("probe was installed before Your Space let apps look up their approved hosts. A restart turns that on, and probe keeps its data.");
+  await expect(why).toHaveAttribute("aria-expanded", "true");
+  await note.scrollIntoViewIfNeeded();
+  await evidence(page, testInfo, "020-lookups-off");
+  // Escape hides it, though the focus is still on the icon.
+  await page.keyboard.press("Escape");
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+  await expect(detail).toBeHidden();
+  await note.getByRole("button", { name: "Restart probe" }).click();
+  await waitForJob(page);
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Outbound access" })).toBeVisible();
+    await expect(note).toHaveCount(0, { timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  expect(await inspect("ys-probe-ys-dns-1", "{{.State.Running}}")).toBe("true");
+  await expect(async () => {
+    expect(await inApp("ys-probe-web-1", "nslookup example.com 2>&1")).toMatch(ANSWERED);
+  }).toPass({ timeout: 30_000 });
+});
+
 test("the owner sees each service, its logs and limits, and the engine", async ({ page }) => {
   await asOwner(page);
   await page.goto("/apps/whoami");
