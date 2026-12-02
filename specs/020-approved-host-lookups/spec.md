@@ -109,41 +109,41 @@ Checked against `main` at `302986a` (2026-11-30). `main` at `99eb4ee`, which the
 
 ## What Was Checked
 
-### PinePods on a disposable installation (2026-11-30)
+### An independent app on a disposable installation (2026-11-30)
 
 A new installation of the canary build `0.1.0-alpha.1.canary.20261130.34`, which is `main` at
-`302986a`, on Docker Engine 29.6.2 on Linux arm64, with synthetic accounts. PinePods 0.9.2 (image
-`madeofpendletonwool/pinepods:0.9.2`, with `postgres:18` and `valkey/valkey:8-alpine`) was installed
-with `install-app --kit -`. The kit's Compose file is PinePods' own Postgres Compose file at its
-0.9.2 commit with named volumes in place of its bind mounts and no published port. It was served
-from a local stand-in for GitHub, because publishing a kit was outside this check.
+`302986a`, on Docker Engine 29.6.2 on Linux arm64, with synthetic accounts. The app is an independent, self-hosted app that subscribes to feeds and
+downloads what they list. It runs as three services, the app itself, a database and a cache, and it
+was installed with `install-app --kit -`. The kit's Compose file is the app's own Compose file at a
+released version, with named volumes in place of its bind mounts and no published port. It was
+served from a local stand-in for GitHub, because publishing a kit was outside this check.
 
-PinePods guards its server-side fetches. Before it fetches a feed, an episode or a redirect target,
-it resolves the URL's host with the system resolver and refuses the URL when the lookup fails or any
-address is private (`rust-api/src/services/url_guard.rs` at 0.9.2). Its HTTP client then fetches the
-URL by name through the proxy settings Your Space gives it.
+The app guards its server-side fetches. Before it fetches a feed, an item or a redirect target, it
+resolves the URL's host with the system resolver and refuses the URL when the lookup fails or any
+address is private. Its HTTP client then fetches the URL by name through the proxy settings Your
+Space gives it. This was read in the app's source at the version installed.
 
 | Check | Result |
 | --- | --- |
-| Lookups inside the PinePods container | `db`, `valkey` and `ys-egress` resolve. `search.pinepods.online`, which the kit approved, and every other outside name fail with `SERVFAIL`. The same lookups inside `ys-egress` return public addresses. |
+| Lookups inside the app's container | The app's own service names and `ys-egress` resolve. A host the kit approved and every other outside name fail with `SERVFAIL`. The same lookups inside `ys-egress` return public addresses. |
 | A request through the proxy from the same container | An approved host returns 200 and an unapproved host is refused with 403, so the proxy works and only the lookup is missing. |
-| Adding a public feed whose host is not approved | PinePods answers 400 after five seconds with "Refused to fetch feed URL: could not resolve host 'feeds.npr.org'". The proxy's log has no line for the host, so no access request appears. |
+| Adding a public feed whose host is not approved | The app answers 400 after five seconds and says it refused the feed because it could not resolve the feed's host. The proxy's log has no line for the host, so no access request appears. |
 | The same feed on a second installation with the feed's hosts approved | The same 400 with the same message, and again nothing in the proxy's log. Approving the host changes nothing for this app today. |
-| The second installation with a throwaway CoreDNS 1.15.0 answering only the approved hosts, set as the PinePods container's resolver by hand, with the three service names pinned in its hosts file by hand | The feed is added and 355 episodes are imported. Downloading one episode follows three redirects and stores a 26 MB file. The proxy's log shows a tunnel for the feed's host and for each of the four hosts along the download. |
-| A second feed on a host that is not approved, with that responder in place | PinePods answers 400 at once with "could not resolve host 'feeds.simplecast.com' ... Name does not resolve". The responder's log has the refused name, and the proxy's log has no line for it. |
-| A host PinePods fetches without looking it up first (`npr.brightspotcdn.com`, not approved) | The responder's log has no lookup of it. The proxy refuses it and logs it, so it becomes an access request as it does today. |
-| The responder's memory while PinePods used it | About 10 MB. |
+| The second installation with a throwaway CoreDNS 1.15.0 answering only the approved hosts, set as the app container's resolver by hand, with the three service names pinned in its hosts file by hand | The feed is added and 355 items are imported. Downloading one item follows three redirects and stores a 26 MB file. The proxy's log shows a tunnel for the feed's host and for each of the four hosts along the download. |
+| A second feed on a host that is not approved, with that responder in place | The app answers 400 at once and says the host's name does not resolve. The responder's log has the refused name, and the proxy's log has no line for it. |
+| A host the app fetches without looking it up first, which was not approved | The responder's log has no lookup of it. The proxy refuses it and logs it, so it becomes an access request as it does today. |
+| The responder's memory while the app used it | About 10 MB. |
 
-Three things follow. The lookup is what stops PinePods, and answering it is enough for feeds and
+Three things follow. The lookup is what stops the app, and answering it is enough for feeds and
 downloads to work through the proxy unchanged. A host that is only looked up reaches the responder
-and never the proxy, which is the case decision 2 covers. One show named seven hosts, which are the
-feed's, the show artwork's, the episode artwork's and four along the download's redirects, and each
+and never the proxy, which is the case decision 2 covers. One feed named seven hosts, which are the
+feed's own, two for its pictures and four along the download's redirects, and each
 is a separate approval because approvals are exact names.
 
 The hand-set resolver in that check also showed why app services must keep Docker's resolver for
 service names. Asked directly, a responder on both networks answered `ys-egress` with its address
 on the egress network, which the app can't reach. [Section 4](#4-how-apps-use-it) avoids that. This
-first run pointed the PinePods container at a throwaway responder by hand. The
+first run pointed the app's container at a throwaway responder by hand. The
 [later run](#installed-apps-moved-to-the-second-network-2026-11-30) repeats it with the design
 itself.
 
@@ -179,7 +179,7 @@ the first four rows.
 ### Installed apps moved to the second network (2026-11-30)
 
 A new installation of the canary build `0.1.0-alpha.1.canary.20261130.35`, which is `main` at
-`99eb4ee`, on Docker Engine 29.6.2 on Linux arm64. PinePods 0.9.2 was installed as above with its
+`99eb4ee`, on Docker Engine 29.6.2 on Linux arm64. The same independent app was installed as above with its
 feed's hosts approved, and so was a fixture app with a one-time service that counts its runs in a
 volume and a web service that waits for it. Both were installed as `main` installs apps today. The
 change was then applied by hand, because no build of it exists. A script took the Compose file the
@@ -200,9 +200,9 @@ last one.
 | The apply, for both apps | Each app container is recreated once. The app's first network keeps its identity and its range, Your Space's Caddy keeps the same attachment to it and still reaches the app, and the proxy's container is not touched. |
 | The one-time service | Its definition's hash changes with the additions, so Compose alone would run it again. Left out as section 6 specifies, it stays finished and its counter stays at one, through that apply and a second one. |
 | A second apply | Nothing is recreated. |
-| PinePods with no hand-set resolver | Service names resolve to the first network, an approved feed host resolves to its real addresses, and a direct connection out fails. The feed is added, 355 episodes are imported, and one episode downloads as a 26 MB file through the four redirect hosts, each a tunnel in the proxy's log. |
-| A feed on a host that is not approved | PinePods answers 400 at once with "Name does not resolve". The refused name is in the responder's log and not in the proxy's. |
-| That host approved afterwards | Only the proxy and `ys-dns` are recreated, `ys-dns` keeps its address, the PinePods container is kept, and the feed is added. |
+| The independent app with no hand-set resolver | Service names resolve to the first network, an approved feed host resolves to its real addresses, and a direct connection out fails. The feed is added, 355 items are imported, and one item downloads as a 26 MB file through the four redirect hosts, each a tunnel in the proxy's log. |
+| A feed on a host that is not approved | The app answers 400 at once and says the name does not resolve. The refused name is in the responder's log and not in the proxy's. |
+| That host approved afterwards | Only the proxy and `ys-dns` are recreated, `ys-dns` keeps its address, the app's container is kept, and the feed is added. |
 | The responder's memory | About 8 MB of its own. `docker stats` read up to 31 MB of the 32 MB limit, because it counts cached file pages the kernel takes back when it needs them. The responder was never restarted or killed for memory. |
 | The `local` log driver with one file | Docker refuses to start the container, because that driver compresses rotated files and needs at least two. That is what stopped the script's first run. With two files it works. |
 
@@ -639,8 +639,8 @@ without a role counts as the app itself when Your Space decides whether the app 
   through the first apply after the change, the next ordinary apply, and an apply after the pool
   changed. The app's first network and Caddy's attachment to it are the same before and after. A real change to the one-time service's command
   runs it again.
-- **FR-014**: Acceptance repeats the PinePods check above on an installation built from `main`, with
-  the change applied by Your Space itself and not by hand. A feed on an approved host is added, an episode downloads, and an unapproved
+- **FR-014**: Acceptance repeats the check with an independent app above on an installation built from `main`, with
+  the change applied by Your Space itself and not by hand. A feed on an approved host is added, an item downloads, and an unapproved
   feed host shows up as an access request.
 - **FR-015**: The range comes from a pool the owner can change, overlaps no range of any network
   Docker has, and is kept for as long as the network lives and the range lies inside the pool. After
@@ -682,7 +682,7 @@ the other way. The next one starts only after the one before it has merged.
   runs finished migrations again. Its commits follow that order, so a reviewer can read the range
   choice, the adapted file, and the rule one after another.
 - **Leaves for later.** Reading refused lookups (pull request 2). Any new text on the app's page
-  (pull request 3). The Mac engine run and the PinePods acceptance (pull request 4).
+  (pull request 3). The Mac engine run and the acceptance with an independent app (pull request 4).
 - **Existing and new apps.** A new app gets lookups at install. An existing app is untouched until
   its next apply, which adds its second network, restarts its containers once and leaves its
   finished one-time services, its first network and Caddy's attachment alone.
@@ -727,11 +727,11 @@ the other way. The next one starts only after the one before it has merged.
 ### 4. Acceptance on a real app and a second engine
 
 - **Goal.** The journey is shown to work where it was needed, and the records say so.
-- **Includes.** The PinePods acceptance of FR-014 on an installation built from `main`. The
+- **Includes.** The acceptance of FR-014 on an installation built from `main`. The
   end-to-end check of FR-012 run once on a Mac engine. Any fix those runs turn up that belongs to
   this journey. The roadmap entry checked off with its evidence, this specification's status, and
   the release guide's check for the journey.
-- **Leaves for later.** A published PinePods kit, which belongs to whoever maintains kits.
+- **Leaves for later.** A published kit for the app used, which belongs to whoever maintains kits.
 - **Existing and new apps.** No change beyond any fix.
 - **Verified by.** The recorded runs themselves, with the commands and results in the pull request.
 - **Depends on.** Pull requests 1 to 3.
@@ -742,10 +742,8 @@ the other way. The next one starts only after the one before it has merged.
   `runtime/src/apps.ts` (image lookup, `up`, `finishedOnce()`, denied hosts) and
   `server/src/apps/service.ts` (`HOST`, `approve()`, `removeOutbound()`, `reconcile()`), and the
   2026-11-14 app network decisions in `docs/architecture/decisions.md`.
-- PinePods 0.9.2, commit `caed39613b6218161c9d11966aa63a1a94f63750`. Its address guard is
-  https://github.com/madeofpendletonwool/PinePods/blob/0.9.2/rust-api/src/services/url_guard.rs and
-  its Compose file is
-  https://github.com/madeofpendletonwool/PinePods/blob/0.9.2/deployment/docker/compose-files/docker-compose-postgres/docker-compose.yml
+- The source of the independent app used in the checks, read at the version installed, for how it
+  guards its fetches and for its Compose file.
 - Docker Engine 26.1 release notes, on forwarding to a DNS server inside an internal network, at
   https://docs.docker.com/engine/release-notes/26.1/ and https://github.com/moby/moby/pull/47832
 - The projects and documents under [Prior Art](#prior-art), each linked there at a pinned commit.
