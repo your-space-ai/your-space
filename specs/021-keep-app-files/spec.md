@@ -234,7 +234,8 @@ Docker fills a new, empty volume with the image's files at the folder. It never 
 running container wrote there, and those files are the ones the owner asked to keep. So when a
 folder is added to a running app, Your Space carries its files over in one job.
 
-1. The job records the folder in the app's record as pending and stops the service's container.
+1. The job records the folder in the app's record as pending, with the ID of the service's
+   container, and stops that container.
 2. The job snapshots the container with `docker commit`. The snapshot is an image that holds the
    image's files and everything the container wrote outside its volumes. It is labelled with the app
    and the job.
@@ -249,11 +250,12 @@ service as it was. Once the container is replaced, the volume holds the only cop
 deletes it. An apply that fails after that point leaves the folder kept and the app Failed, as any
 failed apply does, and the next apply attaches the same volume.
 
-**Interruption.** When Your Space starts and finds a pending folder, it looks at the service's
-container. If the container is still the old one, it undoes the steps as a failure does. If the
-container was replaced, it marks the folder kept. It deletes every snapshot whose job isn't
-running, found by the label. An app runs one job at a time, as today, so an update, a removal or a
-deletion waits for this job.
+**Interruption.** When Your Space starts and finds a pending folder, it looks for the container
+whose ID the job recorded. Only when that container still exists does it undo the steps as a
+failure does. In every other case, which includes the moment when Compose has removed the old
+container and not yet named the new one, it keeps the volume, marks the folder kept and applies the
+app. It deletes every snapshot whose job isn't running, found by the label. An app runs one job at
+a time, as today, so an update, a removal or a deletion waits for this job.
 
 **What it costs.** The service is down for the length of the job. The files exist twice for that
 time, once in the snapshot and once in the volume. The snapshot holds everything the container
