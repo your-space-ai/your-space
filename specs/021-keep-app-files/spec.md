@@ -38,7 +38,7 @@ app in place, which is specified in
 ## What the Owner Sees
 
 The app's page gains a section called **Kept files**. Its words are plain, and the info icon on each
-row shows the service, the folder's path and the volume's name.
+row, which is the web client's `MoreDetail`, shows the service, the folder's path and the volume's name.
 
 - **Kept.** One row for each place whose files survive. A row reads like "Settings, 2.1 MB, kept"
   when the kit gave the folder a label, and shows the folder's own name otherwise. The app's own
@@ -70,7 +70,7 @@ Docker, Compose or the surveyed platforms do the same ([prior art](#prior-art)).
 | --- | --- | --- | --- | --- |
 | 1 | Who decides what is kept? | Both. The kit lists folders to keep, and they are kept with no question. The owner adds folders on the app's page. See [section 1](#1-who-decides). | Kit only is less to build, and an owner whose kit misses a folder must edit a kit. Owner only makes every owner find folders the kit's author already knows. | Yes. Packaged-app platforms let the packager declare, and deployment platforms let the operator add a mount. |
 | 2 | What keeps a folder? | One Docker named volume for each kept folder, written into the app's Compose file by the adapter. See [section 2](#2-a-named-volume-for-each-kept-folder). | A folder of the machine mounted into the container is easier to back up by hand, and it breaks the rule that apps get no host folders. A saved image of the whole container keeps everything and freezes the app at that image. | Yes. Named volumes are Docker's own answer. |
-| 3 | How does the owner choose without knowing paths? | From a list of the folders the app has written to, which Docker reports. A path can also be typed under Advanced. See [section 3](#3-choosing-a-folder). | A typed path only is what other platforms offer and needs the owner to know the image. | The typed path is standard. The list is ours and uses one Docker call. |
+| 3 | How does the owner choose without knowing paths? | From a list of the folders the app has written to, which Docker reports. A path of a folder the container has can also be typed under Advanced. See [section 3](#3-choosing-a-folder). | A typed path only is what other platforms offer and needs the owner to know the image. | The typed path is standard. The list is ours and uses one Docker call. |
 | 4 | What happens to the files already there? | They are carried into the new volume. Your Space snapshots the stopped container and lets Docker fill the volume from the snapshot. See [section 4](#4-files-already-in-the-folder). | Keep from now on only, which needs no step of ours. The files the owner just asked to keep are then replaced by the image's at that restart. | No. The platforms read don't carry files over. Each call is Docker's own. |
 | 5 | Can a single file be kept? | No, in the first version. The owner keeps the folder that holds it. See [section 5](#5-single-files). | Mounting one file from a volume works on supported engines, and it broke an app that saves by replacing the file in a check here. | Folders only is what Docker's volumes offer. |
 | 6 | What about folders the image marks as data? | Leave them as Docker and Compose treat them, and show them. See [section 6](#6-folders-the-image-marks-as-data). | Turn them into named volumes on new installs, so that a reinstall gets them back. Apps installed earlier would need their files copied between volumes. | Leaving them is Compose's default. |
@@ -87,9 +87,13 @@ Checked against `main` at `64a222a` (2026-12-02).
 - **Everything else.** A file the app writes anywhere else lives in its container's writable layer.
   Compose discards that layer whenever it recreates the container.
 - **Recreation.** Every change runs an `apply` job, which runs `docker compose up -d` on the app's
-  stored file. Compose recreates a service whose definition changed, so a settings change, a
-  publish change, a limits change and a knowledge base change all discard those files. An approved
-  host recreates only the egress proxy. An update will recreate every service whose image changed.
+  stored file, and Compose recreates each service whose definition changed. A settings change and a
+  limits change recreate the app's services, and so does any change to what Your Space adds to every
+  service, as journey 020's first apply did. A host approval recreates only the egress proxy and the
+  lookup service, and a publish change recreates at most the app's Caddy unless the app's address
+  settings change with it. A knowledge base change will recreate the services that get the folders
+  (journey 014), and an update will recreate every service whose image or definition changed
+  (journey 019).
 - **Image-declared folders.** A path an image declares with `VOLUME` gets an anonymous volume.
   Compose carries it to the new container on recreation. `down()` in `runtime/src/apps.ts` deletes
   it when the app is removed, because no later container gets it back.
@@ -125,6 +129,9 @@ On Docker Engine 29.6.2 with Compose v5.2.0, Linux on ARM, with user namespace r
   another file over it failed with "Device or resource busy".
 - **Compose keeps image-declared folders.** A service recreated with a different image kept the same
   anonymous volume and its files.
+- **Compose warns about a volume it didn't create.** With the volume made by `docker volume create`,
+  Compose ran the service and warned that the volume "already exists but was not created by Docker
+  Compose". The job has to create the volume with Compose's own labels, or through Compose.
 - **Docker reports each volume's size.** `GET /system/df?type=volume` gave the size in bytes.
 
 ### What was not checked
@@ -183,8 +190,8 @@ needs the step in [section 4](#4-files-already-in-the-folder). The owner's choic
 missed a folder, without a new kit.
 
 **Compatibility.** `keep` is a new field of the kit format, in `kit: 1` and `kit: 2`. An earlier
-Your Space refuses a kit that has it as an unknown field, as it does for `knowledge`. A kit without
-it behaves as today.
+Your Space refuses a kit that has it as an unknown field, as it refuses every field it doesn't know.
+A kit without it behaves as today.
 
 ## 2. A Named Volume for Each Kept Folder
 
@@ -217,7 +224,9 @@ so it is empty right after the loss that makes an owner look for it. It also sho
 next to settings, and Your Space can't tell them apart.
 
 Under Advanced the owner can type a folder's path. That is the standard way, and it is the only way
-for a folder the app hasn't written to yet.
+for a folder that came with the image and that the app hasn't written to yet. Your Space refuses a
+typed path that the service's container doesn't have, because a volume on a folder that doesn't
+exist is owned by root ([section 4](#4-files-already-in-the-folder)).
 
 ## 4. Files Already in the Folder
 
@@ -243,8 +252,9 @@ as the container itself does, and it exists only during the job.
 filled once. It doesn't apply to host folders, which Your Space refuses. A volume on a folder the
 image doesn't have is owned by root, and a kit that keeps such a folder for an app that runs as
 another user gives the app a folder it can't write to. The kit's author keeps a folder the image
-has, or one above it. The snapshot avoids this for an owner's choice, because the folder exists in
-the snapshot with its owner.
+has, or one above it, and Your Space can't check this before the app first runs. The snapshot
+avoids it for an owner's choice, because Your Space keeps only a folder that exists in the
+container, and the snapshot holds that folder with its owner.
 
 The alternative keeps from now on only and tells the owner that the folder starts from the image's
 files. It needs no snapshot. An owner who chooses **Keep** on their settings then loses them at the
@@ -283,6 +293,8 @@ Your Space refuses a folder, from a kit or from the owner, in these cases.
   its temporary filesystems, another kept folder and the knowledge folders of journey 014. Those
   files are already kept or already managed.
 - The path names a file.
+- The owner's path doesn't exist in the service's container. A kit's path can't be checked before
+  the app first runs, so this refusal applies to the owner's choice only.
 - The service is one of Your Space's own, which are the egress proxy, the lookup service and a
   published app's Caddy.
 
@@ -391,7 +403,8 @@ The update rules above are built with whichever of the two journeys lands second
 4. **Given** a folder that came with the image, **When** the owner chooses **Keep**, **Then** the
    warning shows before anything changes.
 5. **Given** a refused path, **When** a kit lists it or the owner types it, **Then** Your Space
-   refuses it with the reason, and nothing changes.
+   refuses it with the reason, and nothing changes. A path the owner types that the container
+   doesn't have is refused the same way.
 6. **Given** a kept folder, **When** the owner removes the app and installs it again reusing its
    data, **Then** the folder and its files are back.
 7. **Given** a folder the owner keeps, **When** they stop keeping it, **Then** the app sees the
@@ -415,7 +428,9 @@ The update rules above are built with whichever of the two journeys lands second
   and each volume's size, with paths behind the info icon.
 - **FR-007**: Stopping detaches a folder and keeps its files until the owner deletes them after a
   confirmation. **Delete data** deletes every kept folder of the app.
-- **FR-008**: Keeping, stopping and deleting are recorded with the actual actor.
+- **FR-008**: Only the owner, signed in to Your Space, can keep a folder, stop keeping it or delete
+  its files, as with every other change to an app. An agent's key and the command line can't in
+  this version. Each of the three is recorded with the actual actor.
 - **FR-009**: Only the Docker adapter knows that a kept folder is a volume, a snapshot or a
   container change.
 - **FR-010**: The installation guide and the kit format document kept folders, what is not kept,
@@ -436,7 +451,9 @@ reinstall with its data.
 
 The **Not kept** list, the image-declared folders, **Keep**, the typed path, the warning, and the
 job that carries files over. The result is that the owner sees what a restart would discard and
-keeps a folder with the files in it.
+keeps a folder with the files in it. Because the carry-over was checked on one engine with user
+namespace remapping, this pull request also runs it on an engine without remapping, for an app that
+runs as a user other than root.
 
 ### 3. Stop keeping and delete
 
@@ -446,8 +463,7 @@ size and wording. The result is that the owner can undo a choice and free the sp
 ### 4. Acceptance on a fixture and a second engine
 
 A small fixture app of ours that saves its settings beside its program and runs as a user other
-than root, run through every scenario on an engine without user namespace remapping and on the Mac
-app's engine. The result is the evidence the first three pull requests leave open, recorded in this
+than root, run through every scenario on Docker Engine 28 and on the Mac app's engine. The result is the evidence the first three pull requests leave open, recorded in this
 specification.
 
 The update rules of [section 9](#9-updates) are built with whichever of this journey and journey 019

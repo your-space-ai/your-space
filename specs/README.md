@@ -60,6 +60,8 @@ Another specification replaced this one. It stays as the record of what was deci
 
 013 redesigns the dashboard that the other journeys use and supersedes 010's presentation and 012's view behavior. It also precedes the product release, delivered in the order its spec gives. (2026-11-23: the first alpha ships with only its theme format version 2; the rest follows in alpha.2.)
 
+021 builds on 002's named volumes, kept data and removal. It meets 019 where an update recreates containers, and the update rules for kept folders are built with whichever of the two lands second.
+
 The roadmap tracks [004 teams](../docs/roadmap.md#accounts-and-access), [006 lifecycle tooling](../docs/roadmap.md#workspace-and-hosting), [007 developer ecosystem](../docs/roadmap.md#apps-and-kits), [broader 008 desktop support](../docs/roadmap.md#dashboard-and-desktop) and [011's creator workflow](../docs/roadmap.md#custom-apps-and-sources) as later work. 015 brings back the GitHub connection, read only, for private installs, apart from 011's deferred creator workflow (2026-11-25). The existing specifications and their historical task records keep their original scope.
 
 ## Rules Every Spec Follows

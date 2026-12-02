@@ -106,7 +106,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   - [ ] An app installed from a kit that lists folders to keep still has their files after a restart with a change, a removal and a reinstall with its data. The app's page shows what is kept and its size.
   - [ ] The owner sees which folders a restart would discard and keeps one, with the files in it at that moment.
   - [ ] The owner stops keeping a folder and deletes its files.
-  - [ ] Acceptance with a fixture app that runs as a user other than root, on an engine without user namespace remapping and on the Mac app's engine.
+  - [ ] Acceptance with a fixture app that runs as a user other than root, on Docker Engine 28 and on the Mac app's engine.
 - [ ] **First packaged release.** Follow the documented install from a live upstream GitHub source through the server, open the independent app in each supported browser, and identify its supported agent actions. Include native Safari on macOS with the local app hostnames.
 
 <details>
