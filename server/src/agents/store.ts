@@ -16,6 +16,9 @@ export class AgencyError extends Error {
 export function invalid(message = "The request is invalid."): never {
   throw new AgencyError(400, "invalid_request", message);
 }
+export function conflict(message = "The record changed. Refresh and try again."): never {
+  throw new AgencyError(409, "conflict", message);
+}
 export function forbidden(): never {
   throw new AgencyError(403, "not_allowed", "Access is not permitted.");
 }
@@ -40,9 +43,16 @@ export async function limits(executor: pg.Pool | pg.PoolClient): Promise<{ activ
   ).rows[0];
   return { activityDays: row ? (row.activity_days as number | null) : DEFAULT_ACTIVITY_DAYS };
 }
+/**
+ * Saves the owner's Activity limit. A shorter limit deletes Activity for good, so the save names the
+ * limit the owner's page showed and is refused when another page has changed the limit since.
+ */
 export async function setLimits(client: pg.PoolClient, input: Record<string, unknown>) {
-  if (Object.keys(input).some((k) => k !== "activityDays") || !ACTIVITY_DAYS.includes(input.activityDays as never))
+  if (Object.keys(input).some((k) => k !== "activityDays" && k !== "seenActivityDays") ||
+      !ACTIVITY_DAYS.includes(input.activityDays as never) || !ACTIVITY_DAYS.includes(input.seenActivityDays as never))
     invalid("Choose how long to keep Activity.");
+  if ((await limits(client)).activityDays !== input.seenActivityDays)
+    conflict("The time limit was changed in another window. Check it here and save again.");
   const saved = await client.query(
     `insert into agent_limits(workspace_id,activity_days) select workspace_id,$1 from installation where state='claimed'
     on conflict(workspace_id) do update set activity_days=excluded.activity_days`,
@@ -52,10 +62,15 @@ export async function setLimits(client: pg.PoolClient, input: Record<string, unk
   return limits(client);
 }
 export async function expireRequests(executor: pg.Pool | pg.PoolClient) {
-  // Activity older than the owner's limit is deleted. A call still being sent is never that old.
-  const { activityDays } = await limits(executor);
-  if (activityDays !== null)
-    await executor.query("delete from agent_request where created_at < now() - make_interval(days => $1) and status<>'dispatching'", [activityDays]);
+  // Activity older than the owner's limit is deleted. A call still being sent is never that old. One
+  // statement reads the limit and deletes, so a limit the owner saves meanwhile is never applied late.
+  // In the subquery, -1 stands for an owner who keeps Activity forever.
+  await executor.query(
+    `delete from agent_request r using (
+      select coalesce((select coalesce(l.activity_days, -1) from agent_limits l join installation i on i.workspace_id=l.workspace_id), $1) as days
+    ) d where d.days >= 0 and r.status<>'dispatching' and r.created_at < now() - make_interval(days => d.days)`,
+    [DEFAULT_ACTIVITY_DAYS],
+  );
   // The edge transport times out after 15 seconds. A stale claim can follow a crashed server.
   await executor.query("update agent_request set status='unknown' where status='dispatching' and expires_at <= now()");
 }

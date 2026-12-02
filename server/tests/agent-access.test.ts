@@ -387,12 +387,17 @@ it("keeps Activity for the owner's time limit, 90 days unless the owner picks an
   expect(await kept()).toEqual([recent]);
   expect((await t.pool.query("select count(*)::int as n from agent_request where id=$1", [old])).rows).toEqual([{ n: 0 }]);
 
-  for (const value of [7, "90", undefined, 0]) await expect(transaction(t.db, (c) => setLimits(c, { activityDays: value }))).rejects.toMatchObject({ status: 400 });
-  await expect(transaction(t.db, (c) => setLimits(c, { activityDays: 30, other: 1 }))).rejects.toMatchObject({ status: 400 });
-  expect(await transaction(t.db, (c) => setLimits(c, { activityDays: null }))).toEqual({ activityDays: null });
+  const set = (activityDays: unknown, seenActivityDays: unknown) => transaction(t.db, (c) => setLimits(c, { activityDays, seenActivityDays }));
+  for (const value of [7, "90", undefined, 0]) await expect(set(value, 90)).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setLimits(c, { activityDays: 30, seenActivityDays: 90, other: 1 }))).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setLimits(c, { activityDays: 30 }))).rejects.toMatchObject({ status: 400 });
+  expect(await set(null, 90)).toEqual({ activityDays: null });
   const ancient = await aged(4000);
   expect(await kept()).toEqual([recent, ancient]);
-  expect(await transaction(t.db, (c) => setLimits(c, { activityDays: 30 }))).toEqual({ activityDays: 30 });
+  // A page that still shows the limit as 90 days can't save a shorter one over Forever.
+  await expect(set(30, 90)).rejects.toMatchObject({ status: 409 });
+  expect(await kept()).toEqual([recent, ancient]);
+  expect(await set(30, null)).toEqual({ activityDays: 30 });
   expect(await kept()).toEqual([]);
   expect((await transaction(t.db, (c) => dashboard(c, owner))).limits).toEqual({ activityDays: 30 });
 });

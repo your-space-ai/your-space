@@ -234,12 +234,15 @@ const ACTIVITY_CHOICES: [number | null, string][] = [
 ];
 
 /**
- * How long the owner keeps what Your Space records about agents' calls. The form keeps what the owner
- * picked through the refresh that follows a save, so the confirmation stays on the page.
+ * How long the owner keeps what Your Space records about agents' calls. The form shows the saved limit
+ * until the owner picks another, so a limit saved in another window appears here too, and a save names
+ * the limit this page showed so the server can refuse one made against an outdated page.
  */
 function Limits({ data }: { data: AgentDashboard }) {
   const action = useAgentAction();
-  const [days, setDays] = useState(String(data.limits.activityDays));
+  const [picked, setPicked] = useState<string>();
+  const saved = String(data.limits.activityDays);
+  const days = picked ?? saved;
   return (
     <section className="card" aria-label="Records and time limits">
       <h2>Records and time limits</h2>
@@ -252,13 +255,17 @@ function Limits({ data }: { data: AgentDashboard }) {
         onSubmit={(event) => {
           event.preventDefault();
           void action.run(async () => {
-            await api("PUT", agentPath + "/limits", { activityDays: days === "null" ? null : Number(days) });
+            await api("PUT", agentPath + "/limits", {
+              activityDays: days === "null" ? null : Number(days),
+              seenActivityDays: data.limits.activityDays,
+            });
+            setPicked(undefined);
           }, "Saved.");
         }}
       >
         <label>
           Keep Activity for
-          <select value={days} disabled={action.busy} onChange={(e) => setDays(e.target.value)}>
+          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : e.target.value)}>
             {ACTIVITY_CHOICES.map(([value, label]) => (
               <option key={label} value={String(value)}>
                 {label}
@@ -266,7 +273,7 @@ function Limits({ data }: { data: AgentDashboard }) {
             ))}
           </select>
         </label>
-        <button disabled={action.busy || days === String(data.limits.activityDays)}>Save</button>
+        <button disabled={action.busy || days === saved}>Save</button>
       </form>
       {days !== "null" && data.limits.activityDays === null && (
         <p className="notice warning">Saving deletes Activity older than this, and it can’t be brought back.</p>
