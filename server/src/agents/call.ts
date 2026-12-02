@@ -2,7 +2,7 @@ import type pg from "pg";
 import { sql } from "drizzle-orm";
 import { sampleDenial } from "./denials.ts";
 import type { Db } from "../db/client.ts";
-import { decrypt, encrypt } from "../apps/settings.ts";
+import { decrypt } from "../apps/settings.ts";
 import { APP_METHODS, agentKeyHeader, passAgentResult, renderAppCall, storedAgentAccess, type AppMethod } from "../apps/agent-kit.ts";
 import { dispatchAppAction, resolveAppTarget } from "./transport.ts";
 import { AGENT_POLICY_LOCK, AgencyError, forbidden, identity, installation, invalid, object, transaction, uuid } from "./store.ts";
@@ -38,15 +38,13 @@ interface Outcome {
   status: string;
   result?: unknown;
 }
-/** A request's outcome, for the agent that made it, while the app key it was sent with is still the one saved. */
-export async function requestOutcome(db: Db, verifier: string, id: string, dataKey: string): Promise<Outcome> {
+/** A request's status, for the agent that made it. The app's reply is not kept, so only the call's own answer carries it. */
+export async function requestOutcome(db: Db, verifier: string, id: string): Promise<Outcome> {
   return transaction(db, async (client) => {
     const who = await identity(client, verifier);
-    const row = (await client.query("select * from agent_request where id=$1 and agent_id=$2", [id, who.agent])).rows[0];
+    const row = (await client.query("select id,status from agent_request where id=$1 and agent_id=$2", [id, who.agent])).rows[0];
     if (!row) forbidden();
-    const current = await appAccess(client, who, row.app_id);
-    if (!current || current.key.id !== row.app_key_id) forbidden();
-    return { id: row.id, status: row.status, ...(row.result ? { result: JSON.parse(decrypt(dataKey, row.result)) } : {}) };
+    return { id: row.id, status: row.status };
   });
 }
 interface Admission {
@@ -150,12 +148,8 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
   } catch {
     // The app didn't answer in time, or answered with something unusable.
   }
-  const stored = result === undefined ? null : encrypt(dataKey, JSON.stringify(result));
-  await db.$client.query("update agent_request set status=$1,result=$2 where id=$3 and status='dispatching'", [
-    status,
-    stored,
-    outcome.id,
-  ]);
+  // The agent gets the app's reply in this answer, and no copy of it is kept (spec 018, decision 19).
+  await db.$client.query("update agent_request set status=$1 where id=$2 and status='dispatching'", [status, outcome.id]);
   return { id: outcome.id, status, ...(result === undefined ? {} : { result }) };
 }
 /**

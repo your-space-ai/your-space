@@ -29,10 +29,33 @@ export function uuid(value: unknown) {
     invalid();
   return value;
 }
+/** The choices the owner has for how long Activity is kept, in days. Null keeps it forever. */
+export const ACTIVITY_DAYS = [30, 90, 365, null] as const;
+/** A workspace that has chosen nothing keeps Activity this many days. */
+const DEFAULT_ACTIVITY_DAYS = 90;
+/** The owner's time limits, or the defaults where the owner has chosen none. */
+export async function limits(executor: pg.Pool | pg.PoolClient): Promise<{ activityDays: number | null }> {
+  const row = (
+    await executor.query("select l.activity_days from agent_limits l join installation i on i.workspace_id=l.workspace_id")
+  ).rows[0];
+  return { activityDays: row ? (row.activity_days as number | null) : DEFAULT_ACTIVITY_DAYS };
+}
+export async function setLimits(client: pg.PoolClient, input: Record<string, unknown>) {
+  if (Object.keys(input).some((k) => k !== "activityDays") || !ACTIVITY_DAYS.includes(input.activityDays as never))
+    invalid("Choose how long to keep Activity.");
+  const saved = await client.query(
+    `insert into agent_limits(workspace_id,activity_days) select workspace_id,$1 from installation where state='claimed'
+    on conflict(workspace_id) do update set activity_days=excluded.activity_days`,
+    [input.activityDays],
+  );
+  if (!saved.rowCount) forbidden();
+  return limits(client);
+}
 export async function expireRequests(executor: pg.Pool | pg.PoolClient) {
-  // Keep the outcome for the activity history. The separately encrypted result
-  // stays readable by the agent that asked for a day.
-  await executor.query("update agent_request set result=null where result is not null and created_at < now() - interval '1 day'");
+  // Activity older than the owner's limit is deleted. A call still being sent is never that old.
+  const { activityDays } = await limits(executor);
+  if (activityDays !== null)
+    await executor.query("delete from agent_request where created_at < now() - make_interval(days => $1) and status<>'dispatching'", [activityDays]);
   // The edge transport times out after 15 seconds. A stale claim can follow a crashed server.
   await executor.query("update agent_request set status='unknown' where status='dispatching' and expires_at <= now()");
 }
@@ -120,5 +143,5 @@ export async function dashboard(client: pg.PoolClient, owner: string) {
     const access = storedAgentAccess(row.kit.agentAccess);
     return { id: row.id, name: row.name, title: row.title, source: row.kit_source, ...(access ? { api: access.api } : {}) };
   });
-  return { agents, installations, ...(await activity(client, owner)) };
+  return { agents, installations, limits: await limits(client), ...(await activity(client, owner)) };
 }

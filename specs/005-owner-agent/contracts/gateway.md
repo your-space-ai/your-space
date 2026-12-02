@@ -42,6 +42,7 @@ All paths are relative to the configured workspace origin. Owner routes require 
 | POST `/api/agents/:id/keys` | `{}` | `{id,key}`. Store the clear agent key now. |
 | POST `/api/agents/:id/keys/:keyId/rotate` or `/revoke` | `{}` | Rotation revokes that key and returns a new ID and clear value. Revocation returns only its ID. |
 | PUT `/api/agents/:id/apps/:installationId` | `{key}`, `{writes}` or both | `{access}`. As `key`, a string of 1 to 4096 printable ASCII characters without spaces saves or replaces the app key; null clears it. Saving the key already stored changes nothing. A key isn't accepted for an installation whose stored kit is in the removed form. `writes` is `none`, for read only, or `allow`. A new key starts at `none`, a replacement keeps the value of the key it replaces, and `writes` alone sets it for the key already saved. |
+| PUT `/api/agents/limits` | `{activityDays}` | `{activityDays}`. `activityDays` is 30, 90, 365 or null, and null keeps Activity forever. The dashboard returns the same object as `limits`. A workspace that has chosen nothing keeps Activity 90 days, and one that had Activity before the setting existed keeps it forever. |
 | GET `/api/agents/activity` | Optional `before` cursor | Newest first, up to 50 entries and a next cursor. Each entry has `id`, `agentId`, `ownerId`, `installationId`, `call`, `status` and `createdAt`. |
 
 ## Bearer HTTP API
@@ -49,8 +50,8 @@ All paths are relative to the configured workspace origin. Owner routes require 
 Use the agent key in the Authorization header with the Bearer scheme. The agent's environment needs only the gateway URL and its key.
 
 - GET `/api/agent/apps` returns `{apps: [{installationId, appName, api, writes}]}`. Each installation the agent has an app key for appears once, including stopped installations. `appName` is its display title. An agent with no access gets an empty list.
-- POST `/api/agent/call` accepts `installationId`, `method`, `path` and `body`, as under [Calls](#calls). A successful response contains `id`, `status` and the app's JSON response as `result`, unchanged. A write that succeeded has no `result` when its response is withheld, as under [Outcomes](#outcomes). The saved result is encrypted and available for 24 hours; after that the request keeps its outcome and ID.
-- GET `/api/agent/requests/:id` returns the status and any saved result of the agent's own request, while the app key it was sent with is still the one saved for that agent and installation.
+- POST `/api/agent/call` accepts `installationId`, `method`, `path` and `body`, as under [Calls](#calls). A successful response contains `id`, `status` and the app's JSON response as `result`, unchanged. A write that succeeded has no `result` when its response is withheld, as under [Outcomes](#outcomes). The gateway keeps no copy of the response. The request keeps its outcome and ID.
+- GET `/api/agent/requests/:id` returns the ID and status of the agent's own request. It returns no result, because none is kept.
 - Every response that isn't a success carries `message`, and `blockedBy` when someone refused the call. `blockedBy` is `your-space` when Your Space did not send the call (401, 400, 403 and 409), and its message starts with "Your Space blocked this call.". It is `app` when the app refused the call (422). It is absent when nobody refused, which is when the app is stopped (503) or gave no usable answer (502). The CLI prints both and exits with status 2.
 - A wrong agent key returns 401. No access, or a write the owner hasn't allowed, returns 403 with `status: denied` and no request ID. An invalid method, path or body returns 400, a stopped app 503, a call made stale 409, the app's refusal 422 and no usable answer 502. Once a request exists, its ID is returned for status lookup.
 
@@ -68,14 +69,14 @@ Immediately before dispatch, the server obtains the installed service's numeric 
 
 ## Keys and receipts
 
-Each saved app key has its own identity. Replacing a key, or clearing and saving one again, makes a new one: a call admitted with the old key isn't sent, and results read with it are no longer available to the agent. Removing an installation, also when its data is kept, removes every agent's key for it. A change to an installed app's kit, source, commit or Compose file keeps them. App keys are encrypted under the data key and move with its rotation.
+Each saved app key has its own identity. Replacing a key, or clearing and saving one again, makes a new one: a call admitted with the old key isn't sent. Removing an installation, also when its data is kept, removes every agent's key for it. A change to an installed app's kit, source, commit or Compose file keeps them. App keys are encrypted under the data key and move with its rotation.
 
-Owner activity samples the first denied call per agent per minute and keeps the most recent 32 samples per agent across all keys and installations. Other requests use their ordinary durable records.
+Owner activity samples the first denied call per agent per minute and keeps the most recent 32 samples per agent across all keys and installations. Other requests are kept until they pass the owner's Activity limit, and are then deleted.
 
 ## To be built
 
 Journey 018's decisions 15 to 22 change this contract further. Until each part is built, the sections above describe what the gateway does.
 
 - **Asking first.** Two more values of `writes` hold a write for the owner, every write or only a `DELETE`. A write that asks is `pending` until the owner approves or denies it, and then `rejected`, `expired` or the outcome of the send.
-- **Records.** The gateway keeps no response to a direct call. It keeps a waiting write's request encrypted until the write is decided or expires, and the response to an approved write encrypted for the owner's set time.
-- **Time limits.** The owner sets how long Activity is kept, how long a write waits and how long an approved write's response is kept.
+- **Records.** The gateway keeps a waiting write's request encrypted until the write is decided or expires, and the response to an approved write encrypted for the owner's set time.
+- **Time limits.** The owner sets how long a write waits and how long an approved write's response is kept.

@@ -110,7 +110,10 @@ test("an owner saves an app's API key for an agent, the agent reads the app and 
   expect(listed.json).toMatchObject({ status: "succeeded", result: { data: { items: [walk, plants] }, totalCount: 2 } });
   const shown = await run("call", installationId, "GET", "/items/" + plants.id);
   expect(shown.json).toMatchObject({ status: "succeeded", result: plants });
-  expect((await run("request", shown.json.id)).json).toMatchObject({ status: "succeeded", result: plants });
+  // Your Space keeps no copy of the app's reply, so a later lookup gives the status alone.
+  const lookedUp = (await run("request", shown.json.id)).json;
+  expect(lookedUp).toMatchObject({ status: "succeeded" });
+  expect(lookedUp).not.toHaveProperty("result");
   // Only under the path the kit declares, and only reads while the owner's answer is Read only.
   expect((await run("call", installationId, "GET", "/meta/fields")).json).toMatchObject({ error: "agent_request_failed", reason: "invalid_input" });
   const write = (method: string, path: string, body?: unknown) =>
@@ -152,11 +155,21 @@ test("an owner saves an app's API key for an agent, the agent reads the app and 
   expect((await write("DELETE", "/items/" + walk.id)).json).toMatchObject({ error: "agent_request_failed", reason: "denied" });
   expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
 
-  // Removing the key withdraws the access, and the receipt with it.
+  // The owner chooses how long Activity is kept. A new installation starts at 90 days.
+  const records = page.getByRole("region", { name: "Records and time limits" });
+  const keepFor = records.getByLabel("Keep Activity for");
+  await expect(keepFor).toHaveValue("90");
+  await keepFor.selectOption({ label: "Forever" });
+  await records.getByRole("button", { name: "Save" }).click();
+  await expect(records.getByRole("status")).toHaveText("Saved.");
+  await expect(keepFor).toHaveValue("null");
+  await expect(activity).toContainText("GET /items/" + plants.id);
+
+  // Removing the key withdraws the access. The status of an earlier call stays readable.
   page.once("dialog", (dialog) => dialog.accept());
   await access.getByRole("button", { name: "Remove access" }).click();
   await expect(access.locator("summary")).toContainText("No access");
   expect((await run("apps")).json.apps).toEqual([]);
   expect((await run("call", installationId, "GET", "/items")).json).toMatchObject({ error: "agent_request_failed", reason: "denied" });
-  expect((await run("request", shown.json.id)).json).toMatchObject({ error: "agent_request_failed", reason: "not_allowed" });
+  expect((await run("request", shown.json.id)).json).toMatchObject({ status: "succeeded" });
 });

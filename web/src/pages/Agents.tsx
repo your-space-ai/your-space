@@ -70,6 +70,7 @@ export function Agents() {
             )}
           </section>
           <Activity data={data} />
+          <Limits key={String(data.limits.activityDays)} data={data} />
         </>
       )}
     </main>
@@ -222,6 +223,53 @@ function AgentSettings({ agent, data }: { agent: Agent; data: AgentDashboard }) 
         <p className="muted">This agent has no app access. Install an app whose kit offers agent access to add it here.</p>
       )}
     </>
+  );
+}
+
+const ACTIVITY_CHOICES: [number | null, string][] = [
+  [30, "30 days"],
+  [90, "90 days"],
+  [365, "1 year"],
+  [null, "Forever"],
+];
+
+/** How long the owner keeps what Your Space records about agents' calls. */
+function Limits({ data }: { data: AgentDashboard }) {
+  const action = useAgentAction();
+  const [days, setDays] = useState(String(data.limits.activityDays));
+  return (
+    <section className="card" aria-label="Records and time limits">
+      <h2>Records and time limits</h2>
+      <p className="muted">
+        Activity keeps one line for each call an agent makes, with its method, path, status and time. Your Space
+        never records what a call sent or what the app answered.
+      </p>
+      <form
+        className="inline"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void action.run(async () => {
+            await api("PUT", agentPath + "/limits", { activityDays: days === "null" ? null : Number(days) });
+          }, "Saved.");
+        }}
+      >
+        <label>
+          Keep Activity for
+          <select value={days} disabled={action.busy} onChange={(e) => setDays(e.target.value)}>
+            {ACTIVITY_CHOICES.map(([value, label]) => (
+              <option key={label} value={String(value)}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button disabled={action.busy || days === String(data.limits.activityDays)}>Save</button>
+      </form>
+      {days !== "null" && data.limits.activityDays === null && (
+        <p className="notice warning">Saving deletes Activity older than this, and it can’t be brought back.</p>
+      )}
+      <ActionFeedback action={action} />
+    </section>
   );
 }
 

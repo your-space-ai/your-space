@@ -45,7 +45,7 @@ your-space agent request <request-id> --json
 
 A `POST`, `PATCH`, `PUT` or `DELETE` can carry a body. With `--body-stdin`, the JSON on standard input, of at most 32 KiB, is sent to the app as it is. Your Space doesn't check what a body says. The app checks it, as it does for any client using that key.
 
-A call returns the app's JSON response under `result`, unchanged, up to 256 KiB. `agent request` returns the same result again for a day. Each call ends in one of these outcomes:
+A call returns the app's JSON response under `result`, unchanged, up to 256 KiB. Your Space keeps no copy of the response, so `agent request` returns only the status of an earlier call. Each call ends in one of these outcomes:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -76,11 +76,17 @@ Every failed call says who stopped it, in a `blockedBy` field and in the first w
 
 Your Space sends each write once and never sends it again. When a write's outcome is `unknown`, the app may or may not have applied it, so check in the app before sending it again.
 
-**Agents → Activity** lists each call with its method and path, without the query. Your Space keeps no copy of a write's body.
+## What Your Space records
+
+**Agents → Activity** keeps one line for each call, with the time, the agent, the app, the method, the path without its query, and the status. Your Space never records what a call sent, its headers, a key, or what the app answered.
+
+The path is recorded as the agent sent it, so a record's ID in the path is recorded. A search term or filter in the query is not.
+
+Under **Records and time limits** on the Agents page you choose how long Activity is kept. The choices are 30 days, 90 days, 1 year and forever. A new installation keeps it 90 days. An installation that had Activity before this setting existed keeps it forever until you pick a limit. Picking a limit deletes older Activity, and it can't be brought back.
 
 ## Replace a key or remove access
 
-- **Replace.** Open the app under the agent's **App access**, paste the new key and choose **Save**. Later calls use the new key, and results read with the old one are no longer available to the agent. Your answer about writes stays as it was. Revoke the old key in the app.
+- **Replace.** Open the app under the agent's **App access**, paste the new key and choose **Save**. Later calls use the new key. Your answer about writes stays as it was. Revoke the old key in the app.
 - **Remove.** Choose **Remove access**, then revoke the key in the app. The agent can no longer list or call the app. A key you save for it later starts as Read only.
 - Disabling an agent removes all its app keys. Removing an app removes every agent's key for it, also when you keep the app's data.
 
