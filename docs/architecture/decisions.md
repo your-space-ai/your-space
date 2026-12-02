@@ -131,9 +131,10 @@ The return must answer the three reasons the connection was cut: no operator reg
 - **Blocked reads as blocked.** "inaccessible paths should clearly return as blocked by your space, not potentially broken". Every refusal by Your Space says so and names the rule the call broke, because "then agent can tell the user what went wrong which is good for a non-technical consumer". A refusal reveals nothing outside the agent's own access.
 - **What is recorded.** "im concerned about credentials/secrets/etc.. PII being recorded here without a good reason". Activity keeps one line for a call with the method, the full path without its query, the status and the time, and never a body, a header, a key or the app's reply. Your Space stops keeping the app's reply to a direct call.
 - **Writes that wait.** A write that asks is kept encrypted only while it waits and is deleted when it is approved, denied or expires. Your Space sends an approved write itself. The app's reply to an approved write is kept encrypted for a set time, then deleted.
-- **Time limits.** The owner chooses how long Activity is kept, how long a write waits and how long an approved write's reply is kept. The defaults are 90 days, 24 hours and 24 hours.
+- **Time limits.** The owner chooses how long Activity is kept, how long a write waits and how long an approved write's reply is kept. The defaults are 90 days, 24 hours and 24 hours. The limits are set in a section of the Agents page, and an installation that already has Activity keeps it until the owner picks a limit (2026-12-02).
+- **Key changes.** A waiting write and the reply to an approved write stay when either key changes, because they belong to the agent. "have both stay, the request and the response" (2026-12-02).
 
-The rest of the 2026-11-29 model stands. The API key's role in the app is the limit, bodies pass through unchecked, and Your Space retries nothing. None of this is built yet. [Journey 018](https://github.com/your-space-ai/your-space/blob/main/specs/018-app-access/spec.md) decisions 15 to 22 hold the detail and three points the owner has not yet confirmed.
+The rest of the 2026-11-29 model stands. The API key's role in the app is the limit, bodies pass through unchecked, and Your Space retries nothing. None of this is built yet. [Journey 018](https://github.com/your-space-ai/your-space/blob/main/specs/018-app-access/spec.md) decisions 15 to 22 hold the detail.
 
 ### Kit-defined roles, server-held credentials and approvals
 

@@ -11,8 +11,8 @@ on 2026-11-29 (decisions 13 and 14), with one app key per agent per app and rout
 removed. On 2026-11-30 and 2026-12-01 the owner settled how writes are allowed, what a refusal says
 and what Your Space records about a call (decisions 15 to 22). Decision 15 supersedes decisions 4 and
 6. Reads are delivered. Writes, the answers that ask the owner first, and the changes to what is
-recorded are specified here and not yet built. Three points in decisions 21 and 22 are
-recommendations that the owner has not confirmed, and each is marked.
+recorded are specified here and not yet built. The owner confirmed the last open points of
+decisions 20 to 22 on 2026-12-02.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
 is too granular to start with. Start broad and add granularity only when it's needed. "access is per
@@ -73,8 +73,8 @@ applies the actual api key, agent never sees the api key."
 | 18 | What does Your Space record about a call? | **Decided 2026-12-01:** one Activity line with the method, the full path without its query, the status and the time, with the agent, the app and the owner's decision. Never a body, a header, a key or the app's reply. Owner: "full path, just not payload/body. store the verb too" |
 | 19 | Does Your Space keep the app's reply to a call? | **Decided 2026-12-01:** not for a direct call. The agent gets the reply in the answer to its call. Owner: "agreed stop storing it" |
 | 20 | What is kept of a write that waits for the owner, and of its reply? | **Decided 2026-12-01:** the waiting request is kept encrypted only while it waits, and deleted when it is approved, denied or expires. The app's reply to an approved write is kept encrypted for a set time, readable by that agent as often as it likes, then deleted. Owner: "we should keep the request in encrypted storage only for the duration it is needed"; "lets keep the response that was approved for some amount of time, then expire. read once might not be enough?" |
-| 21 | How long are things kept? | **Decided 2026-12-01:** the owner chooses. Owner: "make it configurable, both should be possible and other expiration configs". The defaults are 90 days for Activity, 24 hours for a write to wait, and 24 hours for an approved write's reply. **Recommended, not yet confirmed:** the choices offered for each limit, that they are set on the Agents page, and what happens to Activity already kept |
-| 22 | What happens to waiting writes when the agent's key is rotated? | **Recommended, not yet confirmed:** they stay, because they belong to the agent (decision 16) |
+| 21 | How long are things kept? | **Decided 2026-12-01:** the owner chooses. Owner: "make it configurable, both should be possible and other expiration configs". The defaults are 90 days for Activity, 24 hours for a write to wait, and 24 hours for an approved write's reply. Decided 2026-12-02, with the owner's "thats fine" to each: the choices offered for each limit, that they are set on the Agents page, and that Activity already kept stays until the owner picks a limit |
+| 22 | What happens to a waiting write, and to an approved write's reply, when a key changes? | **Decided 2026-12-02:** both stay, whichever key changes, because they belong to the agent and not to a key. Owner: "have both stay, the request and the response" |
 
 ## Role-based installations, removed 2026-11-29
 
@@ -402,7 +402,7 @@ configurable, both should be possible and other expiration configs". The owner c
 The owner confirmed the defaults the same day. Activity is kept 90 days, a write waits 24 hours, and
 an approved write's reply is kept 24 hours.
 
-**Recommended, not yet confirmed.** The choices offered for each limit, and the place.
+**Decided (2026-12-02).** The choices offered for each limit, and the place. The owner: "thats fine".
 
 | Setting | Choices | Default |
 | --- | --- | --- |
@@ -414,20 +414,23 @@ The settings sit in a short section on the **Agents** page and are saved in the 
 has no general settings page, and a setting in the installation's `.env` is out of reach of an owner
 who isn't a developer.
 
-**Recommended, not yet confirmed.** An installation that already has Activity keeps it forever until
+**Decided (2026-12-02).** The owner: "thats fine". An installation that already has Activity keeps it forever until
 the owner picks a limit, so the upgrade deletes nothing. A new installation starts at 90 days.
 
-**Alternatives:** a free number in place of fixed choices, which is more flexible and one more thing
+**Considered:** a free number in place of fixed choices, which is more flexible and one more thing
 to get wrong; settings in `.env`, which need a restart and a text editor; and applying 90 days to
 existing installations, which is consistent and deletes older Activity on upgrade.
 
 The 24 hours a write waits was decided on 2026-11-30 as a fixed time and is now this setting's
 default.
 
-## 22. Waiting Writes and the Agent's Key
+## 22. Waiting Writes, Replies and Key Changes
 
-**Recommended, not yet confirmed.** Waiting writes belong to the agent (decision 16), so rotating or
-revoking the agent's key leaves them waiting, as replacing the app's API key does (decision 20). An approval checks that the agent is enabled and may
+**Decided (2026-12-02).** The owner first leaned toward dropping waiting writes when a key is
+rotated, and then decided: "have both stay, the request and the response". The owner's reason is
+that a reply is tied to an identity and not to a key. Waiting writes and the replies to approved
+writes belong to the agent (decision 16), so rotating or revoking the agent's key leaves them as
+they are, and so does replacing the app's API key (decision 20). An approval checks that the agent is enabled and may
 still write to the app, and not which of the agent's keys asked.
 
 **The leaked-key case.** An owner who rotates an agent's key because it leaked may find writes in the
@@ -435,7 +438,7 @@ queue that an intruder asked for. They are not sent unless the owner approves th
 each exact request first, and they expire. Disabling the agent deletes them all. The guide says to
 deny what waits after a leak.
 
-**Alternative:** drop an agent's waiting writes whenever its key is rotated or revoked. It is safer
+**Considered:** dropping an agent's waiting writes whenever its key is rotated or revoked. It is safer
 after a leak, and it throws away honest requests on every routine rotation.
 
 ## Requirements
@@ -482,8 +485,7 @@ Delivered with the first deliverable unless marked later.
   Your Space sends the request itself, after checking again that the agent is enabled and may still
   write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
   of approval, denial, expiry, a return to Read only and removal of the access ends a waiting write,
-  and whichever is recorded first wins. A change of either key ends none, which for the agent's key
-  is the recommendation of decision 22 and awaits the owner's confirmation. If the server stops after an approval is recorded and before the write is
+  and whichever is recorded first wins. A change of either key ends none (decision 22). If the server stops after an approval is recorded and before the write is
   sent, the write is not sent later, and its status is `unknown`, which tells the agent to check in
   the app.
 - **FR-007**: A change to an installed app's kit, source, commit, Compose file or images keeps its
@@ -522,8 +524,8 @@ Delivered with the first deliverable unless marked later.
   dropped. The reply to an approved write is kept encrypted for the owner's set time, readable by
   the agent that asked, and then deleted (decision 20).
 - **FR-016**: To be built. The owner sets how long Activity is kept, how long a write waits and how
-  long an approved write's reply is kept (decision 21). The place proposed for the settings is the
-  **Agents** page, which the owner has not yet confirmed. Your Space deletes what has passed its
+  long an approved write's reply is kept (decision 21), in a section of the
+  **Agents** page. Your Space deletes what has passed its
   limit within a minute.
 
 ## Sources
