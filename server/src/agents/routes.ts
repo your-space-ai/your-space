@@ -39,7 +39,7 @@ const REFUSALS: Record<string, { message: string; blockedBy?: string }> = {
   stale: { ...BY_YOUR_SPACE, message: blocked("The owner changed this agent's access while the call was being sent, so it was not sent.") },
   refused: { blockedBy: "app", message: "Your Space sent the call and the app refused it." },
   rejected: { blockedBy: "owner", message: "The owner denied this write, so Your Space did not send it." },
-  expired: { blockedBy: "owner", message: "The owner did not answer within 24 hours, so Your Space did not send this write." },
+  expired: { blockedBy: "owner", message: "The owner did not answer before this write expired, so Your Space did not send it." },
   pending: { message: "This write is waiting for the owner's approval. Read its outcome later with `your-space agent request` and this ID." },
   unknown: { message: "Your Space sent the call and the app gave no usable answer. A write may or may not have been made, so check in the app before sending it again." },
 };
@@ -86,7 +86,11 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
   );
   router.get(
     "/agents/waiting",
-    ownerRoute((c, id) => waitingCount(c, id)),
+    // The count is a read on its own connection. The Agents link asks for it every few seconds, and it
+    // must not take the policy lock or run the sweep that the owner's other routes do.
+    route(async (req, res) => {
+      res.json(await waitingCount(db.$client, await owner(req)));
+    }),
   );
   router.put(
     "/agents/limits",

@@ -350,6 +350,20 @@ it("keeps a waiting write through a change of either key, and never sends it onc
   expect(await requestOutcome(t.db, verifier, orphan, key)).toEqual({ id: orphan, status: "stale" });
   expect((await transaction(t.db, (c) => waitingCount(c, owner))).count).toBe(0);
 
+  // The owner removes the agent's access while the app is answering an approved write. The write was
+  // sent, and its reply is not kept for an agent that no longer has access.
+  await setWrites("ask");
+  id = await ask();
+  vi.mocked(dispatchAppAction).mockImplementationOnce(async () => {
+    await save(null);
+    return { status: 201, body: item, usable: true };
+  });
+  expect((await answer(id, true)).status).toBe("succeeded");
+  expect((await t.pool.query("select status,reply,reply_until from agent_request where id=$1", [id])).rows).toEqual([{ status: "succeeded", reply: null, reply_until: null }]);
+  expect(await requestOutcome(t.db, verifier, id, key)).toEqual({ id, status: "succeeded" });
+  await save(secret);
+  await setWrites("ask");
+
   // A disabled agent's waiting writes go with it, and a stopped app's wait for it to run.
   id = await ask();
   await t.pool.query("update app set state='stopped' where id=$1", [installation]);
@@ -357,7 +371,7 @@ it("keeps a waiting write through a change of either key, and never sends it onc
   expect((await state(id)).status).toBe("pending");
   await transaction(t.db, (c) => editAgent(c, owner, agent, { disabled: true }));
   expect(await state(id)).toEqual(gone);
-  expect(dispatchAppAction).toHaveBeenCalledTimes(sent);
+  expect(dispatchAppAction).toHaveBeenCalledTimes(sent + 1);
 });
 
 it("sends a write's method and JSON body with the agent's key, once, and keeps no copy of the body", async () => {

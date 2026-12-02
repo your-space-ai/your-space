@@ -172,9 +172,11 @@ async function waiting(client: pg.PoolClient, owner: string, dataKey: string) {
   return rows.map(({ input, ...row }) => ({ ...row, ...(JSON.parse(decrypt(dataKey, input)) as { method: string; path: string; body?: unknown }) }));
 }
 /** How many writes wait for the owner, for the count beside the Agents link. */
-export async function waitingCount(client: pg.PoolClient, owner: string) {
-  const result = await client.query(
-    "select count(*)::int as count from agent_request r join external_agent a on a.id=r.agent_id where a.owner_id=$1 and r.status='pending'",
+export async function waitingCount(executor: pg.Pool | pg.PoolClient, owner: string) {
+  // A write past its deadline that the sweep hasn't reached yet no longer waits.
+  const result = await executor.query(
+    `select count(*)::int as count from agent_request r join external_agent a on a.id=r.agent_id
+    where a.owner_id=$1 and r.status='pending' and r.expires_at > now()`,
     [owner],
   );
   return { count: result.rows[0].count as number };

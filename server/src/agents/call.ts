@@ -217,11 +217,19 @@ async function run(db: Db, dataKey: string, admission: Admission): Promise<Outco
   // for the owner's set time (decision 20).
   const keep = dispatch.approved && result !== undefined;
   const { replyHours } = await limits(db.$client);
-  await db.$client.query(
-    `update agent_request set status=$1,reply=$3,reply_until=case when $3::text is null then null else now()+make_interval(hours => $4) end
-    where id=$2 and status='dispatching'`,
-    [status, outcome.id, keep ? encrypt(dataKey, JSON.stringify(result)) : null, replyHours],
-  );
+  const sealed = keep ? encrypt(dataKey, JSON.stringify(result)) : null;
+  await db.transaction(async (tx) => {
+    // The reply is kept only while the agent still has access to the app. The row lock orders this
+    // with a removal of the access: a removal that came first leaves no row and no reply is kept, and
+    // one that comes after deletes the reply through the trigger.
+    const access = sealed
+      ? await tx.execute(sql`select 1 from agent_app_key where agent_id=${dispatch.who.agent} and app_id=${dispatch.args.installation.id} for share`)
+      : { rows: [] };
+    const reply = access.rows.length ? sealed : null;
+    await tx.execute(sql`update agent_request set status=${status},reply=${reply},
+      reply_until=case when ${reply}::text is null then null else now()+make_interval(hours => ${replyHours}) end
+      where id=${outcome.id} and status='dispatching'`);
+  });
   return { id: outcome.id, status, ...(result === undefined ? {} : { result }) };
 }
 /**

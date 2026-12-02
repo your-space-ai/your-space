@@ -1,5 +1,5 @@
 {
-  "id": "a5e1d5c3-daa9-4d70-96e2-6df7b6b5b06c",
+  "id": "31cd995b-0536-49cf-a958-523ccb912f6f",
   "prevId": "151aee17-63ee-4a6b-8bb4-99507653a318",
   "version": "7",
   "dialect": "postgresql",
@@ -1099,6 +1099,28 @@
           ],
           "isUnique": false,
           "where": "\"agent_request\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_kept_replies": {
+          "name": "agent_kept_replies",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "app_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_request\".\"reply\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

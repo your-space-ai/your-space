@@ -341,6 +341,8 @@ export const agentRequest = pgTable(
     index("agent_request_created").on(t.createdAt),
     // The writes waiting for the owner, by the agent and the app they belong to.
     index("agent_waiting_writes").on(t.agentId, t.appId).where(sql`${t.status} = 'pending'`),
+    // The kept replies, which the removal of an agent's access to an app deletes.
+    index("agent_kept_replies").on(t.agentId, t.appId).where(sql`${t.reply} is not null`),
   ],
 );
 /**

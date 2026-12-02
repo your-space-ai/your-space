@@ -47,7 +47,7 @@ your-space agent request <request-id> --json
 
 A `POST`, `PATCH`, `PUT` or `DELETE` can carry a body. With `--body-stdin`, the JSON on standard input, of at most 32 KiB, is sent to the app as it is. Your Space doesn't check what a body says. The app checks it, as it does for any client using that key.
 
-A call returns the app's JSON response under `result`, unchanged, up to 256 KiB. Your Space keeps no copy of the response, so `agent request` returns only the status of an earlier call. Each call ends in one of these outcomes:
+A call returns the app's JSON response under `result`, unchanged, up to 256 KiB. Your Space keeps no copy of the response to a direct call, so `agent request` returns only the status of an earlier call. The one exception is a write you approved, described under [Approve or deny a write](#approve-or-deny-a-write). Each call ends in one of these outcomes:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -56,8 +56,8 @@ A call returns the app's JSON response under `result`, unchanged, up to 256 KiB.
 | `unknown` | The app didn't answer usably, or Your Space withheld a read's response: it wasn't JSON, was larger than 256 KiB, or contained an app key saved for this app. |
 | `pending` | The write is waiting for you. The agent reads the outcome later with `agent request`. |
 | `rejected` | You denied the write. It was not sent. |
-| `expired` | You didn't answer within 24 hours. The write was not sent. |
-| `stale` | The key was replaced or removed, the agent's own key stopped working, or your answer stopped allowing the write, before the call was sent. A waiting write also goes stale when you replace or remove the key or return to Read only. |
+| `expired` | You didn't answer before the write's time ran out, which is 24 hours unless you set another. The write was not sent. |
+| `stale` | The key was replaced or removed, the agent's own key stopped working, or your answer stopped allowing the write, before the call was sent. A waiting write also goes stale when you remove the agent's access to the app or return it to Read only. Replacing the key leaves it waiting. |
 | `denied` | The agent has no key for that app, or the call is a write and your answer for that agent and app is Read only. |
 
 ### When Your Space withholds a response
@@ -85,7 +85,7 @@ Your Space sends each write once and never sends it again. When a write's outcom
 
 A write that asks you first appears on **Agents** under **Waiting for you**. Each entry names the agent and the app, and shows the method, the path and the exact JSON the agent wants to send.
 
-- **Approve once** sends that request, once. The agent doesn't send it again, and gets the app's reply when it next runs `agent request`. Your approval covers that one request and nothing after it.
+- **Approve once** sends that request, once. The agent doesn't send it again. When it next runs `agent request` it gets the status, and the app's reply under `result` while Your Space still keeps it. A write that succeeded without a `result` was still made, and must not be sent again. Your approval covers that one request and nothing after it.
 - **Deny** ends the request without sending it.
 
 A request you don't answer in time expires without being sent. The time is 24 hours unless you set another under **Records and time limits**. One agent can have at most 20 writes waiting, and Your Space refuses more until you answer some.
@@ -94,7 +94,7 @@ A waiting write belongs to the agent, not to a key. It stays in the queue when y
 
 ## What Your Space records
 
-**Agents → Activity** keeps one line for each call, with the time, the agent, the app, the method, the path without its query, and the status. Your Space never records what a call sent, its headers or a key, and it keeps what the app answered in one case only, described below. A write that asked also shows whether you approved or denied it.
+**Agents → Activity** keeps one line for each call, with the time, the agent, the app, the method, the path without its query, and the status. Activity never records what a call sent, its headers or a key. Your Space keeps what a call sent and what the app answered in the two cases described below, and nowhere else. A write that asked also shows whether you approved or denied it.
 
 The path is recorded as the agent sent it, so a record's ID in the path is recorded. A search term or filter in the query is not.
 
@@ -116,7 +116,7 @@ This matters only for an app whose API returns stored key values. Apps such as T
 
 An agent that may write can ask the app for anything the saved key allows. If that key may create API keys in the app, the agent can create one, and the app's response carries a key that Your Space has never seen and so passes on. Save a key whose role in the app can't manage API keys or members, or have every write ask you first.
 
-Your Space decides by method alone whether a call is a write, and whether it is a delete. It doesn't know what a `POST` does in the app, and it treats every `GET` as a read. So **ask me before it deletes** holds `DELETE` requests, and not a deletion an app offers through another method. **Ask me before every write** has no such gap.
+Your Space decides by method alone whether a call is a write, and whether it is a delete. It doesn't know what a `POST` does in the app, and it treats every `GET` as a read. So **ask me before it deletes** holds `DELETE` requests, and not a deletion an app offers through another method. **Ask me before every write** holds `POST`, `PATCH`, `PUT` and `DELETE` alike. Neither answer holds a `GET`, so neither protects an app that changes data on a `GET`.
 
 ## Apps installed from a kit with roles and routes
 

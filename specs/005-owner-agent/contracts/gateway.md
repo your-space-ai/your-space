@@ -64,9 +64,9 @@ Use the agent key in the Authorization header with the Bearer scheme. The agent'
 | `succeeded` | The app answered 2xx other than `202 Accepted`. A read's response must also be passable, which means JSON of at most 256 KiB that contains no app key saved for that installation, by any agent, when the call was admitted or when the response arrives. A write the app answered this way was applied, so it is `succeeded` either way, and carries a `result` only when its response is passable. The check covers saved keys only: Your Space keeps no copy of a key once it is cleared or replaced, so one cleared before the call, or both saved and cleared while the app is answering, isn't recognized. |
 | `refused` | The app answered 4xx other than 408. Its response isn't passed on. |
 | `unknown` | Anything else: no answer in 15 seconds, another status, or a read's response that isn't JSON, is too large or contains an app key. Nothing is saved. The app may or may not have applied a write that ends this way. |
-| `pending` | The write waits for the owner, for up to 24 hours. |
+| `pending` | The write waits for the owner, for the owner's set time, which is 24 hours by default. |
 | `rejected` | The owner denied the write. Nothing was sent. |
-| `expired` | The owner didn't answer within 24 hours. Nothing was sent. |
+| `expired` | The owner didn't answer within that time. Nothing was sent. |
 | `stale` | At the handoff, the app key was no longer the one admitted, the agent or its agent key was no longer active, or the owner's `writes` no longer admitted the write, because it now denies it or holds a write that was admitted without asking. A waiting write is also stale once the agent's app key is removed, the agent is disabled, the installation is removed or `writes` becomes `none`. Replacing the app key and rotating the agent key leave it waiting. The agent can still read that such a request is stale. Nothing was sent. |
 | `denied` | The agent has no app key for the installation, the installation has no agent access, or the call is a write and the owner's `writes` for the agent and installation is `none`. |
 
