@@ -17,9 +17,13 @@ export function Agents() {
   const create = useAgentAction();
   const data = dashboard.data;
   const agent = data?.agents.find((item) => item.id === selected) ?? data?.agents[0];
+  // What became of the write the owner last answered. It is kept here so that it stays on the page
+  // when the queue empties, and when a refresh of the page's data fails.
+  const [decided, setDecided] = useState("");
   return (
     <main className="page agent-page">
       <h1>Agents</h1>
+      {dashboard.isError && decided && <p role="status">{decided}</p>}
       {dashboard.isError ? (
         <div className="notice error" role="alert">
           {errorMessage(dashboard.error)}{" "}
@@ -31,7 +35,7 @@ export function Agents() {
         <p>Loading agents…</p>
       ) : (
         <>
-          <WaitingWrites data={data} />
+          <WaitingWrites data={data} decided={decided} onDecided={setDecided} />
           <section className="card" aria-label="Manage agents">
             <form
               className="inline"
@@ -239,8 +243,7 @@ const DECIDED: Record<string, string> = {
 };
 
 /** The writes agents asked to make that wait for the owner, and what became of the one just answered. */
-function WaitingWrites({ data }: { data: AgentDashboard }) {
-  const [decided, setDecided] = useState("");
+function WaitingWrites({ data, decided, onDecided }: { data: AgentDashboard; decided: string; onDecided: (text: string) => void }) {
   if (!data.waiting.length && !decided) return null;
   return (
     <section className="card" aria-label="Waiting for you">
@@ -251,7 +254,7 @@ function WaitingWrites({ data }: { data: AgentDashboard }) {
           <p className="muted">An agent asked for these writes. Approving one sends exactly what is shown, once.</p>
           <ul className="agent-waiting">
             {data.waiting.map((write) => (
-              <Waiting key={write.id} write={write} data={data} onDecided={setDecided} />
+              <Waiting key={write.id} write={write} data={data} onDecided={onDecided} />
             ))}
           </ul>
         </>
