@@ -1,17 +1,17 @@
 # Feature Specification: Approved Host Lookups
 
-**Status**: In progress
+**Status**: Implemented
 
 **Feature Branch**: `020-approved-host-lookups`
 
 **Created**: 2026-11-27. Revised 2026-11-30 against a real app and the current `main`, and again the
 same day for the owner's decision on the resolver's address.
 
-**Delivery notes**: Draft. The direction is agreed. Each app gets a small DNS responder of its own, driven
+**Delivery notes**: Built on 2026-11-30 in four pull requests, with the acceptance on a real app done and
+one check outstanding, which is the end-to-end check on a Mac engine. The direction is agreed. Each app gets a small DNS responder of its own, driven
 by the app's approved hosts, that answers those names and refuses every other name without
-forwarding it. The owner decided decision 3 on 2026-11-30. Decisions 1, 2 and 4 are recommendations
-that await the owner's confirmation when this specification merges, and the
-[build plan](#build-plan) follows them.
+forwarding it. The owner decided decision 3 on 2026-11-30 and confirmed decisions 1, 2 and 4 on
+2026-12-01, and the [build plan](#build-plan) follows them.
 
 **Input**: The owner, on 2026-11-27, after an app that looks a host name up before it fetches the
 URL could use none of its approved hosts, because its sealed network resolves only container names.
@@ -69,10 +69,10 @@ kit's starter hosts and on the app's page for every other host.
 
 | # | Question | Answer | State |
 | --- | --- | --- | --- |
-| 1 | Where does the responder run? | In a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The other options are an `ys-egress` image that Your Space builds with a DNS server added, and a container that shares `ys-egress`'s network. See [section 1](#1-where-the-responder-runs). | Recommended. Awaits the owner's confirmation at merge. |
-| 2 | Does a refused lookup become an access request? | Yes, merged with the proxy's refusals. In the real app checked here, an unapproved feed host was refused at the lookup and never reached the proxy, so without this the owner would never be shown the host to approve. See [section 2](#2-refused-lookups-become-access-requests). | Recommended. Awaits the owner's confirmation at merge. |
+| 1 | Where does the responder run? | In a container of its own, `ys-dns`, beside `ys-egress`, from the official CoreDNS image run unmodified. The other options are an `ys-egress` image that Your Space builds with a DNS server added, and a container that shares `ys-egress`'s network. See [section 1](#1-where-the-responder-runs). | Confirmed by the owner, 2026-12-01. |
+| 2 | Does a refused lookup become an access request? | Yes, merged with the proxy's refusals. In the real app checked here, an unapproved feed host was refused at the lookup and never reached the proxy, so without this the owner would never be shown the host to approve. See [section 2](#2-refused-lookups-become-access-requests). | Confirmed by the owner, 2026-12-01. |
 | 3 | How does the responder get an address that doesn't change? | Each app gets a second sealed network whose address range Your Space sets in the app's Compose file. `ys-dns` sits on it at a fixed address, and every app service joins it. The app's existing network is left exactly as it is. Two alternatives were considered and set aside, which are a fixed address inside the range Docker picked for the existing network (option A) and setting the range on the existing network (option B). See [section 5](#5-an-address-that-doesnt-change). | Decided by the owner, 2026-11-30, after the [spike](#the-second-network-on-three-engines-2026-11-30). |
-| 4 | When do apps installed before this change get lookups? | At the app's next apply for any reason, such as a restart, a settings change or a host approval. That apply restarts the app's own containers once. The other option applies every app once after an update of Your Space, which restarts every app at the update. See [section 6](#6-apps-installed-before-this-change). | Recommended. Awaits the owner's confirmation at merge. |
+| 4 | When do apps installed before this change get lookups? | At the app's next apply for any reason, such as a restart, a settings change or a host approval. That apply restarts the app's own containers once. The other option applies every app once after an update of Your Space, which restarts every app at the update. See [section 6](#6-apps-installed-before-this-change). | Confirmed by the owner, 2026-12-01. |
 
 ## What Exists Today
 
@@ -206,9 +206,32 @@ last one.
 | The responder's memory | About 8 MB of its own. `docker stats` read up to 31 MB of the 32 MB limit, because it counts cached file pages the kernel takes back when it needs them. The responder was never restarted or killed for memory. |
 | The `local` log driver with one file | Docker refuses to start the container, because that driver compresses rotated files and needs at least two. That is what stopped the script's first run. With two files it works. |
 
+### The build's acceptance (2026-11-30)
+
+An installation built wholly from the build's last pull request, on a private Docker Engine 28.3.3,
+the minimum supported, on Linux arm64. An independent app that checks a host's address before it
+fetches from the host was installed with `install-app --kit -` with its feed's hosts approved, and
+Your Space applied everything itself.
+
+| Check | Result |
+| --- | --- |
+| The install | The app gets its lookup network on `10.201.1.0/24` and its containers use `10.201.1.254` as their DNS server. |
+| A feed on an approved host | It is added and 355 episodes are imported. |
+| An episode download | It completes through the four redirect hosts, each a tunnel in the proxy's log. |
+| A feed on a host that is not approved | The app answers 400 with "could not resolve host". The proxy's log has no line for the host, and the host appears as a pending access request. |
+| The apps journeys in Chromium on the same engine | Fourteen of fifteen pass, with the journeys for lookups, for the note and for a finished one-time service among them. The fifteenth publishes a port of the machine, which that private engine can't show the browser, and it runs in CI. |
+
+Earlier in the build, on a disposable installation of the canary build with the build's runtime
+manager on Docker Engine 29.6.2, a fixture app and the same independent app, both installed before the change,
+were applied by approving a host. Each app's containers were recreated once, its first network and
+Caddy's attachment were the same before and after, and the fixture's one-time service kept its
+counter at one, also after the pool was changed and the apps moved to the new pool. Each app's
+new range was a network of another name, and its old network was gone once the app had started.
+
 ### What was not checked
 
-- A Mac engine, which the build checks once before the change is released (FR-012).
+- A Mac engine. The build had none, so the end-to-end check of FR-012 is still to run there once
+  before the change is released, and the roadmap keeps that item open.
 - Rootless Docker, a host firewall such as firewalld, and IPv6 on the second network.
 - An app whose machine uses a DNS server inside the range of the app's second network. The
   reasoning in [section 5](#5-an-address-that-doesnt-change) says that app's lookups would fail,
@@ -428,8 +451,7 @@ Each app's Compose project gets a second network, `lookup`, beside `app`.
 
 ### Planning the ranges
 
-The owner decided the second network. The numbers and rules below are this specification's
-proposal for it, and they await the owner's confirmation with decisions 1, 2 and 4.
+The owner decided the second network, and confirmed the numbers and rules below on 2026-12-01.
 
 - **The pool.** Your Space takes ranges from `10.201.0.0/16` by default. An installation setting,
   `YS_LOOKUP_POOL`, names another pool for an owner whose machine already uses that one.
