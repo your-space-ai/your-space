@@ -1,6 +1,5 @@
 // T046, User Story 4: reset-link recovers the owner without email and signs out every session.
 import { expect, test } from "@playwright/test";
-import { evidence } from "./helpers/evidence.ts";
 import { createOwner, identities, resetLink, resetStack, sql } from "./helpers/stack.ts";
 import { PASSWORD, setPassword, signIn } from "./helpers/ui.ts";
 
@@ -13,7 +12,7 @@ test.beforeAll(async () => {
   await resetStack();
 });
 
-test("reset-link sets a new password and signs out every device", async ({ browser }, testInfo) => {
+test("reset-link sets a new password and signs out every device", async ({ browser }) => {
   const first = await browser.newContext();
   const second = await browser.newContext();
   const laptop = await first.newPage();
@@ -37,7 +36,6 @@ test("reset-link sets a new password and signs out every device", async ({ brows
   // Use the link in a third browser.
   const recovery = await (await browser.newContext()).newPage();
   await setPassword(recovery, link.url, NEW_PASSWORD);
-  await evidence(recovery, testInfo, "us4-1-password-reset");
 
   // A page left open notices on its next refresh (here, returning to the tab) and goes to sign-in
   // instead of showing stale data.
@@ -45,7 +43,6 @@ test("reset-link sets a new password and signs out every device", async ({ brows
   await phone.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   await expect(phone).toHaveURL(/\/sign-in\?notice=expired$/);
   await expect(phone.getByText("Your session has ended. Sign in again to continue.")).toBeVisible();
-  await evidence(phone, testInfo, "us4-2-other-device-signed-out");
 
   // Both earlier sessions are signed out.
   for (const page of [laptop, phone]) {
@@ -70,7 +67,6 @@ test("reset-link sets a new password and signs out every device", async ({ brows
   await expect(laptop.getByRole("alert")).toHaveText("That username and password don't match.");
   await signIn(laptop, USERNAME, NEW_PASSWORD);
   await expect(laptop.getByRole("heading", { name: "Sam Rivera's space" })).toBeVisible();
-  await evidence(laptop, testInfo, "us4-3-signed-in-with-new-password");
 
   // The link works once.
   const reuse = await (await browser.newContext()).newPage();

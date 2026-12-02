@@ -1,6 +1,5 @@
 // T026, User Story 1: install, create the owner from the server, set the password, sign in.
 import { expect, test } from "@playwright/test";
-import { evidence } from "./helpers/evidence.ts";
 import { createOwner, resetStack, serverCommand, sql } from "./helpers/stack.ts";
 import { PASSWORD, signIn } from "./helpers/ui.ts";
 
@@ -16,7 +15,6 @@ test("a fresh install offers no way to create an account, and create-owner makes
   await expect(page.locator("form, input, button")).toHaveCount(0);
   await page.goto("/sign-in");
   await expect(page.getByRole("heading", { name: "Your Space has no owner yet" })).toBeVisible();
-  await evidence(page, testInfo, "us1-1-no-owner-yet");
 
   // Reaching the server over the network cannot create an account.
   const signUp = await page.request.post("/api/auth/sign-up/email", {
@@ -39,7 +37,6 @@ test("a fresh install offers no way to create an account, and create-owner makes
   await page.goto(created.url);
   await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
   await expect(page).toHaveURL(/\/reset-password$/);
-  await evidence(page, testInfo, "us1-2-set-password");
   await page.getByLabel("New password").fill(PASSWORD);
   await page.getByLabel("Confirm the password").fill(PASSWORD);
   await page.getByRole("button", { name: "Set password" }).click();
@@ -60,7 +57,6 @@ test("a fresh install offers no way to create an account, and create-owner makes
   await expect(home.getByRole("link")).toHaveCount(1);
   await expect(home.getByRole("link", { name: "Install your first kit" })).toHaveAttribute("href", "/apps");
   await expect(home.locator("input, select, textarea")).toHaveCount(0);
-  await evidence(page, testInfo, "us1-3-home");
 
   // The same link does not work twice. The token is checked when the form is sent, since it never
   // travels in a URL.
@@ -72,7 +68,6 @@ test("a fresh install offers no way to create an account, and create-owner makes
   await expect(second.getByRole("heading", { name: "This link has expired or was already used" })).toBeVisible();
   await expect(second.getByText("Your password has not been changed.")).toBeVisible();
   await expect(second.getByText("docker compose exec server reset-link")).toBeVisible();
-  await evidence(second, testInfo, "us1-4-link-used");
   await second.close();
 
   // Running create-owner again changes nothing; sign-up stays closed.
@@ -89,7 +84,7 @@ test("a fresh install offers no way to create an account, and create-owner makes
   expect(await sql(`select type from event order by created_at`)).toEqual(["owner.created", "recovery.password_reset"]);
 });
 
-test("an invalid set-password link explains how to get a new one", async ({ page }, testInfo) => {
+test("an invalid set-password link explains how to get a new one", async ({ page }) => {
   await page.goto("/reset-password#token=not-a-real-token");
   await page.getByLabel("New password").fill(PASSWORD);
   await page.getByLabel("Confirm the password").fill(PASSWORD);
@@ -97,5 +92,4 @@ test("an invalid set-password link explains how to get a new one", async ({ page
   await expect(page.getByRole("heading", { name: "This link has expired or was already used" })).toBeVisible();
   await page.goto("/reset-password");
   await expect(page.getByRole("heading", { name: "This link is incomplete" })).toBeVisible();
-  await evidence(page, testInfo, "us1-5-link-incomplete");
 });

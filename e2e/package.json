@@ -9,7 +9,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "@argos-ci/playwright": "^7.10.0",
     "@playwright/test": "~1.65.1",
     "@types/node": "^26.6.6"
   }

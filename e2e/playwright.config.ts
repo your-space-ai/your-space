@@ -1,5 +1,4 @@
 import { defineConfig, devices } from "@playwright/test";
-import { createArgosReporterOptions } from "@argos-ci/playwright/reporter";
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { NO_ROUTE_NETLINK } from "./chromium/library.ts";
@@ -25,7 +24,7 @@ function preload(library: string): Record<string, string> {
 // several machines at once, each with its own stack and its share of the spec files.
 export default defineConfig({
   testDir: "./tests",
-  // Shared reports need test results and screenshots, not private commit metadata or diffs.
+  // Shared reports need test results, not private commit metadata or diffs.
   captureGitInfo: { commit: false, diff: false },
   globalSetup: "./global-setup.ts",
   fullyParallel: false,
@@ -35,10 +34,6 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { open: "never" }],
-    // Uploads each story screenshot to Argos only from the Browser tests workflow's Chromium
-    // runners on x86_64, which set YS_ARGOS_UPLOAD, so Argos compares one environment's renderings.
-    // GitHub's OIDC token authenticates it.
-    ["@argos-ci/playwright/reporter", createArgosReporterOptions({ uploadToArgos: process.env.YS_ARGOS_UPLOAD === "1" })],
   ],
   use: {
     baseURL,
@@ -57,9 +52,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 720 },
-        // Same text rendering on every machine, so screenshots don't differ by font smoothing.
         launchOptions: {
-          args: ["--disable-lcd-text", "--font-render-hinting=none"],
           // Docker changes the machine's network interfaces all through the journeys, and Chromium
           // fails waiting requests when one changes. The library the setup built keeps Chromium
           // from hearing of it (chromium/README.md). The tests read this once the setup has run.

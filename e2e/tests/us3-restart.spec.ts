@@ -1,7 +1,6 @@
 // T040, User Story 3: restarts and recreation keep everything; a database outage is reported as a
 // storage problem and never as "no owner yet".
 import { expect, test } from "@playwright/test";
-import { evidence } from "./helpers/evidence.ts";
 import { compose, createOwner, identities, resetStack, serverCommand, sql, up } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
@@ -19,7 +18,7 @@ async function expectHome(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Sam Rivera's space" })).toBeVisible();
 }
 
-test("restart and recreation keep the account, workspace, ownership, and session", async ({ page }, testInfo) => {
+test("restart and recreation keep the account, workspace, ownership, and session", async ({ page }) => {
   const { url } = await createOwner(USERNAME, "Sam Rivera");
   await setPassword(page, url);
   await signIn(page, USERNAME);
@@ -40,14 +39,13 @@ test("restart and recreation keep the account, workspace, ownership, and session
   expect(await identities()).toEqual(before);
   expect(await sql("select id from session order by id")).toEqual(sessionsBefore);
   await expectHome(page);
-  await evidence(page, testInfo, "us3-1-home-after-recreate");
 
   const again = await serverCommand("create-owner", ["--username", "other", "--name", "Other"]);
   expect(again.code).toBe(2);
   expect(again.json.error).toBe("owner_exists");
 });
 
-test("with the database stopped it reports a storage problem, then recovers unchanged", async ({ page }, testInfo) => {
+test("with the database stopped it reports a storage problem, then recovers unchanged", async ({ page }) => {
   await signIn(page, USERNAME);
   await expectHome(page);
   await compose(["stop", "postgres"]);
@@ -61,7 +59,6 @@ test("with the database stopped it reports a storage problem, then recovers unch
     await expect(page.getByRole("heading", { name: "Your Space can't read its storage" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your Space has no owner yet" })).toHaveCount(0);
     await expect(page.getByText("Sam Rivera's space")).toHaveCount(0);
-    await evidence(page, testInfo, "us3-2-storage-unavailable");
 
     const status = await page.request.get("/api/status");
     expect(status.status()).toBe(503);

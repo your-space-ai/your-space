@@ -5,7 +5,6 @@ import { Agent, request } from "node:http";
 import { createServer } from "node:net";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { fixtureCommit } from "../github/commits.mjs";
-import { evidence } from "./helpers/evidence.ts";
 import { compose, createOwner, docker, resetStack, serverCommand, up } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
@@ -88,7 +87,7 @@ function get(url: string, agent: Agent | false = false): Promise<{ status: numbe
   });
 }
 
-test("the owner installs an app from its link, after a review and a trust warning", async ({ page, browser }, testInfo) => {
+test("the owner installs an app from its link, after a review and a trust warning", async ({ page, browser }) => {
   await resetStack();
   const owner = await createOwner();
   await setPassword(page, owner.url);
@@ -105,7 +104,6 @@ test("the owner installs an app from its link, after a review and a trust warnin
   await expect(page.getByRole("alert")).toContainText("That's a Compose file, not a Your Space kit.");
   await expect(page.getByRole("alert")).toContainText("Give the link to the app's kit instead.");
   await expect(page.getByRole("heading", { name: "Review" })).toHaveCount(0);
-  await evidence(page, testInfo, "002-us3-0-compose-link-refused");
 
   await page.getByLabel(LINK_LABEL).fill(WHOAMI);
   await page.getByRole("button", { name: "Review" }).click();
@@ -119,13 +117,11 @@ test("the owner installs an app from its link, after a review and a trust warnin
   await expect(page.getByText("example.com")).toBeVisible();
   // The generated secret replaces the published default, and neither is shown (FR-006).
   await expect(page.locator("body")).not.toContainText("published-default-token");
-  await evidence(page, testInfo, "002-us3-1-review");
 
   await page.getByRole("button", { name: "Install" }).click();
   await waitForJob(page);
   await page.goto("/apps");
   await expect(page.locator('li[data-app="whoami"]')).toHaveAttribute("data-app-state", "running");
-  await evidence(page, testInfo, "002-us3-2-installed");
 
   // Nobody else can list or install apps (FR-010).
   const stranger = await browser.newContext();
@@ -191,7 +187,7 @@ test("the app opens in a pane on its own origin, only for the signed-in owner", 
   await stranger.close();
 });
 
-test("the owner changes a setting, and secrets show only as set", async ({ page }, testInfo) => {
+test("the owner changes a setting, and secrets show only as set", async ({ page }) => {
   await asOwner(page);
   await page.goto("/apps/whoami");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -202,7 +198,6 @@ test("the owner changes a setting, and secrets show only as set", async ({ page 
   await expect(page.getByLabel("GREETING")).toHaveValue("hi there");
   const env = await inspect("ys-whoami-web-1", "{{json .Config.Env}}");
   expect(env).toContain("GREETING=hi there");
-  await evidence(page, testInfo, "002-us5-settings");
 });
 
 test("an app can't reach Your Space, other apps, the host or the internet", async () => {
@@ -233,7 +228,7 @@ test("an app can't reach Your Space, other apps, the host or the internet", asyn
   expect(await inApp("ys-probe-web-1", "wget -Y off -qO- http://web:8080/")).toBe("ok");
 });
 
-test("blocked hosts become access requests the owner approves or dismisses", async ({ page }, testInfo) => {
+test("blocked hosts become access requests the owner approves or dismisses", async ({ page }) => {
   await asOwner(page);
   // Two attempts the egress proxy refuses.
   await inApp("ys-probe-web-1", "http_proxy=http://ys-egress:3128 wget -T5 -qO- http://approve-me.example/ ; http_proxy=http://ys-egress:3128 wget -T5 -qO- http://dismiss-me.example/ ; true");
@@ -243,7 +238,6 @@ test("blocked hosts become access requests the owner approves or dismisses", asy
     await page.reload();
     await expect(requests).toContainText("approve-me.example", { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await evidence(page, testInfo, "002-us6-1-requests");
 
   await page.getByRole("button", { name: "Dismiss dismiss-me.example" }).click();
   // The list refreshes after a dismissal; approve once it has.
@@ -326,7 +320,7 @@ test("an app looks up the hosts approved for it, and no others", async ({ page }
   expect(direct.split("\n")).toEqual(["blocked", "blocked"]);
 });
 
-test("an app installed before lookups says so, and restarting it turns them on", async ({ page }, testInfo) => {
+test("an app installed before lookups says so, and restarting it turns them on", async ({ page }) => {
   await asOwner(page);
   await page.goto("/apps/probe");
   const note = page.getByTestId("lookups-off");
@@ -352,7 +346,6 @@ test("an app installed before lookups says so, and restarting it turns them on",
   await expect(detail).toHaveText("probe was installed before Your Space let apps look up their approved hosts. A restart turns that on, and probe keeps its data.");
   await expect(why).toHaveAttribute("aria-expanded", "true");
   await note.scrollIntoViewIfNeeded();
-  await evidence(page, testInfo, "020-lookups-off");
   // Escape hides it, though the focus is still on the icon.
   await page.keyboard.press("Escape");
   await expect(why).toHaveAttribute("aria-expanded", "false");
@@ -389,7 +382,7 @@ test("the owner sees each service, its logs and limits, and the engine", async (
   await expect(page.locator('tr[data-app="whoami"]')).toBeVisible();
 });
 
-test("the owner publishes an app on a port of this machine, for their own proxy or tunnel", async ({ page, browserName }, testInfo) => {
+test("the owner publishes an app on a port of this machine, for their own proxy or tunnel", async ({ page, browserName }) => {
   await asOwner(page);
   await page.goto("/apps/whoami");
   const publishing = page.locator("section", { has: page.getByRole("heading", { name: "Publishing" }) });
@@ -468,7 +461,6 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   expect(values("content-security-policy")).toEqual(["default-src 'self'; frame-ancestors http://space.localhost:*", "frame-ancestors http://space.localhost:*"]);
   await page.goto("/open/noframe");
   await expect(page.frameLocator('[data-testid="app-pane"]').getByRole("heading", { name: "Refuses to be framed" })).toBeVisible({ timeout: 30_000 });
-  await evidence(page, testInfo, "002-publish-1-pane");
 
   // No switch takes it out of the pane: "Show inside Your Space" left with the alpha scope (decision
   // 2026-11-23), and Your Space frames a published app wherever it can.
@@ -550,7 +542,7 @@ test("restarting Your Space leaves apps running; stopping it stops them, and sta
   }).toPass({ timeout: 60_000 });
 });
 
-test("removing an app keeps its data, which a reinstall reuses or the owner deletes", async ({ page }, testInfo) => {
+test("removing an app keeps its data, which a reinstall reuses or the owner deletes", async ({ page }) => {
   await asOwner(page);
   // The journey before this one stops and starts every app, and this app may still be starting, so
   // the note is written until it is there.
@@ -566,7 +558,6 @@ test("removing an app keeps its data, which a reinstall reuses or the owner dele
   await expect(page.getByRole("heading", { name: "Kept data" })).toBeVisible();
   expect((await docker(["ps", "-aq", "--filter", "name=ys-probe-"])).stdout.trim()).toBe("");
   expect((await docker(["volume", "ls", "-q", "--filter", "name=ys-probe_data"])).stdout.trim()).toBe("ys-probe_data");
-  await evidence(page, testInfo, "002-us9-1-kept");
 
   await page.getByLabel(LINK_LABEL).fill(PROBE);
   await page.getByRole("button", { name: "Review" }).click();
@@ -680,7 +671,7 @@ test("an app whose file loads its settings from .env gets its kit's env from You
   await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
 });
 
-// Last in this file, so the app it installs is in no other journey's screenshots.
+// Last in this file, so the app it installs is in no other journey's pages.
 test("a finished one-time service stays finished when the app is applied again, and the app's first network isn't touched", async ({ page }) => {
   await asOwner(page);
   const installed = await serverCommand("install-app", ["https://github.com/ys-fixtures/once-kit/blob/main/once.yaml"]);

@@ -3,7 +3,7 @@ name: Browser tests
 # The browser journeys, against the whole Compose stack.
 #
 # Chromium on x86_64 runs on every pull request that is ready for review and on every push to main.
-# Its screenshots go to Argos. A draft runs nothing here, and marking it ready starts a run. A pull
+# A draft runs nothing here, and marking it ready starts a run. A pull
 # request also runs nothing when only CI configuration or documentation changed, since main or since
 # its last pass, or when the same code already passed. A change to this file always runs.
 #
@@ -108,8 +108,6 @@ jobs:
           # A pull request's changes since its base, or the commits a push added to main.
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
           AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
-          FROM_THIS_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          ACTOR: ${{ github.actor }}
           RUN_ALL_BROWSERS: ${{ inputs.all-browsers }}
           RUN_ARM: ${{ inputs.arm }}
           ARM_TODAY: ${{ steps.arm-today.outputs.cache-hit }}
@@ -125,7 +123,6 @@ jobs:
           chromium=false
           firefox_webkit=false
           arm=false
-          argos=false
           if [[ $EVENT == workflow_dispatch ]]; then
             chromium=$RUN_ALL_BROWSERS
             firefox_webkit=$RUN_ALL_BROWSERS
@@ -142,7 +139,7 @@ jobs:
             elif ! changed "$(git merge-base "$BEFORE" "$AFTER")" "$AFTER"; then
               echo "Only CI configuration or documentation changed, so the journeys don't run."
             elif [[ $SAME_CODE == true ]]; then
-              echo "This code passed in $(cat .passed/code), so the journeys don't run again and Argos gets no new build."
+              echo "This code passed in $(cat .passed/code), so the journeys don't run again."
             elif [[ -f .passed/commit ]] && read -r pass base rest < .passed/commit && [[ $pass =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "$pass^{commit}" 2>/dev/null && git merge-base --is-ancestor "$pass" "$AFTER" && ! changed "$pass" "$AFTER" &&
               ! changed "$base" "$BEFORE"; then
@@ -153,15 +150,12 @@ jobs:
             else
               chromium=true
               echo 'record-chromium=true' >> "$GITHUB_OUTPUT"
-              # A pull request from a fork, or from Dependabot, gets no token Argos accepts.
-              if [[ $FROM_THIS_REPOSITORY == true && $ACTOR != 'dependabot[bot]' ]]; then argos=true; fi
             fi
           elif [[ ! $BEFORE =~ ^0*$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && ! changed "$BEFORE" "$AFTER"; then
             # A push with no earlier commit to compare runs them.
             echo "Only CI configuration or documentation changed, so the journeys don't run."
           else
             chromium=true
-            argos=true
             # A pass of this run counts as today's. A change to this file runs everything whatever
             # the day, or it would reach main without ever running.
             same_workflow=false
@@ -179,11 +173,10 @@ jobs:
               echo 'record-arm=true' >> "$GITHUB_OUTPUT"
             fi
           fi
-          # Chromium's runners each upload their screenshots to Argos as one part of a build.
-          runners=$(jq -nc --argjson chromium "$chromium" --argjson firefox_webkit "$firefox_webkit" --argjson arm "$arm" --argjson argos "$argos" '
-            [range(1; 6) | select($chromium) | {name: "Chromium (\(.)/5)", browser: "chromium", runner: "ubuntu-24.04", arch: "x64", index: ., total: 5, argos: $argos}] +
-            [("firefox", "webkit") as $browser | range(1; 3) | select($firefox_webkit) | {name: "\(if $browser == "firefox" then "Firefox" else "WebKit" end) (\(.)/2)", browser: $browser, runner: "ubuntu-24.04", arch: "x64", index: ., total: 2, argos: false}] +
-            [range(1; 3) | select($arm) | {name: "Chromium on Arm (\(.)/2)", browser: "chromium", runner: "ubuntu-24.04-arm", arch: "arm64", index: ., total: 2, argos: false}]')
+          runners=$(jq -nc --argjson chromium "$chromium" --argjson firefox_webkit "$firefox_webkit" --argjson arm "$arm" '
+            [range(1; 6) | select($chromium) | {name: "Chromium (\(.)/5)", browser: "chromium", runner: "ubuntu-24.04", arch: "x64", index: ., total: 5}] +
+            [("firefox", "webkit") as $browser | range(1; 3) | select($firefox_webkit) | {name: "\(if $browser == "firefox" then "Firefox" else "WebKit" end) (\(.)/2)", browser: $browser, runner: "ubuntu-24.04", arch: "x64", index: ., total: 2}] +
+            [range(1; 3) | select($arm) | {name: "Chromium on Arm (\(.)/2)", browser: "chromium", runner: "ubuntu-24.04-arm", arch: "arm64", index: ., total: 2}]')
           echo "runners=$runners" >> "$GITHUB_OUTPUT"
 
   journeys:
@@ -198,13 +191,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.runners) }}
-    # Argos accepts the upload on GitHub's OIDC token, which the job may ask for with id-token.
-    permissions:
-      contents: read
-      id-token: write
     env:
       BROWSER: ${{ matrix.browser }}
-      ARGOS: ${{ matrix.argos }}
       ARCH: ${{ matrix.arch }}
       INDEX: ${{ matrix.index }}
       TOTAL: ${{ matrix.total }}
@@ -264,12 +252,6 @@ jobs:
         # This runner's share of the spec files (e2e/shard.mjs), against deploy/compose.yaml. Their
         # setup builds the images first.
         run: |
-          if [[ $ARGOS == true ]]; then
-            # Argos gathers the runners' uploads into one build, named by this run, and compares it
-            # once every part has arrived.
-            echo "Uploading the screenshots to Argos, as part $INDEX of $TOTAL."
-            export YS_ARGOS_UPLOAD=1 ARGOS_PARALLEL=true ARGOS_PARALLEL_TOTAL=$TOTAL ARGOS_PARALLEL_INDEX=$INDEX
-          fi
           specs=$(node shard.mjs "$BROWSER" "$INDEX" "$TOTAL")
           echo "$specs"
           # shellcheck disable=SC2086

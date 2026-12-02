@@ -7,7 +7,6 @@ import { request } from "node:https";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { cliIn, githubStandIn, newFolder, removeInstallation, root, serveRelease, tagImages, type Cli, CLI_VERSION } from "./helpers/cli.ts";
-import { evidence } from "./helpers/evidence.ts";
 import { compose as e2eCompose, docker, removeApps } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
@@ -43,7 +42,7 @@ const ok = (result: { code: number; stdout: string; stderr: string; json: any })
   return result.json;
 };
 
-test("init and start install Your Space on this machine, and the owner signs in", async ({ page }, testInfo) => {
+test("init and start install Your Space on this machine, and the owner signs in", async ({ page }) => {
   const init = ok(await cli.run(["init", "--yes", "--json"]));
   expect(init).toMatchObject({ version: CLI_VERSION, setup: { kind: "this-machine" }, env: [] });
   for (const file of ["compose.yaml", "stack.yaml", "modes/mode.yaml", "env.example", ".env"]) expect(existsSync(join(cli.folder, file))).toBe(true);
@@ -71,7 +70,6 @@ test("init and start install Your Space on this machine, and the owner signs in"
   await setPassword(page, started.link.url);
   await signIn(page, "sam");
   await expect(page.getByRole("main")).toContainText("Sam Rivera");
-  await evidence(page, testInfo, "003-us1-signed-in-after-cli");
 
   // init again doesn't overwrite anything.
   const again = await cli.run(["init", "--yes", "--json"]);

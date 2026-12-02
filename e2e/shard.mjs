@@ -38,7 +38,7 @@ for (const name of specs.sort((a, b) => weight(b) - weight(a) || a.localeCompare
 
 const mine = machines[index - 1].specs;
 if (mine.length === 0) {
-  // It would pass with nothing run, and Argos would wait for a part that never comes.
+  // It would pass with nothing run.
   console.error(`Machine ${index} of ${total} got no spec files: there are more machines than spec files.`);
   process.exit(1);
 }
