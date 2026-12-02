@@ -242,13 +242,14 @@ folder is added to a running app, Your Space carries its files over in one job.
 3. The job creates a container from the snapshot with the new volume on the folder and doesn't start
    it. Docker fills the empty volume from the snapshot, with each file's owner.
 4. The job removes that container and the snapshot, then applies the app with the volume attached.
-   The folder is kept from the moment Compose replaces the service's container.
+   The folder is kept from the moment Compose removes the old container.
 
-**Failure.** Until Compose replaces the container, the stopped container still holds the files. A
-failure then deletes the new volume and the snapshot, clears the pending folder and starts the
-service as it was. Once the container is replaced, the volume holds the only copy, so nothing
-deletes it. An apply that fails after that point leaves the folder kept and the app Failed, as any
-failed apply does, and the next apply attaches the same volume.
+**Failure.** The container whose ID the job recorded holds the files until Compose removes it. A
+failure while that container still exists deletes the new volume and the snapshot, clears the
+pending folder and starts the service as it was. Once that container is gone, the volume holds the
+only copy, so nothing deletes it, also when Compose failed before it created the replacement. The
+folder is then kept and the app is Failed, as after any failed apply, and the next apply attaches
+the same volume.
 
 **Interruption.** When Your Space starts and finds a pending folder, it looks for the container
 whose ID the job recorded. Only when that container still exists does it undo the steps as a
