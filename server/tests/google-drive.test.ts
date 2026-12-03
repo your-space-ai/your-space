@@ -25,7 +25,7 @@ const ACCESS = "ya29.test-access-token";
 let google: Server;
 let endpoints: { auth: string; token: string; about: string };
 /** What the stand-in answers with next, and what it was sent. */
-let grant: { scope: string; refresh: boolean };
+let grant: { scope: string; refresh: boolean; about?: boolean };
 let tokenRequests: URLSearchParams[];
 let t: TestDatabase;
 let server: TestServer;
@@ -33,7 +33,7 @@ let cookie: string;
 let owner: string;
 
 beforeEach(async () => {
-  grant = { scope: DRIVE, refresh: true };
+  grant = { scope: DRIVE, refresh: true, about: true };
   tokenRequests = [];
   google = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://google");
@@ -49,6 +49,7 @@ beforeEach(async () => {
       if (form.get("code") !== `ok.${challenge}`) return json(400, { error: "invalid_grant" });
       return json(200, { access_token: ACCESS, expires_in: 3599, ...(grant.refresh ? { refresh_token: REFRESH } : {}), scope: grant.scope, token_type: "Bearer" });
     }
+    if (req.method === "GET" && url.pathname === "/about" && !grant.about) return json(403, { error: { message: "Drive API has not been used in this project." } });
     if (req.method === "GET" && url.pathname === "/about") {
       if (req.headers.authorization !== `Bearer ${ACCESS}`) return json(401, { error: { message: "Unauthorized" } });
       return json(200, { user: { emailAddress: "sam.rivera@example.com", displayName: "Sam Rivera" } });
@@ -190,10 +191,15 @@ describe("a sign-in started in a browser", () => {
     const wrong = injected.back.replace(/code=ok\.[^&]+/, "code=ok.someone-elses-challenge");
     expect((await api(wrong, { redirect: "manual" })).headers.get("location")).toContain("google=refused");
     // Drive left unticked on Google's page, and an answer with no refresh token.
-    grant = { scope: "openid", refresh: true };
+    grant = { scope: "openid", refresh: true, about: true };
     expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=no_drive");
-    grant = { scope: DRIVE, refresh: false };
+    grant = { scope: DRIVE, refresh: false, about: true };
     expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=refused");
+    // Drive not answering for the account is another problem than a refused sign-in, and nothing is saved.
+    grant = { scope: DRIVE, refresh: true, about: false };
+    const connects = (await events("google.connected")).length;
+    expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=no_account");
+    expect((await events("google.connected")).length).toBe(connects);
   });
 
   it("is void once the client is saved again or forgotten, also with the same client ID", async () => {

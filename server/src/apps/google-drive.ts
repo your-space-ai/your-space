@@ -106,7 +106,7 @@ const CLIENT_ID = /^[A-Za-z0-9._-]{8,200}$/;
 const CLIENT_SECRET = /^[\x21-\x7e]{8,200}$/;
 
 /** How a sign-in ended, which the Knowledge page turns into a sentence. */
-export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "unreadable";
+export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "no_account" | "unreadable";
 
 export class GoogleDrive {
   private readonly signIns = new SignIns();
@@ -246,6 +246,17 @@ export class GoogleDrive {
       // With granular consent the owner can leave Drive unticked on Google's screen.
       if (typeof tokens.scope === "string" && !tokens.scope.split(" ").includes(DRIVE_SCOPE)) return "no_drive";
       client.setCredentials(tokens);
+    } catch (error) {
+      // Google's own code names the problem, such as invalid_grant. It holds no secret.
+      const reason = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error;
+      log("warn", "google.sign_in_refused", { reason: typeof reason === "string" ? reason.slice(0, 60) : "unknown" });
+      return "refused";
+    }
+    // Reading the account is a second request, to Drive. It fails for other reasons than the sign-in,
+    // such as the Drive API not being enabled in the owner's Google project, so it has its own answer.
+    // Nothing is saved without it, because the page must show which account is connected.
+    try {
+      const tokens = client.credentials;
       const about = await client.request<{ user?: { emailAddress?: string; displayName?: string } }>({ url: `${this.endpoints.about}?fields=user(displayName,emailAddress)` });
       account = { email: about.data.user?.emailAddress ?? "", name: about.data.user?.displayName ?? null };
       // The token as rclone reads one, which is the JSON of Go's oauth2.Token with an expiry time.
@@ -255,11 +266,9 @@ export class GoogleDrive {
         refresh_token: tokens.refresh_token,
         expiry: new Date(tokens.expiry_date ?? Date.now() + 3600_000).toISOString(),
       });
-    } catch (error) {
-      // Google's own code names the problem, such as invalid_grant. It holds no secret.
-      const reason = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error;
-      log("warn", "google.sign_in_refused", { reason: typeof reason === "string" ? reason.slice(0, 60) : "unknown" });
-      return "refused";
+    } catch {
+      log("warn", "google.account_unread", {});
+      return "no_account";
     }
     // The token is kept only for the client it was signed in with. A client saved or forgotten during
     // the exchange leaves no row that matches, and then nothing is saved or recorded.

@@ -80,6 +80,8 @@ with your apps' settings. A sign-in that is under way is kept in memory only, fo
 - **Google says the redirect address doesn't match.** The address must match exactly, with `http`
   or `https` and the port. If you changed Your Space's port or address, add the new address to the
   client.
+- **Google signed you in, but Drive didn't answer.** Enable the **Google Drive API** in your Google
+  Cloud project, under **APIs & Services**, **Library**, then sign in again.
 - **Access to Drive wasn't ticked.** On Google's page, tick the box that lets the app see, edit,
   create and delete your Drive files.
 

@@ -28,6 +28,7 @@ const OUTCOME: Record<string, string> = {
   denied: "Google Drive wasn't connected, because access wasn't allowed on Google's page.",
   refused: "Google refused the sign-in. Check the client ID and secret, then start again.",
   no_drive: "Google Drive wasn't connected, because access to Drive wasn't ticked on Google's page.",
+  no_account: "Google signed you in, but Drive didn't answer. Check that the Google Drive API is enabled in your Google project, then sign in again.",
   unreadable: "Your Space can't read the saved client secret. Save the client ID and secret again.",
 };
 
@@ -67,6 +68,16 @@ export function GoogleDriveConnection() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [queryClient]);
+  // A sign-in started in a browser ends on this page, with how it went in the address. It is read
+  // once and taken out of the address, so it isn't shown again after a reload or a later change.
+  const [outcome, setOutcome] = useState<string | undefined>(() => OUTCOME[new URLSearchParams(window.location.search).get("google") ?? ""]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("google")) return;
+    url.searchParams.delete("google");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
+  const clearOutcome = () => setOutcome(undefined);
   const save = useMutation({
     mutationFn: () => api("PUT", "/api/google-drive", { clientId: clientId.trim(), clientSecret: clientSecret.trim() }),
     onSuccess: async () => {
@@ -76,10 +87,8 @@ export function GoogleDriveConnection() {
       await refresh();
     },
   });
-  const signIn = useMutation({ mutationFn: openSignIn });
-  const forget = useMutation({ mutationFn: () => api("DELETE", "/api/google-drive", {}), onSuccess: refresh });
-  // A sign-in started in a browser ends on this page, with how it went in the address.
-  const outcome = OUTCOME[new URLSearchParams(window.location.search).get("google") ?? ""];
+  const signIn = useMutation({ mutationFn: openSignIn, onMutate: clearOutcome });
+  const forget = useMutation({ mutationFn: () => api("DELETE", "/api/google-drive", {}), onMutate: clearOutcome, onSuccess: refresh });
   const status = google.data;
   const showForm = status ? status.state === "not_set_up" || status.state === "unreadable" || editing : false;
   const onSubmit = (event: FormEvent) => {
