@@ -95,7 +95,7 @@ describe("knowledge bases", () => {
       expect(((await response.json()) as { error: string }).error).toBe("bad_name");
     }
     expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(409);
-    for (const title of [" ", "x".repeat(81), 7]) {
+    for (const title of [" ", "x".repeat(81), 7, "notes\u0000", "two\nlines"]) {
       const response = await send("/api/knowledge", { name: "x", title });
       expect(response.status, JSON.stringify(title)).toBe(400);
       expect(((await response.json()) as { error: string }).error).toBe("bad_title");

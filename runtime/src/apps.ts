@@ -835,6 +835,9 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
   } catch (error) {
     // A new knowledge base without its folder set up isn't kept, so the next try starts over. A kept
     // one keeps its files.
+    // The engine may have made the setup container and lost its answer, so the container is looked
+    // for by the volume it mounts and removed, or it would keep the volume from being deleted.
+    if (!kept) await removeLeftInits(volume).catch(() => {});
     if (!kept) await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => {});
     throw error;
   }

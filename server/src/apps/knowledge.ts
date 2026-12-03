@@ -13,8 +13,9 @@ const MAX_TITLE = 80;
 
 function titleOf(input: unknown, fallback: string): string {
   if (input === undefined || input === "") return fallback;
-  if (typeof input !== "string" || !input.trim() || input.trim().length > MAX_TITLE) {
-    throw new AppError(400, "bad_title", `A knowledge base's title is 1 to ${MAX_TITLE} characters.`);
+  // A control character, such as the NUL the database refuses in text, is refused before anything is made.
+  if (typeof input !== "string" || !input.trim() || input.trim().length > MAX_TITLE || /[\u0000-\u001f\u007f]/.test(input)) {
+    throw new AppError(400, "bad_title", `A knowledge base's title is 1 to ${MAX_TITLE} characters, on one line.`);
   }
   return input.trim();
 }

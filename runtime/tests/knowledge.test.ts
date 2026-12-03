@@ -276,6 +276,18 @@ describe("a knowledge base's volume", () => {
     expect(volumes.has(NOTES)).toBe(true);
   });
 
+  it("leaves no setup container or volume when the engine makes the container and loses its answer", async () => {
+    const answer = vi.mocked(engineModule.engineJson).getMockImplementation()!;
+    vi.mocked(engineModule.engineJson).mockImplementation(async (method, path, body, signal) => {
+      const made = await answer(method, path, body, signal);
+      if (method === "POST" && path === "/containers/create") throw new Error("socket hang up");
+      return made;
+    });
+    await expect(createKnowledge("notes")).rejects.toThrow("socket hang up");
+    expect(containers.filter((c) => c.volumes?.includes(NOTES))).toEqual([]);
+    expect(volumes.has(NOTES)).toBe(false);
+  });
+
   it("is never deleted with an app's data", async () => {
     const own = { "ai.your-space.installation": INSTALLATION, "com.docker.compose.project": "ys-notes", "com.docker.compose.volume": "data" };
     volumes.set("ys-notes_data", own);
