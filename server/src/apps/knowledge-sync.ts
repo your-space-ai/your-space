@@ -248,7 +248,8 @@ export class KnowledgeSync {
     await this.db
       .update(knowledgeSync)
       .set(values)
-      .where(and(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId), eq(knowledgeSync.connectedAt, row.connectedAt)));
+      // The database keeps the time to the microsecond and the row read here holds it to the millisecond.
+      .where(and(eq(knowledgeSync.knowledgeBaseId, row.knowledgeBaseId), sql`date_trunc('milliseconds', ${knowledgeSync.connectedAt}) = ${row.connectedAt.toISOString()}::timestamptz`));
   }
 
   /** Follows a knowledge base's run under way, or starts its next one when it is due. Runs of one knowledge base never overlap. */
