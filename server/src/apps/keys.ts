@@ -67,6 +67,10 @@ export async function moveSettingsToDataKey(db: Db, keys: Keys): Promise<Moved> 
     if (keys.previousDataKey) {
       for (const [table, pk, column] of [
         ["agent_app_key", "id", "key"],
+        // A write waiting for the owner, which the owner's Agents page decrypts to show, and the reply
+        // to a write the owner approved, which its agent reads.
+        ["agent_request", "id", "input"],
+        ["agent_request", "id", "reply"],
         ["source_credential", "id", "token"],
         ["registry_credential", "id", "token"],
       ] as const) {

@@ -298,12 +298,15 @@ export const agentAppKey = pgTable(
       .notNull()
       .references(() => app.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
-    /** Whether the owner lets this agent write in the app. `none` is read only, and `allow` adds writes. */
-    writes: text("writes", { enum: ["none", "allow"] }).notNull().default("none"),
+    /**
+     * What the owner lets this agent write in the app. `none` is read only, `ask` holds every write
+     * for the owner, `ask_delete` holds a DELETE, and `allow` sends writes without asking.
+     */
+    writes: text("writes", { enum: ["none", "ask", "ask_delete", "allow"] }).notNull().default("none"),
   },
   (t) => [
     unique("agent_app_key_agent_app").on(t.agentId, t.appId),
-    check("agent_app_key_writes_valid", sql`${t.writes} in ('none', 'allow')`),
+    check("agent_app_key_writes_valid", sql`${t.writes} in ('none', 'ask', 'ask_delete', 'allow')`),
   ],
 );
 export const agentRequest = pgTable(
@@ -321,6 +324,13 @@ export const agentRequest = pgTable(
     appKeyId: uuid("app_key_id"),
     /** The method and path called, without the query. */
     route: text("route").notNull(),
+    /** The method, path and body of a write waiting for the owner, encrypted under the data key and deleted once the write is decided, expires or is dropped. */
+    input: text("input"),
+    /** The owner's answer to a write that asked, `approved` or `denied`. */
+    decision: text("decision"),
+    /** The app's reply to a write the owner approved, encrypted under the data key and deleted at `reply_until`. */
+    reply: text("reply"),
+    replyUntil: timestamp("reply_until", { withTimezone: true }),
     status: text("status").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -329,6 +339,10 @@ export const agentRequest = pgTable(
     index("agent_denied_samples").on(t.agentId, t.createdAt.desc(), t.id.desc()).where(sql`${t.status} = 'denied'`),
     // The sweep that deletes Activity past the owner's limit reads by age.
     index("agent_request_created").on(t.createdAt),
+    // The writes waiting for the owner, by the agent and the app they belong to.
+    index("agent_waiting_writes").on(t.agentId, t.appId).where(sql`${t.status} = 'pending'`),
+    // The kept replies, which the removal of an agent's access to an app deletes.
+    index("agent_kept_replies").on(t.agentId, t.appId).where(sql`${t.reply} is not null`),
   ],
 );
 /**
@@ -339,6 +353,10 @@ export const agentLimits = pgTable("agent_limits", {
   workspaceId: uuid("workspace_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
   /** Days Activity is kept. Null keeps it forever. */
   activityDays: integer("activity_days"),
+  /** Hours a write waits for the owner's answer before it expires. */
+  writeWaitHours: integer("write_wait_hours").notNull().default(24),
+  /** Hours the app's reply to a write the owner approved is kept. */
+  replyHours: integer("reply_hours").notNull().default(24),
 });
 
 /** The owner's saved themes share one revision across edits and selection. An absent row uses the platform default. */

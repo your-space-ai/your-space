@@ -2,10 +2,20 @@ import { useState } from "react";
 import { api } from "../apps-api.ts";
 import { agentPath, useAgentAction, type Agent, type AgentInstallation, type AppWrites } from "../agents-api.ts";
 
-const WRITES: [AppWrites, string][] = [
-  ["none", "Read only"],
-  ["allow", "Read and write"],
+/** Each answer as the form asks it, and as the app's summary line shows it. */
+const WRITES: [AppWrites, string, string][] = [
+  ["none", "Read only", "Read only"],
+  ["ask", "Read and write, and ask me before every write", "Read and write, asks first"],
+  ["ask_delete", "Read and write, and ask me before it deletes", "Read and write, asks before a DELETE"],
+  ["allow", "Read and write without asking", "Read and write"],
 ];
+const HINTS: Record<AppWrites, string> = {
+  none: "",
+  ask: "Each write waits on this page, under Waiting for you, until you approve or deny it. A write you don’t answer in time isn’t made.",
+  ask_delete:
+    "The agent can create and edit whatever this key allows without asking you. A request to delete waits on this page, under Waiting for you. Your Space recognizes a delete by its DELETE method, so an app that deletes some other way isn’t asked about.",
+  allow: "The agent can create, edit and delete whatever this key allows, without asking you.",
+};
 
 export function ActionFeedback({ action }: { action: ReturnType<typeof useAgentAction> }) {
   return (
@@ -36,7 +46,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
   return (
     <details className="agent-details">
       <summary>
-        {title} · {saved ? WRITES.find(([value]) => value === saved)?.[1] : app.api ? "No access" : "Not available"}
+        {title} · {saved ? WRITES.find(([value]) => value === saved)?.[2] : app.api ? "No access" : "Not available"}
       </summary>
       {app.api ? (
         <form
@@ -87,11 +97,7 @@ export function AppAccess({ agent, app }: { agent: Agent; app: AgentInstallation
               </label>
             ))}
           </fieldset>
-          {writes === "allow" && (
-            <p className="muted small">
-              The agent can create, edit and delete whatever this key allows in {title}, without asking you.
-            </p>
-          )}
+          {HINTS[writes] && <p className="muted small">{HINTS[writes]}</p>}
           <div className="actions">
             <button disabled={action.busy || !(key || (saved && writes !== saved))}>Save</button>
             {saved && (

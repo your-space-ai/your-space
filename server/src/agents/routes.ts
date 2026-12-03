@@ -16,9 +16,10 @@ import {
   setLimits,
   transaction,
   uuid,
+  waitingCount,
 } from "./store.ts";
 import { createAgent, editAgent, manageKey, setAppKey } from "./owner.ts";
-import { callApp, discoverApps, requestOutcome } from "./call.ts";
+import { callApp, decide, discoverApps, requestOutcome } from "./call.ts";
 
 function verifier(req: Request) {
   const value = req.get("Authorization");
@@ -37,6 +38,9 @@ const REFUSALS: Record<string, { message: string; blockedBy?: string }> = {
   },
   stale: { ...BY_YOUR_SPACE, message: blocked("The owner changed this agent's access while the call was being sent, so it was not sent.") },
   refused: { blockedBy: "app", message: "Your Space sent the call and the app refused it." },
+  rejected: { blockedBy: "owner", message: "The owner denied this write, so Your Space did not send it." },
+  expired: { blockedBy: "owner", message: "The owner did not answer before this write expired, so Your Space did not send it." },
+  pending: { message: "This write is waiting for the owner's approval. Read its outcome later with `your-space agent request` and this ID." },
   unknown: { message: "Your Space sent the call and the app gave no usable answer. A write may or may not have been made, so check in the app before sending it again." },
 };
 export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
@@ -78,7 +82,15 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     });
   router.get(
     "/agents/dashboard",
-    ownerRoute((c, id) => dashboard(c, id)),
+    ownerRoute((c, id) => dashboard(c, id, dataKey)),
+  );
+  router.get(
+    "/agents/waiting",
+    // The count is a read on its own connection. The Agents link asks for it every few seconds, and it
+    // must not take the policy lock or run the sweep that the owner's other routes do.
+    route(async (req, res) => {
+      res.json(await waitingCount(db.$client, await owner(req)));
+    }),
   );
   router.put(
     "/agents/limits",
@@ -112,6 +124,13 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     "/agents/:id/apps/:installationId",
     ownerRoute((c, id, r) => setAppKey(c, id, uuid(r.params.id), uuid(r.params.installationId), object(r.body), dataKey)),
   );
+  router.post(
+    "/agents/requests/:id/decision",
+    route(async (req, res) => {
+      const id = await owner(req);
+      res.json(await decide(db, dataKey, id, uuid(req.params.id), req.body));
+    }),
+  );
   router.get(
     "/agent/apps",
     route(async (r, res) => {
@@ -123,7 +142,9 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     "/agent/requests/:id",
     route(async (r, res) => {
       const key = verifier(r);
-      res.json(await requestOutcome(db, key, uuid(r.params.id)));
+      // A looked-up request that didn't succeed says who stopped it, as the call itself would have.
+      const outcome = await requestOutcome(db, key, uuid(r.params.id), dataKey);
+      res.json({ ...outcome, ...REFUSALS[outcome.status] });
     }, true),
   );
   router.post(
@@ -131,11 +152,11 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     route(async (r, res) => {
       if (!r.is("application/json")) invalid();
       const outcome = await callApp(db, dataKey, verifier(r), r.body);
-      const status = { denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
+      const status = { pending: 202, denied: 403, refused: 422, stale: 409, unknown: 502 }[outcome.status] ?? 200;
       // A denied call has no request of its own to look up, so its ID is left out.
       const { id, ...denied } = outcome;
       const body = outcome.status === "denied" ? denied : outcome;
-      res.status(status).json(status >= 400 ? { ...body, error: outcome.status, ...REFUSALS[outcome.status] } : body);
+      res.status(status).json(status >= 400 ? { ...body, error: outcome.status, ...REFUSALS[outcome.status] } : { ...body, ...REFUSALS[outcome.status] });
     }, true),
   );
   return router;

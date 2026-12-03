@@ -64,7 +64,12 @@ export async function setAppKey(
   await owned(client, id, owner);
   if (Object.keys(body).some((k) => k !== "key" && k !== "writes") || !Object.keys(body).length) invalid();
   const { writes } = body;
-  if (writes !== undefined && writes !== "none" && writes !== "allow") invalid("Choose Read only or Read and write.");
+  if (writes !== undefined && !["none", "ask", "ask_delete", "allow"].includes(writes as string))
+    invalid("Choose what this agent may do in the app.");
+  // A write waiting for the owner isn't sent once the answer becomes Read only. The database drops
+  // the ones whose access is removed (the agent_app_key_gone trigger). A replaced key drops none.
+  const dropWaiting = () =>
+    client.query("update agent_request set status='stale',input=null where status='pending' and agent_id=$1 and app_id=$2", [id, appId]);
   // Clearing needs nothing of the app: a key is removable whatever its app offers now.
   if (body.key === null) {
     if (writes !== undefined) invalid();
@@ -78,6 +83,7 @@ export async function setAppKey(
   if (body.key === undefined) {
     if (!stored) invalid("Save the app's API key first.");
     await client.query("update agent_app_key set writes=$3 where agent_id=$1 and app_id=$2", [id, appId, writes]);
+    if (writes === "none") await dropWaiting();
     return { access: true };
   }
   if (typeof body.key !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(body.key))
@@ -96,5 +102,6 @@ export async function setAppKey(
     );
   if (writes !== undefined)
     await client.query("update agent_app_key set writes=$3 where agent_id=$1 and app_id=$2", [id, appId, writes]);
+  if (writes === "none") await dropWaiting();
   return { access: true };
 }

@@ -51,7 +51,7 @@ test("an owner issues, rotates and revokes a zero-grant agent's keys", async ({ 
   }
 });
 
-test("an owner saves an app's API key for an agent, the agent reads the app and writes to it once allowed, and removing the key withdraws it", async ({
+test("an owner saves an app's API key for an agent, the agent reads the app, writes to it once allowed and asks when told to, and removing the key withdraws it", async ({
   page,
   baseURL,
 }) => {
@@ -74,7 +74,7 @@ test("an owner saves an app's API key for an agent, the agent reads the app and 
 
   // There are no key types, shared app connections or approvals: one key, for this agent and this app.
   await expect(page.getByText("App connections")).toHaveCount(0);
-  await expect(page.getByText("Pending approvals")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Waiting for you" })).toHaveCount(0);
   expect((await run("apps")).json.apps).toEqual([]);
 
   // The owner opens the agent, picks the app and pastes a key made in the app.
@@ -126,9 +126,9 @@ test("an owner saves an app's API key for an agent, the agent reads the app and 
   expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
 
   // The owner lets this agent write to this app. The agent creates, edits and deletes a record.
-  await access.getByRole("radio", { name: "Read and write" }).check();
+  await access.getByRole("radio", { name: "Read and write without asking" }).check();
   await access.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(access.locator("summary")).toContainText("Read and write");
+  await expect(access.locator("summary")).toHaveText(/Read and write$/);
   expect((await run("apps")).json.apps[0].writes).toBe("allow");
   const created = await write("POST", "/items", { title: "Buy stamps", assignee });
   expect(created.code, JSON.stringify(created.json)).toBe(0);
@@ -147,6 +147,50 @@ test("an owner saves an app's API key for an agent, the agent reads the app and 
   await expect(activity).toContainText("DELETE /items/" + stamps, { timeout: 15_000 });
   await expect(page.locator("body")).not.toContainText("local-fixture-key");
   await expect(page.locator("body")).not.toContainText("Buy ten stamps");
+
+  // The owner asks to be asked before every write. The agent's write waits, with the exact request shown.
+  await access.getByRole("radio", { name: "Read and write, and ask me before every write" }).check();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(access.locator("summary")).toContainText("asks first");
+  const asked = await write("POST", "/items", { title: "Call the plumber", assignee });
+  expect(asked.code, JSON.stringify(asked.json)).toBe(0);
+  expect(asked.json).toMatchObject({ status: "pending" });
+  expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
+  const queue = page.getByRole("region", { name: "Waiting for you" });
+  await expect(queue).toContainText("Records agent wants to write", { timeout: 15_000 });
+  await expect(queue).toContainText("Create · POST /items");
+  await expect(queue.getByLabel("What the agent sends")).toContainText('"title": "Call the plumber"');
+  await expect(page.getByRole("link", { name: /Agents/ }).getByTitle("Writes waiting for you")).toHaveText("1", { timeout: 20_000 });
+  expect((await run("request", asked.json.id)).json).toMatchObject({ status: "pending" });
+  // Approving sends that request once, and the agent reads the app's answer by the request's ID.
+  await queue.getByRole("button", { name: "Approve once" }).click();
+  await expect(queue.getByRole("status")).toHaveText("Approved and sent. The app accepted the write.", { timeout: 15_000 });
+  await expect(queue.getByRole("button", { name: "Approve once" })).toHaveCount(0, { timeout: 15_000 });
+  const approved = (await run("request", asked.json.id)).json;
+  expect(approved).toMatchObject({ status: "succeeded", result: { title: "Call the plumber" } });
+  await expect(activity).toContainText("POST /items · succeeded · approved by you", { timeout: 15_000 });
+  // A denied write is never sent.
+  const refused = await write("DELETE", "/items/" + walk.id);
+  expect(refused.json).toMatchObject({ status: "pending" });
+  await expect(queue).toContainText("Delete · DELETE /items/" + walk.id, { timeout: 15_000 });
+  await queue.getByRole("button", { name: "Deny" }).click();
+  await expect(queue.getByRole("status")).toHaveText("Denied. Nothing was sent.", { timeout: 15_000 });
+  await expect(queue.getByRole("button", { name: "Deny" })).toHaveCount(0, { timeout: 15_000 });
+  expect((await run("request", refused.json.id)).json).toMatchObject({ status: "rejected" });
+  expect((await run("call", installationId, "GET", "/items/" + walk.id)).json).toMatchObject({ status: "succeeded", result: walk });
+  // Asked only before a delete, the agent's other writes run, and its delete waits and is approved.
+  await access.getByRole("radio", { name: "Read and write, and ask me before it deletes" }).check();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(access.locator("summary")).toContainText("asks before a DELETE");
+  const plumber: string = approved.result.id;
+  expect((await write("PATCH", "/items/" + plumber, { title: "Call the plumber today" })).json).toMatchObject({ status: "succeeded" });
+  const removal = await write("DELETE", "/items/" + plumber);
+  expect(removal.json).toMatchObject({ status: "pending" });
+  await queue.getByRole("button", { name: "Approve once" }).click();
+  await expect(queue.getByRole("status")).toHaveText("Approved and sent. The app accepted the write.", { timeout: 15_000 });
+  await expect(queue.getByRole("button", { name: "Approve once" })).toHaveCount(0, { timeout: 15_000 });
+  expect((await run("request", removal.json.id)).json).toMatchObject({ status: "succeeded" });
+  expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
 
   // Back to Read only, the agent's writes stop and its reads go on.
   await access.getByRole("radio", { name: "Read only" }).check();

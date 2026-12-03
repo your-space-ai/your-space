@@ -16,4 +16,4 @@ Use a disposable workspace, an independent app installation and synthetic record
 Writes follow [journey 018](../018-app-access/spec.md). Run these checks after step 4, while the agent still has its app key and before step 5 replaces and removes it:
 
 - With the owner's answer at Read only, ask the agent to create a record and verify the call is denied and nothing changes upstream. Choose **Read and write**, then create one synthetic record and edit a field on it with an app key that can write. Verify the new field value and preserved unrelated fields. Return to Read only and verify the next write is denied.
-- Once writes can ask first, choose an answer that asks, verify the matching call waits for the owner, approve one and reject another, and verify the rejected one changes nothing upstream.
+- Choose an answer that asks, verify the matching call waits for the owner, approve one and deny another, and verify the approved one is sent once and the denied one changes nothing upstream.

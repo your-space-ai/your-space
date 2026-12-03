@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage } from "../apps-api.ts";
-import { agentPath, useAgentAction, type ActivityEntry, type Agent, type AgentDashboard } from "../agents-api.ts";
+import { agentPath, useAgentAction, type ActivityEntry, type Agent, type AgentDashboard, type AgentLimits, type WaitingWrite } from "../agents-api.ts";
 import { ActionFeedback, AppAccess } from "../components/AgentAccess.tsx";
 
 export function Agents() {
@@ -17,9 +17,13 @@ export function Agents() {
   const create = useAgentAction();
   const data = dashboard.data;
   const agent = data?.agents.find((item) => item.id === selected) ?? data?.agents[0];
+  // What became of the write the owner last answered. It is kept here so that it stays on the page
+  // when the queue empties, and when a refresh of the page's data fails.
+  const [decided, setDecided] = useState("");
   return (
     <main className="page agent-page">
       <h1>Agents</h1>
+      {dashboard.isError && decided && <p role="status">{decided}</p>}
       {dashboard.isError ? (
         <div className="notice error" role="alert">
           {errorMessage(dashboard.error)}{" "}
@@ -31,6 +35,7 @@ export function Agents() {
         <p>Loading agents…</p>
       ) : (
         <>
+          <WaitingWrites data={data} decided={decided} onDecided={setDecided} />
           <section className="card" aria-label="Manage agents">
             <form
               className="inline"
@@ -226,65 +231,163 @@ function AgentSettings({ agent, data }: { agent: Agent; data: AgentDashboard }) 
   );
 }
 
-const ACTIVITY_CHOICES: [number | null, string][] = [
-  [30, "30 days"],
-  [90, "90 days"],
-  [365, "1 year"],
-  [null, "Forever"],
+const ACTIONS: Record<string, string> = { POST: "Create", PATCH: "Edit", PUT: "Replace", DELETE: "Delete" };
+
+/** What became of a write the owner just answered, in the owner's words. */
+const DECIDED: Record<string, string> = {
+  succeeded: "Approved and sent. The app accepted the write.",
+  refused: "Approved and sent, but the app refused the write.",
+  unknown: "Approved, but Your Space couldn’t confirm that the app made the write. Check in the app before asking for it again.",
+  stale: "Approved, but not sent. This agent’s access to the app changed after it asked.",
+  rejected: "Denied. Nothing was sent.",
+};
+
+/** The writes agents asked to make that wait for the owner, and what became of the one just answered. */
+function WaitingWrites({ data, decided, onDecided }: { data: AgentDashboard; decided: string; onDecided: (text: string) => void }) {
+  if (!data.waiting.length && !decided) return null;
+  return (
+    <section className="card" aria-label="Waiting for you">
+      <h2>Waiting for you</h2>
+      {decided && <p role="status">{decided}</p>}
+      {data.waiting.length > 0 && (
+        <>
+          <p className="muted">An agent asked for these writes. Approving one sends exactly what is shown, once.</p>
+          <ul className="agent-waiting">
+            {data.waiting.map((write) => (
+              <Waiting key={write.id} write={write} data={data} onDecided={onDecided} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** One write an agent asked to make, with the exact request, for the owner to approve once or deny. */
+function Waiting({ write, data, onDecided }: { write: WaitingWrite; data: AgentDashboard; onDecided: (text: string) => void }) {
+  const action = useAgentAction();
+  const app = data.installations.find((item) => item.id === write.installationId);
+  const decide = (approve: boolean) =>
+    void action.run(async () => {
+      onDecided("");
+      // This row leaves the page as soon as the request stops waiting, which can be before the answer
+      // arrives, so what happened is reported to the section, which stays.
+      try {
+        const outcome = await api<{ status: string }>("POST", agentPath + "/requests/" + encodeURIComponent(write.id) + "/decision", { approve });
+        onDecided(DECIDED[outcome.status] ?? "Answered. Activity shows the result.");
+      } catch (error) {
+        onDecided("Your answer may not have reached Your Space. Look for this request in Activity before answering again. " + errorMessage(error));
+        throw error;
+      }
+    }, "");
+  return (
+    <li>
+      <p>
+        <strong>{data.agents.find((item) => item.id === write.agentId)?.name ?? write.agentId}</strong> wants to write to{" "}
+        <strong>{app?.title || app?.name || write.installationId}</strong>.
+      </p>
+      <p>
+        {ACTIONS[write.method] ?? write.method} · <code>{write.method + " " + write.path}</code>
+      </p>
+      {write.body === undefined ? (
+        <p className="muted small">The request sends nothing else.</p>
+      ) : (
+        <pre className="small" aria-label="What the agent sends">
+          {JSON.stringify(write.body, null, 2)}
+        </pre>
+      )}
+      <p className="muted small">
+        Asked <time dateTime={write.createdAt}>{new Date(write.createdAt).toLocaleString()}</time>. Waits until{" "}
+        <time dateTime={write.expiresAt}>{new Date(write.expiresAt).toLocaleString()}</time>.
+      </p>
+      <div className="actions">
+        <button disabled={action.busy} onClick={() => decide(true)}>
+          Approve once
+        </button>
+        <button className="danger-outline" disabled={action.busy} onClick={() => decide(false)}>
+          Deny
+        </button>
+      </div>
+      <ActionFeedback action={action} />
+    </li>
+  );
+}
+
+type Choice = [number | null, string];
+/** Each time limit the owner sets, with the label of its field and its choices. */
+const LIMITS: { name: keyof AgentLimits; label: string; choices: Choice[] }[] = [
+  { name: "activityDays", label: "Keep Activity for", choices: [[30, "30 days"], [90, "90 days"], [365, "1 year"], [null, "Forever"]] },
+  { name: "writeWaitHours", label: "A write waits for my answer for", choices: [[1, "1 hour"], [24, "24 hours"], [72, "3 days"], [168, "7 days"]] },
+  { name: "replyHours", label: "Keep the app’s reply to a write I approved for", choices: [[1, "1 hour"], [24, "24 hours"], [168, "7 days"]] },
 ];
 
 /**
- * How long the owner keeps what Your Space records about agents' calls. The form shows the saved limit
- * until the owner picks another, so a limit saved in another window appears here too, and a save names
- * the limit this page showed so the server can refuse one made against an outdated page.
+/**
+ * How long the owner keeps what Your Space records about agents' calls, and how long a write waits. The
+ * form shows each saved limit until the owner picks another, so a limit saved in another window appears
+ * here too. A save sends only what the owner picked, and names the Activity limit this page showed so
+ * the server can refuse a save made against an outdated page.
  */
 function Limits({ data }: { data: AgentDashboard }) {
   const action = useAgentAction();
-  // What the owner picked last, with the saved limit the page showed at that moment. A save names that
-  // limit, so one saved in another window since then is noticed by the server.
-  const [picked, setPicked] = useState<{ days: string; seen: number | null }>();
-  const saved = String(data.limits.activityDays);
-  const days = picked?.days ?? saved;
+  // What the owner picked, and the saved Activity limit the page showed when the owner last picked one. A
+  // save names that limit, so one saved in another window since then is noticed by the server.
+  const [picked, setPicked] = useState<Partial<AgentLimits>>({});
+  const [seen, setSeen] = useState<number | null>(null);
+  const shown = { ...data.limits, ...picked };
+  const pick = (name: keyof AgentLimits, value: number | null) => {
+    const { [name]: _dropped, ...rest } = picked;
+    if (name === "activityDays") setSeen(data.limits.activityDays);
+    setPicked(value === data.limits[name] ? rest : { ...rest, [name]: value });
+  };
   return (
     <section className="card" aria-label="Records and time limits">
       <h2>Records and time limits</h2>
       <p className="muted">
         Activity keeps one line for each call an agent makes, with its method, path, status and time, and a sample
-        of the calls Your Space denied. Your Space never records what a call sent or what the app answered.
+        of the calls Your Space denied. It never holds what a call sent. Your Space keeps what the app answered
+        only for a write you approved, so the agent can read it afterwards.
       </p>
       <form
-        className="inline"
         onSubmit={(event) => {
           event.preventDefault();
           void action.run(async () => {
-            // The pick is dropped whether or not the save went through. After a refusal the form then
-            // shows the limit that is saved now, for the owner to check and pick again.
+            // The picks are dropped whether or not the save went through. After a refusal the form then
+            // shows the limits that are saved now, for the owner to check and pick again.
             try {
               await api("PUT", agentPath + "/limits", {
-                activityDays: days === "null" ? null : Number(days),
-                seenActivityDays: picked ? picked.seen : data.limits.activityDays,
+                ...picked,
+                ...(Object.hasOwn(picked, "activityDays") ? { seenActivityDays: seen } : {}),
               });
             } finally {
-              setPicked(undefined);
+              setPicked({});
             }
           }, "Saved.");
         }}
       >
-        <label>
-          Keep Activity for
-          <select value={days} disabled={action.busy} onChange={(e) => setPicked(e.target.value === saved ? undefined : { days: e.target.value, seen: data.limits.activityDays })}>
-            {ACTIVITY_CHOICES.map(([value, label]) => (
-              <option key={label} value={String(value)}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button disabled={action.busy || days === saved}>Save</button>
+        {LIMITS.map(({ name, label, choices }) => (
+          <label key={name}>
+            {label}
+            <select
+              value={String(shown[name])}
+              disabled={action.busy}
+              onChange={(e) => pick(name, e.target.value === "null" ? null : Number(e.target.value))}
+            >
+              {choices.map(([value, text]) => (
+                <option key={text} value={String(value)}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {shown.activityDays !== null && data.limits.activityDays === null && (
+          <p className="notice warning">Saving deletes Activity older than this, and it can’t be brought back.</p>
+        )}
+        <div className="actions">
+          <button disabled={action.busy || !Object.keys(picked).length}>Save</button>
+        </div>
       </form>
-      {days !== "null" && data.limits.activityDays === null && (
-        <p className="notice warning">Saving deletes Activity older than this, and it can’t be brought back.</p>
-      )}
       <ActionFeedback action={action} />
     </section>
   );
@@ -331,6 +434,7 @@ function Activity({ data }: { data: AgentDashboard }) {
                   {event.call}
                   {" · "}
                   {event.status}
+                  {event.decision && " · " + event.decision + " by you"}
                 </summary>
                 <dl className="small">
                   <dt>Request</dt>

@@ -50,7 +50,7 @@ The [roadmap](docs/roadmap.md) tracks what’s implemented and what’s planned.
 
 An external agent has completed an owner-approved read from an independently installed app. Agents
 call an app under the API path its kit declares, with the app key you saved for them. An agent only
-reads until you let it write to that app; asking you before a write is planned. Your Space
+reads until you let it write to that app, and you can have its writes ask you first. Your Space
 checks the path and the method, and the app decides what the key may do. Agent writes have run
 against a test app, not yet against an independently installed one.
 [Agent verification](specs/005-owner-agent/tasks.md) · [Agent access per app](specs/018-app-access/spec.md)

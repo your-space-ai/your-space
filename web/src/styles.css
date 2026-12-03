@@ -627,6 +627,19 @@ form.inline {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+.agent-page .agent-waiting {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.agent-page .agent-waiting li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+.agent-page .agent-waiting pre {
+  max-height: 16rem;
+  overflow-y: auto;
+}
 .agent-page .agent-details {
   border-top: 1px solid var(--border);
   padding: 0.65rem 0;

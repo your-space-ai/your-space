@@ -5,9 +5,11 @@ import { Link, Outlet } from "@tanstack/react-router";
 import { useState } from "react";
 import { WorkspaceNav } from "./WorkspaceNav.tsx";
 import { appsQuery } from "../apps-api.ts";
+import { waitingCountQuery } from "../agents-api.ts";
 
 export function Layout() {
   const apps = useQuery(appsQuery);
+  const waiting = useQuery(waitingCountQuery).data?.count ?? 0;
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
 
@@ -39,7 +41,13 @@ export function Layout() {
             </Link>
           </li>
           <li>
-            <Link to="/agents" onClick={close}><span className="nav-symbol nav-agents" aria-hidden="true" />Agents</Link>
+            <Link to="/agents" onClick={close}><span className="nav-symbol nav-agents" aria-hidden="true" />Agents
+              {waiting > 0 && (
+                <span className="badge" title="Writes waiting for you">
+                  {waiting}
+                </span>
+              )}
+            </Link>
           </li>
         </ul>
         <WorkspaceNav apps={apps.data?.apps ?? []} close={close} />
