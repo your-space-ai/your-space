@@ -206,6 +206,13 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   - [ ] Keep a knowledge base in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space runs it, starts each sync and shows its result.
   - [ ] Verify against real Google Drive with an operator-registered client, the only check of what CI can't reach. That is Google accepting the redirect addresses, a real `drive` remote that renews its token, and a revoked grant.
 
+- [ ] **Let my agent work in a knowledge base (022)** · *To do*. Give an agent a knowledge base, Read only or Read and write, for the whole of it or for the folders the owner picks, and let the agent list, read, write and delete files there with `your-space agent` commands. Every call works on Your Space's own copy, and rclone carries a write to Drive. The [journey 022 spec](https://github.com/your-space-ai/your-space/blob/main/specs/022-agent-knowledge-files/spec.md) is proposed, and its decisions wait for the owner ([Knowledge bases for agents](architecture/decisions.md#knowledge-bases-for-agents)). The build starts after journey 014's.
+
+  - [ ] Give an agent a knowledge base on its settings, and let it list and read the files from the command line.
+  - [ ] Limit an agent to the folders the owner picks, so that it can't see or learn of anything beside them.
+  - [ ] Let an agent write and delete files, refuse a write based on a stale read, and see the write in an app and, after a sync, in the remote folder.
+  - [ ] Acceptance on the owner's installation, with an agent that writes flashcards from notes in a knowledge base that syncs with Drive.
+
 - [ ] **More from knowledge bases** · *Later direction*
 
   - [ ] Write controls: owner controls on the app's page and a writer folder in the kit. A kit that says its app only reads is part of journey 014 (2026-12-03).
@@ -213,7 +220,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   - [ ] Other rclone remotes, each once it passes a both-sides-edit and conflict check, and uploading files from the browser.
   - [ ] Every file in a knowledge base belongs to Your Space between apps too, if apps running as different users prove a problem.
   - [ ] Limit a sync container to its remote's hosts, and push a large deletion through with a confirmation, if the first version proves too little.
-  - [ ] Search and other layers over a knowledge base's files, and knowledge bases for agents.
+  - [ ] Search and other layers over a knowledge base's files. Knowledge bases for agents moved to journey 022 on 2026-12-03.
 
 ### Integration contracts and SDKs
 

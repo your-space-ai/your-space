@@ -695,8 +695,9 @@ These are recorded, not scheduled. Each is opt-in, so a v1 kit never breaks.
 - **Live same-file editing.** An SDK or CRDTs, for apps that edit the same file at once.
 - **More remotes.** Any rclone remote, each listed once it passes the both-sides-edit and conflict
   check. Uploading files from the browser.
-- **Layers.** Search, summaries and other functions over a knowledge base's files, and showing
-  knowledge bases to agents ([journey 018](../018-app-access/spec.md)).
+- **Layers.** Search, summaries and other functions over a knowledge base's files. Showing
+  knowledge bases to agents is specified in [journey 022](../022-agent-knowledge-files/spec.md)
+  (2026-12-03).
 
 ## Open questions
 
