@@ -3,7 +3,7 @@
 // a fake that applies the label filters it is sent, as Docker does.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adapt, KNOWLEDGE_PREFIX, knowledgeLabels, knowledgeVolume, type AppSpec } from "../src/adapter.ts";
-import { anonymousVolumes, createKnowledge, deleteVolumes, INSTALLATION, isKnowledge, knowledgeInit, SpecError, validateKnowledgeName, validateSpec } from "../src/apps.ts";
+import { anonymousVolumes, createKnowledge, deleteKnowledge, deleteVolumes, INSTALLATION, isKnowledge, knowledgeInit, SpecError, validateKnowledgeName, validateSpec } from "../src/apps.ts";
 import * as engineModule from "../src/engine.ts";
 import type { ContainerSummary } from "../src/engine.ts";
 
@@ -379,6 +379,31 @@ describe("a knowledge base's volume", () => {
     await expect(createKnowledge("notes")).rejects.toThrow("socket hang up");
     expect(containers.filter((c) => c.volumes?.includes(NOTES))).toEqual([]);
     expect(volumes.has(NOTES)).toBe(false);
+  });
+
+  it("is deleted with its files once nothing mounts it, and deleting one that is gone succeeds", async () => {
+    await createKnowledge("notes");
+    expect(await deleteKnowledge("notes")).toEqual({ deleted: true });
+    expect(volumes.has(NOTES)).toBe(false);
+    expect(await deleteKnowledge("notes")).toEqual({ deleted: false });
+  });
+
+  it("is kept while a container mounts it, running or stopped, and the refusal names the app", async () => {
+    await createKnowledge("notes");
+    containers.push({ Id: "v", Names: ["/ys-vault-web-1"], State: "exited", Status: "Exited (0)", Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.app": "vault" }, volumes: [NOTES] });
+    await expect(deleteKnowledge("notes")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("vault") });
+    expect(volumes.has(NOTES)).toBe(true);
+    containers = containers.filter((c) => c.Id !== "v");
+    expect(await deleteKnowledge("notes")).toEqual({ deleted: true });
+  });
+
+  it("is deleted after a setup container left on it is removed, and never another installation's", async () => {
+    await createKnowledge("notes");
+    containers.push({ Id: "init-left", Names: [], State: "exited", Status: "Exited (0)", Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-init" }, volumes: [NOTES] });
+    expect(await deleteKnowledge("notes")).toEqual({ deleted: true });
+    volumes.set(NOTES, { "ai.your-space.installation": "someone-else" });
+    await expect(deleteKnowledge("notes")).rejects.toMatchObject({ status: 409 });
+    expect(volumes.has(NOTES)).toBe(true);
   });
 
   it("is never deleted with an app's data", async () => {

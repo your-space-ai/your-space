@@ -867,6 +867,40 @@ export class AppsService {
     };
   }
 
+  /**
+   * Makes an app's containers let go of a knowledge base it is no longer given, for deleting that
+   * knowledge base (journey 014). Docker keeps a volume that any container mounts, also a stopped one.
+   *
+   * A running app is applied again, which recreates the services that had the folder. An app that
+   * isn't running has its stopped containers removed, which releases the volume without starting an
+   * app the owner or a failure had stopped. Its data is kept, and it gets its grants when it next
+   * starts. Answers why it didn't work, or undefined when the app no longer mounts the knowledge base.
+   */
+  async releaseKnowledge(row: AppRow, base: string, actorId: string): Promise<string | undefined> {
+    let services: ServiceState[];
+    try {
+      services = (await this.runtime.apps()).find((report) => report.app === row.name)?.services ?? [];
+    } catch {
+      return "Your Space's runtime manager isn't answering.";
+    }
+    const running = services.some((s) => s.role === "app" && (s.state === "running" || s.state === "restarting"));
+    try {
+      if (row.desired === "running" && running) {
+        const { jobId, done } = await this.startJob(row.id, "apply", actorId);
+        await done;
+        const [job] = await this.db.select({ state: installJob.state, error: installJob.error }).from(installJob).where(eq(installJob.id, jobId));
+        if (job?.state !== "succeeded") return job?.error ?? "It couldn't be restarted.";
+      } else if (services.some((s) => s.knowledge?.includes(base))) {
+        await this.runtime.down(`ys-${row.name}`);
+      }
+    } catch (error) {
+      return error instanceof AppError || error instanceof RuntimeError ? error.message : "It couldn't be restarted.";
+    }
+    const mounted = await this.mountedKnowledge(row.name);
+    if (!mounted) return "Your Space's runtime manager isn't answering.";
+    return mounted.has(base) ? "Its containers still have the folder." : undefined;
+  }
+
   /** Whether a job of the app is under way. */
   isBusy(appId: string): boolean {
     return this.busy.has(appId);

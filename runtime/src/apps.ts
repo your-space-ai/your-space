@@ -873,6 +873,28 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
   return { created: !kept };
 }
 
+/**
+ * Deletes a knowledge base's volume, with its files. The server first takes the knowledge base from
+ * every app, so nothing should mount it. A container that still does keeps the volume, and the
+ * refusal names the apps, so nothing is deleted from under an app. A setup container left on the
+ * volume is removed first. A volume that is already gone is a success, so a delete can be repeated.
+ */
+export function deleteKnowledge(name: string): Promise<{ deleted: boolean }> {
+  return changeVolume(name, async () => {
+    if (!(await knowledgeOf(name))) return { deleted: false };
+    const volume = knowledgeVolume(INSTALLATION, name);
+    await removeLeftInits(volume);
+    const users = await mountedBy(volume);
+    if (users.length > 0) {
+      const apps = [...new Set(users.map((c) => c.Labels["ai.your-space.app"]).filter((app): app is string => !!app))].sort();
+      throw new EngineError(`The knowledge base ${name} is still mounted${apps.length ? ` by ${apps.join(", ")}` : " by a container that isn't an app of Your Space"}, so it wasn't deleted.`, 409);
+    }
+    const answer = await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`, answer.status === 409 ? 409 : 502);
+    return { deleted: true };
+  });
+}
+
 /** The containers that mount a volume, running or not. The engine keeps a volume that any of them uses. */
 async function mountedBy(volume: string): Promise<ContainerSummary[]> {
   const filters = encodeURIComponent(JSON.stringify({ volume: [volume] }));

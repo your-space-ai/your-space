@@ -122,6 +122,15 @@ export class FakeRuntime implements Runtime {
     return { created };
   }
 
+  /** Like the engine, a volume that any container mounts, running or stopped, isn't deleted. */
+  async deleteKnowledge(name: string) {
+    this.calls.push({ method: "deleteKnowledge", project: name });
+    if (this.failKnowledge) throw this.failKnowledge;
+    const users = [...this.running].filter(([, services]) => services.some((service) => service.knowledge?.includes(name))).map(([project]) => project.slice(3));
+    if (users.length) throw new RuntimeError(`The knowledge base ${name} is still mounted by ${users.join(", ")}, so it wasn't deleted.`, 409, "engine_error");
+    return { deleted: this.knowledge.delete(name) };
+  }
+
   async checkPort(project: string, publish: { port: number; bind: string }) {
     this.calls.push({ method: "checkPort", project, publish });
     if (this.failPortCheck) throw new RuntimeError(this.failPortCheck, 502, "engine_error");

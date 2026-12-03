@@ -52,6 +52,28 @@ a change. You can also choose **Start** on the app's page to try at once.
 An app that isn't running is left as it is, and gets the knowledge bases you gave it when it next
 starts.
 
+## Rename a knowledge base
+
+On the **Knowledge** page, choose **Rename** beside the knowledge base, type the new title and choose
+**Save title**. Only the title changes. The name stays the same, so its folder in your apps and its
+files are untouched, and no app restarts.
+
+## Delete a knowledge base
+
+Deleting a knowledge base deletes its files from this machine, and they can't be brought back.
+
+1. On the **Knowledge** page, choose **Delete** beside the knowledge base. Your Space names the apps
+   it is shared with.
+2. Type the knowledge base's name and choose **Delete knowledge base**.
+
+Your Space first takes the knowledge base away from every app that has it, which restarts the parts
+of those apps that use it. An app that isn't running is not started. Your Space removes its stopped
+containers, which keeps its data, and the app starts without the folder next time.
+
+If an app can't let go of the knowledge base, nothing is deleted, that app keeps it, and the message
+names the app. Fix what stops the app from restarting, then delete again. If Your Space itself stops
+in the middle, the knowledge base and its files remain, and you delete it again.
+
 ## For kit authors
 
 A kit asks for knowledge with one line. The app's interface service then gets each knowledge base
@@ -79,12 +101,13 @@ has the full rules.
 
 Your Space keeps each knowledge base in a Docker volume of its own on the machine that runs your
 apps, named `ys-knowledge.<installation>.<name>`. The files in it are not encrypted. They stay until
-the knowledge base is deleted, and nothing deletes one yet. The backup that
+the knowledge base is deleted. The backup that
 [an upgrade takes](../operate/index.md) holds the database only, so it doesn't include these files,
 which stay in their volume like your apps' data.
 
 What Your Space records in its database is the knowledge base's name and title, who created it and
-when, which apps you shared it with, and each time you shared it or took it away. Its log records
+when, which apps you shared it with, and each time you shared it, took it away, renamed it or
+deleted it. The record of a deleted knowledge base keeps its name. Its log records
 the name when one is created. Neither holds any file or file name.
 
 ## If creating one fails
