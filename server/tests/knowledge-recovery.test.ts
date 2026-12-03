@@ -182,6 +182,21 @@ describe("the regular check of the apps", () => {
     expect((await events("knowledge.revoked")).map((e) => e.knowledgeBase)).toEqual(["course-notes"]);
   });
 
+  it("keeps the app's state current between two tries", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    runtime.failApply = "The engine stopped answering.";
+    await check();
+    // The first try failed, which marks the app failed, and the next try waits a minute. The app's
+    // services still run, and the check goes on to say so and doesn't skip the app while it waits.
+    expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("failed");
+    const before = applies();
+    await server.apps!.reconcile();
+    await settled();
+    expect(applies()).toBe(before);
+    expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("running");
+  });
+
   it("finishes a removal the owner asked for, and records what it takes away against Your Space", async () => {
     await give(["course-notes"]);
     // The owner asked to remove the app, and Your Space stopped before the removal ran.

@@ -146,6 +146,7 @@ const ADD_IMAGE_TOKEN = "on Your Space's GitHub page, or with docker compose exe
 class NothingChanged extends Error {}
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 /**
  * How long an app whose knowledge bases still differ waits before the regular check applies it again.
  * The first wait is a minute, and each one after is twice as long, up to an hour.
