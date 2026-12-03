@@ -307,7 +307,8 @@ does. It stays on the engine, where only Your Space's runtime manager reaches im
 only during the job.
 
 **Where Docker's behaviour stops.** Docker's copy applies to an empty volume only, so a folder is
-filled once. It doesn't apply to host folders, which Your Space refuses. A volume on a folder the
+filled once. A kept folder that the app later empties completely is filled from the image again at
+the next recreation, as every named volume is. Your Space leaves that as Docker does it. It doesn't apply to host folders, which Your Space refuses. A volume on a folder the
 image doesn't have is owned by root, and a kit that keeps such a folder for an app that runs as
 another user gives the app a folder it can't write to. The kit's author keeps a folder the image
 has, or one above it, and Your Space can't check this before the app first runs. The snapshot
