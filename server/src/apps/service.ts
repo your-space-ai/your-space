@@ -893,6 +893,9 @@ export class AppsService {
     const unknown = names.filter((base) => !wanted.some((found) => found.name === base));
     if (unknown.length) throw new AppError(400, "unknown_knowledge_base", `There is no knowledge base called ${unknown.join(", ")}.`);
 
+    if (row.desired === "removed") throw new AppError(409, "removing", `${row.title} is being removed, so its knowledge bases can't change.`);
+    // Whether the change is applied now. An app that isn't meant to run gets it when it next starts.
+    const applying = row.desired === "running";
     // The grants are saved while this request holds the app, as a job does, and in the transaction that
     // records the job. An apply under way then never reads grants that change while it runs, and a
     // save refused as busy has saved nothing.
@@ -903,13 +906,19 @@ export class AppsService {
       const removed = removedIds.length ? await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.id, removedIds)) : [];
       if (removedIds.length) await tx.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, row.id), inArray(appKnowledgeBase.knowledgeBaseId, removedIds)));
       if (added.length) await tx.insert(appKnowledgeBase).values(added.map((base) => ({ appId: row.id, knowledgeBaseId: base.id, grantedBy: actorId })));
-      if (row.desired !== "running") {
+      // What the owner wants of the app is read again here, once the request holds the app, since
+      // an apply or a removal may have finished since the request read it.
+      const [current] = await tx.select({ desired: app.desired }).from(app).where(eq(app.id, row.id));
+      // An app being removed keeps its folders until its removal works, so no change is recorded for it.
+      if (!current || current.desired === "removed") throw new AppError(409, "removing", `${row.title} is being removed, so its knowledge bases can't change.`);
+      if (applying !== (current.desired === "running")) throw new AppError(409, "busy", "The app changed just now. Try again.");
+      if (!applying) {
         for (const base of added) await recordEvent(tx, "knowledge.granted", actorId, null, row.id, base);
         for (const base of removed) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
       }
       return added.length + removed.length > 0;
     };
-    if (row.desired !== "running") {
+    if (!applying) {
       if (this.busy.has(row.id)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
       this.busy.add(row.id);
       try {

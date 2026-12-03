@@ -310,6 +310,18 @@ describe("a change while the app is busy", () => {
 });
 
 describe("removing an app", () => {
+  it("refuses a change to an app whose removal didn't finish, and records nothing", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    // The owner asked to remove the app and the removal failed, so its containers still have the folder.
+    await t.db.update(app).set({ desired: "removed", state: "failed" }).where(eq(app.name, "notes"));
+    const refused = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
+    expect(refused.status).toBe(409);
+    expect(await grantsOf("notes")).toEqual(["course-notes"]);
+    expect(await events("knowledge.revoked")).toEqual([]);
+  });
+
   it("records a knowledge base its containers still mounted without a grant", async () => {
     await createBases("course-notes");
     await install("notes");
