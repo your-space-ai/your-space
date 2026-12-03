@@ -13,6 +13,7 @@ The specification is merged and its build has not started.
 | Journey | First-release responsibility |
 | --- | --- |
 | [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Revised 2026-12-02 after the owner's review. Knowledge bases are volumes Your Space owns, mounted into the services an installed app's kit lists, once the owner gives them on the app's page, read-write or read-only for a kit that says its app only reads. A knowledge base can be kept in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space only manages the rclone instance. No SDK or knowledge API in v1. The spec plans the build as seven pull requests. |
+| [019 · Update an installed app](019-app-updates/spec.md) | Specified 2026-12-02 and decided by the owner on 2026-12-03, with all eight recommendations accepted. Not built. An installed app follows the kit it was installed from and updates in place when the owner agrees to a review written in plain words, with the technical detail behind the info icon. Its data, settings, approved hosts, agents' access, address and published port stay. New access, such as a new host, takes effect only with the owner's OK. A failed update goes back to the version that ran, with the app's data from a copy made before, unless the owner skipped the copy for that update. Replaces a draft of 2026-11-27 that was never merged. |
 
 ### In progress
 
