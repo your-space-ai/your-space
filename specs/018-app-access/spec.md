@@ -526,7 +526,8 @@ way.
 - **From Activity.** Each write in Activity has **Ask me next time**. It proposes a rule made from
   that call, with the method the call used and its path. A segment that is a number or a UUID
   becomes a placeholder, so "delete record 42" becomes "delete any record". The owner sees the
-  proposed rule in plain words and confirms it before it is saved.
+  proposed rule in plain words before it is saved, and can switch any part of the address between
+  "this one" and "any", because a record's name in an address isn't always a number.
 - **The switch** of 23d.
 - **A list** of the agent's rules for the app, under its App access, each with **Remove**.
 
@@ -655,7 +656,8 @@ Delivered with the first deliverable unless marked later.
   rule is a method, or any write, and a path pattern under the app's API in the URL Pattern
   standard's pathname syntax. A write whose method and decoded path match a rule waits for the
   owner. Rules stay through a change of either key and are deleted with the agent's access to the
-  app. The owner adds a rule from a write in Activity or with the switch for every write, and
+  app. The owner adds a rule from a write in Activity, choosing which parts of its address stand
+  for any value, or with the switch for every write, and
   removes one from the list under the agent's App access. An agent isn't shown the rules.
 
 ## Sources
