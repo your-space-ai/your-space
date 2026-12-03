@@ -147,6 +147,13 @@ class NothingChanged extends Error {}
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/**
+ * How long an app whose knowledge bases still differ waits before the regular check applies it again.
+ * The first wait is a minute, and each one after is twice as long, up to an hour.
+ */
+const FINISH_RETRY_MS = 60_000;
+const FINISH_RETRY_MAX_MS = 60 * 60_000;
+
 /** The most knowledge bases an app can be given. The runtime manager has the same limit. */
 const MAX_KNOWLEDGE_BASES = 100;
 
@@ -379,6 +386,12 @@ export class AppsService {
   private readonly busy = new Set<string>();
   /** Apps whose outdated Caddy this server process has renewed, or tried to: once each. */
   private readonly renewed = new Set<string>();
+  /**
+   * Apps the regular check applied again, or removed, because their containers' knowledge bases
+   * differed from what the owner gave them (journey 014). Each holds when the next try may start and
+   * how long the one after that waits. It is kept in memory only, so a restart of Your Space tries at once.
+   */
+  private readonly finishing = new Map<string, { at: number; wait: number }>();
 
   constructor(db: Db, runtime: Runtime, config: AppsConfig) {
     this.db = db;
@@ -854,6 +867,11 @@ export class AppsService {
     };
   }
 
+  /** Whether a job of the app is under way. */
+  isBusy(appId: string): boolean {
+    return this.busy.has(appId);
+  }
+
   /** The knowledge bases the owner gave the app, ordered by name. */
   async grants(appId: string): Promise<{ id: string; name: string; title: string }[]> {
     return this.db
@@ -937,6 +955,67 @@ export class AppsService {
       if (error instanceof NothingChanged) return { jobId: null };
       throw error;
     }
+  }
+
+  /**
+   * Whether an app's containers have the knowledge bases the owner gave it (journey 014, "Finishing
+   * after a restart"). The containers' mounts are the record of an interrupted change, so nothing is
+   * saved for it.
+   *
+   * - `extra` is set when any container of the app, running or stopped, in a listed service or not,
+   *   mounts a knowledge base the app isn't given.
+   * - `missing` is set for a running app when a service its kit lists and its file starts has no
+   *   container, or has a running or restarting container that lacks a knowledge base the app is given. The file's
+   *   services are the ones the app has limits for, which the review's check listed.
+   */
+  private knowledgeDiffers(row: AppRow, services: ServiceState[], running: boolean, granted: string[]): { extra: boolean; missing: boolean } {
+    const extra = services.some((service) => (service.knowledge ?? []).some((name) => !granted.includes(name)));
+    let missing = false;
+    if (running && row.desired === "running" && granted.length > 0) {
+      for (const mount of row.kit?.knowledge?.mounts ?? []) {
+        if (!Object.hasOwn(row.limits, mount.service)) continue;
+        const container = services.find((service) => service.name === mount.service);
+        if (!container) missing = true;
+        // A container that keeps restarting counts too. It may need the folder to start at all.
+        else if ((container.state === "running" || container.state === "restarting") && granted.some((name) => !(container.knowledge ?? []).includes(name))) missing = true;
+      }
+    }
+    return { extra, missing };
+  }
+
+  /**
+   * Applies an app again when its containers' knowledge bases differ from its grants, or removes it
+   * when the owner had asked to remove it and its containers still mount one. Answers whether the
+   * check is done with this app for now.
+   *
+   * A stopped app is left as it is. It gets its grants when it next starts. A try that leaves the
+   * difference in place is repeated later, after a minute, then twice as long each time, up to an hour.
+   */
+  private async finishKnowledge(row: AppRow, services: ServiceState[], running: boolean): Promise<boolean> {
+    const mounts = services.some((service) => service.knowledge?.length);
+    if (!row.kit?.knowledge && !mounts) return false;
+    const removing = row.desired === "removed" && mounts;
+    const granted = (await this.grants(row.id)).map((base) => base.name);
+    const differs = this.knowledgeDiffers(row, services, running, granted);
+    // An app that isn't running keeps the folders its stopped containers have until it next starts.
+    const act = removing || (running && row.desired === "running" && (differs.extra || differs.missing));
+    if (!act) {
+      this.finishing.delete(row.id);
+      return false;
+    }
+    // Between two tries the rest of the check goes on for this app, so its state and its access
+    // requests stay current.
+    const waiting = this.finishing.get(row.id);
+    if (waiting && Date.now() < waiting.at) return false;
+    // The app may have changed while the grants were read. A job that started meanwhile holds it,
+    // and an app removed or asked to be removed meanwhile must not be applied.
+    const [current] = await this.db.select({ state: app.state, desired: app.desired }).from(app).where(eq(app.id, row.id));
+    if (this.busy.has(row.id) || !current || current.state === "removed" || current.desired !== row.desired) return true;
+    const wait = waiting?.wait ?? FINISH_RETRY_MS;
+    this.finishing.set(row.id, { at: Date.now() + wait, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) });
+    log("info", removing ? "knowledge.finishing_removal" : "knowledge.finishing_change", { app: row.name });
+    await this.startJob(row.id, removing ? "remove" : "apply").catch(() => undefined);
+    return true;
   }
 
   /**
@@ -1161,6 +1240,9 @@ export class AppsService {
         await this.startJob(row.id, "apply").catch(() => undefined);
         continue;
       }
+      // The app's containers mount a knowledge base it isn't given, or lack one it is given, as after
+      // a restart of Your Space during the apply that made the change. The check finishes the change.
+      if (await this.finishKnowledge(row, services, running)) continue;
       // A published app's Caddy follows Your Space's own after an update, and replaces the port
       // forwarder an earlier Your Space ran. Only it is recreated; the app's services keep running.
       // Once per app while this server runs, so a start that fails isn't repeated.
