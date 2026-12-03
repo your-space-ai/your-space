@@ -201,14 +201,14 @@ Each branch puts the work on `main` beside the checks and plans for that part of
   **Agreed (2026-11-25), revised (2026-12-02):** [Knowledge bases](architecture/decisions.md#knowledge-bases). Not scheduled for a release yet. The owner reviewed the specification on 2026-12-01 and 2026-12-02, and the build follows its plan. [Knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
 
   - [ ] Create local knowledge bases, rename them and delete them.
-  - [ ] Give knowledge bases to installed apps on their pages, mounted read-write at `<path>/<name>` in the services the kit's `knowledge` lists, and finish an interrupted change after a restart.
+  - [ ] Give knowledge bases to installed apps on their pages, mounted at `<path>/<name>` in the services the kit's `knowledge` lists, read-write or read-only for a kit that says its app only reads, and finish an interrupted change after a restart.
   - [ ] Connect Google Drive with the operator's own OAuth client, and see which Google account is connected.
   - [ ] Keep a knowledge base in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space runs it, starts each sync and shows its result.
   - [ ] Verify against real Google Drive with an operator-registered client, the only check of what CI can't reach. That is Google accepting the redirect addresses, a real `drive` remote that renews its token, and a revoked grant.
 
 - [ ] **More from knowledge bases** · *Later direction*
 
-  - [ ] Write controls: read-only mounts or a writer folder in the kit, with owner controls.
+  - [ ] Write controls: owner controls on the app's page and a writer folder in the kit. A kit that says its app only reads is part of journey 014 (2026-12-03).
   - [ ] Many writers: a copy per writer merged with git, then an SDK or CRDTs for live editing of the same file.
   - [ ] Other rclone remotes, each once it passes a both-sides-edit and conflict check, and uploading files from the browser.
   - [ ] Every file in a knowledge base belongs to Your Space between apps too, if apps running as different users prove a problem.

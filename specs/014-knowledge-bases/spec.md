@@ -9,7 +9,8 @@ knowledge base can also be kept in two-way sync with a folder in Google Drive, s
 on Drive, in every app that mounts them, and on the owner's other devices.
 
 **Revised 2026-12-02.** The owner reviewed the 2026-11-27 draft piece by piece on 2026-12-01 and
-2026-12-02. This revision writes in what that review decided, and each change carries its date. The
+2026-12-02. This revision writes in what that review decided, and each change carries its date. One
+option, a kit that says its app only reads, was added on 2026-12-03. The
 earlier decisions of 2026-11-25 to 2026-11-28 stand unless a dated note says otherwise. Two earlier
 builds of this journey were closed without merging, in pull requests
 [#127](https://github.com/your-space-ai/your-space/pull/127),
@@ -27,7 +28,8 @@ file it came from in a knowledge base, so an answer can bring that source along 
    by giving it a name, such as `course-notes`. The name is fixed once it is created and becomes the
    folder name inside apps. Its title can change.
 2. Install an app whose kit declares knowledge access. The install review says the app can use
-   knowledge bases the owner shares with it. Installing gives the app no knowledge base (2026-12-01,
+   knowledge bases the owner shares with it, or, for an app whose kit says it only reads, that the
+   app can read them and can't change them. Installing gives the app no knowledge base (2026-12-01,
    the owner: "on the app page afterwards is fine").
 3. On the app's page, give the app one or more knowledge bases, or take them away, at any time. Your
    Space recreates the app's services that get the folders. An info icon shows which services got the
@@ -66,7 +68,15 @@ knowledge:
 
 Your Space mounts each knowledge base the owner gives the app at `<path>/<name>` in each of those
 services, always one folder per knowledge base, even when there is only one. The app finds them by
-listing `<path>`. The kit names no volume, token or address. The path itself holds only those
+listing `<path>`. The kit names no volume, token or address.
+
+A kit whose app only reads the files says so (2026-12-03). Your Space then mounts every knowledge
+base read-only in that app, so the app can't change a file or have a change sync to Drive.
+
+```yaml
+knowledge: { readOnly: true }     # with path or services as above
+```
+ The path itself holds only those
 folders and isn't storage. What an app writes there beside them is lost when its container is
 recreated, so a kit whose app keeps its own files at that folder's root sets the path inside one of
 the app's own volumes, such as `/config/vault`.
@@ -117,7 +127,10 @@ the review changed a detail, the bullet says so with the date.
   between apps**).
 - **No permissioning in v1.** Every mount is read-write, for every app given the knowledge base.
   There is no writer role, read-only mount or folder ownership yet. The owner: "i dont want to build
-  a solution before we've run into a problem here".
+  a solution before we've run into a problem here". One narrow option was added on 2026-12-03,
+  because a concrete case arrived, which is the condition the owner set. A kit can declare that its
+  app only reads (see **An app that only reads**). The owner still sets no permissions, and every
+  other mount is read-write.
 - **No SDK and no knowledge API in v1.** Apps use files. Search and other layers come later, on top
   of the same files.
 
@@ -150,6 +163,12 @@ the review changed a detail, the bullet says so with the date.
 - **The sync containers are Your Space's own (2026-12-01).** The owner: "should just go through the
   your space network or similar perms? cause its owned by your space, not a third party app". They
   get an ordinary network of their own and no proxy (see **Network**).
+- **An app that only reads (2026-12-03).** The case is an app that only reads the owner's notes
+  from a knowledge base that syncs with Drive. Such an app should not be able to change the notes
+  and have that change reach Drive. The kit's `knowledge` takes `readOnly: true`, and Your Space
+  then mounts every knowledge base read-only in every service of that app that gets the folders. It
+  is the kit's author declaring less access than the default. It is not a permission the owner
+  sets, which stays under [Later direction](#later-direction).
 - **An install gives no knowledge base (2026-12-01).** This replaces picking knowledge bases in the
   install review.
 - **A stopped app is stopped again (2026-12-01).** After deleting a knowledge base has started a
@@ -169,11 +188,12 @@ the review changed a detail, the bullet says so with the date.
   time, which changes nothing in any app.
 - **Mounts.** Your Space adds each granted knowledge base at `<path>/<name>` to each service the kit
   lists, or to the interface service when the kit lists none. Every listed service gets every
-  knowledge base the owner gives the app, read-write. Changing an app's knowledge bases recreates
+  knowledge base the owner gives the app, read-write unless the kit says the app only reads. Changing an app's knowledge bases recreates
   the listed services and only those. Removing an app, and deleting its data, never deletes a
   knowledge base.
 - **What a kit may ask.** The install review refuses a kit that breaks one of these rules.
-  - `knowledge` holds only `path` and `services`. Any other field is refused.
+  - `knowledge` holds only `path`, `services` and `readOnly`. Any other field is refused, and so is
+    a `readOnly` that isn't `true` or `false`.
   - `path` is an absolute path that isn't `/`, names no `..`, isn't in a system folder, and is at
     most eight folders deep. Your Space keeps it normalised.
   - `services` is a mapping of 1 to 20 services to paths. Each name must be a service in the kit's
@@ -183,11 +203,29 @@ the review changed a detail, the bullet says so with the date.
   - A kit with `knowledge` and no `services` needs an `interface`.
   - Older Your Space versions refuse `knowledge` as an unknown field, so the kit format needs no new
     version.
+- **An app that only reads (2026-12-03).** With `readOnly: true` in the kit's `knowledge`, each
+  mount in that app is read-only, which the engine enforces. The app can list and read the files and
+  can't create, change, rename or delete one, whatever user it runs as.
+  - The option covers the whole app, not one service. It says what the app does with the owner's
+    files, and no case asks for a service that writes beside one that only reads. One field also
+    keeps the `services` mapping a plain mapping of a service to its path.
+  - The owner can't override it in either direction. The owner can't let a read-only app write,
+    because an app never gets more than its kit asks for. The owner can't make a writing app
+    read-only either, because that would be a permission the owner sets, which is later direction.
+    The owner still chooses which knowledge bases the app gets, or none.
+  - The limit under **Files between apps** applies to reading too. An app that only reads may not be
+    able to read a file another app made private to its own user. Files the sync wrote are readable
+    by everyone.
+  - The check after a restart compares this as well. An app whose container mounts a knowledge base
+    read-write when its kit says it only reads, or the other way round, is applied again.
 - **Installs.** No way of installing gives a knowledge base. That covers the install review, the
   `install-app` server command and kit links. The owner adds them on the app's page.
 - **What the owner sees.** The install review says in plain words that the app can use knowledge
-  bases the owner shares with it. The app's page has one list of knowledge bases for the app. An
-  info icon there shows which services got the folders and at which paths.
+  bases the owner shares with it. For an app that only reads, it says "This app can read the
+  knowledge bases you share with it. It can't change them." The app's page has one list of
+  knowledge bases for the app, and says the same sentence above it for an app that only reads. An
+  info icon there shows which services got the folders, at which paths, and whether they are
+  read-only.
 - **Taking a knowledge base away.** A knowledge base taken from an app, or deleted, leaves the app
   once the apply that recreates it without the folder works. When that apply fails, the app keeps
   the knowledge bases its containers still mount, as the runtime manager reports them.
@@ -488,6 +526,11 @@ Local knowledge bases.
   only the first doesn't have the second. An app just installed has none.
 - A fixture app whose kit lists its interface service and a worker service has the same file in
   both, at each service's own path. The info icon on its page names both services and paths.
+- Give a knowledge base to a fixture app whose kit says it only reads, and to one that writes. The
+  first reads a file the second wrote, and its attempts to create, change and delete a file there
+  fail and change nothing, also when it runs as root in its container. The review and the app's
+  page say the app can read the knowledge bases and can't change them. The review refuses a
+  `readOnly` that is neither `true` nor `false`.
 - An app installed without a knowledge declaration gets no mount and can't be given a knowledge
   base. The review refuses a kit with an unknown `knowledge` field, a `path` that is relative, `/`
   or contains `..`, a listed service that isn't in the Compose file, or a listed service that is one
@@ -564,8 +607,9 @@ pull request 6 changes and the others don't.
 1. **Create a knowledge base.** The **Knowledge** page in the sidebar, a name and a title, the
    volume Your Space owns and its folder's setup, and the activity record. The result is that the owner creates
    a knowledge base and sees it listed.
-2. **Share knowledge bases with an installed app.** The kit's `knowledge` field with `services`, the
-   review's sentence and refusals, the app page's editor and info icon, and the mounts. The result is that two
+2. **Share knowledge bases with an installed app.** The kit's `knowledge` field with `services` and
+   `readOnly`, the review's sentence and refusals, the app page's editor and info icon, and the
+   mounts, read-write or read-only. The result is that two
    fixture apps see each other's files, and a worker service sees them too.
 3. **Finish giving or taking away a knowledge base after a restart.** The runtime manager's report
    of mounts by service, the comparison with grants in the regular check of the apps, the retries
@@ -642,8 +686,9 @@ These are recorded, not scheduled. Each is opt-in, so a v1 kit never breaks.
   open network proves a problem.
 - **Push a large deletion through.** rclone's `--force`, behind a confirmation, if **Resync** alone
   proves too little.
-- **Write controls.** `readOnly: true` or `write: <folder>` in the kit's `knowledge`, and owner
-  controls on the app's page.
+- **Write controls.** Owner controls on the app's page, such as making a writing app read-only for
+  one knowledge base, and `write: <folder>` in the kit's `knowledge`. The kit's `readOnly` came
+  first, on 2026-12-03.
 - **Many writers.** A copy per writer merged with git, with a conflict copy for binary files.
 - **Faster local changes.** Starting a run seconds after an app changes a file, if a minute proves
   too slow.
@@ -665,4 +710,5 @@ The three questions of the 2026-11-27 draft are answered.
 
 What still waits for the owner is listed in the pull request that carries this revision. It is the
 three rows marked in [What the principle takes out](#what-the-principle-takes-out), the kit's
-`services` field, the info icon, and where **Knowledge** sits in the sidebar.
+`services` field, the info icon, where **Knowledge** sits in the sidebar, and the kit's `readOnly`
+option.

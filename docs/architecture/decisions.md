@@ -229,6 +229,13 @@ ten decisions of the specification's first list hold.
   the app that made it, so another app running as another user may not be able to change it. The
   owner: "ok lets leave as is for now and address if it becomes an issue". Making every file belong
   to Your Space between apps too is later direction.
+- **A kit can say its app only reads (2026-12-03).** The kit's `knowledge` takes `readOnly: true`,
+  and Your Space then mounts every knowledge base read-only in that app. The case that brought it is
+  an app that only reads the owner's notes from a knowledge base that syncs with Drive, which should
+  not be able to change them. It is the kit's author declaring less access than the default, for the
+  whole app, and the owner can't override it in either direction. This narrows **Every mount is
+  read-write in v1** (below), whose condition for acting was a real problem. Permissions the owner
+  sets stay later direction. It awaits the owner's confirmation with the revised specification.
 - **No third-party app is named (2026-12-02).** The specification names no app the project has no
   relationship with, and the demo with a note-taking app is not part of the journey.
 
