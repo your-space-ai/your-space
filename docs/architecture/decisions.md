@@ -343,6 +343,22 @@ ten decisions of the specification's first list hold.
   Drive folders, read through a knowledge API and a TypeScript SDK with folder checks on every read.
   Apps use files; search and other layers come later on top of them.
 
+### Knowledge bases for agents
+
+**Proposed (2026-12-03), not yet decided.** The owner asked on 2026-12-03 for agents to get read and write permissions on knowledge bases, with an API and CLI commands, working on Your Space's local copy and never on Google Drive directly. Three points are fixed by that request and by earlier decisions. The owner gives an agent Read only or Read and write on a knowledge base. Every call works on the volume Your Space owns, and rclone's next sync carries an agent's write to Drive as it carries an app's. Access, refusals and Activity follow [Agent writes](#agent-writes).
+
+The [journey 022 spec](https://github.com/your-space-ai/your-space/blob/main/specs/022-agent-knowledge-files/spec.md) recommends the following, and each point waits for the owner.
+
+- **A files container for each knowledge base an agent is given.** The server mounts no knowledge base, so a small container of Your Space's own image mounts only that knowledge base, has no network, and serves its files on a private socket. This is a new component and about 250 lines of file-handling code of our own. rclone's remote control was checked as the alternative and follows links.
+- **Plain HTTP, not a new protocol.** `GET`, `PUT` and `DELETE` on the file's path, a JSON list for a folder, and raw bytes of at most 10 MiB for a file. WebDAV is the alternative, with more methods than any agent in view needs.
+- **A stale write is refused the standard way.** A read returns an `ETag`, and a write names the version it replaces with `If-Match` or creates with `If-None-Match: *`.
+- **The owner picks folders.** An agent gets the folders the owner picks and everything in them, and learns nothing about the rest. This is the first permission inside a knowledge base, and it applies to agents only.
+- **Links and hidden files are never served.** A hidden folder can hold a notes app's add-ons, which run on the owner's devices.
+- **The first version creates, replaces and deletes single files.** It has no rename, no move, no sync status for agents and no asking before a write.
+- **Activity keeps one line for each call** with the method and the file's path, under the owner's existing limit, and never a file's content.
+
+The alternatives and their costs are in the journey's decisions table. This entry becomes accepted, with the date, when the owner decides.
+
 ## Purpose and Scope
 
 This is the canonical project-wide record of accepted architecture and product direction, including decisions for future work.
