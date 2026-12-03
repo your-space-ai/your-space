@@ -196,19 +196,23 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
 ### Knowledge bases
 
-- [ ] **Let my apps share a knowledge base (014)** · *Later direction*
+- [ ] **Let my apps share a knowledge base (014)** · *Specified, build not started*
 
-  **Agreed (2026-11-25):** [Knowledge bases](architecture/decisions.md#knowledge-bases). Not scheduled for a release yet. [Knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
+  **Agreed (2026-11-25), revised (2026-12-02):** [Knowledge bases](architecture/decisions.md#knowledge-bases). Not scheduled for a release yet. The owner reviewed the specification on 2026-12-01 and 2026-12-02, and the build follows its plan. [Knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
 
-  - [ ] Create local knowledge bases, and give them to installed apps whose kits declare `knowledge`, mounted read-write at `<path>/<name>`.
-  - [ ] Keep a knowledge base in two-way sync with a Google Drive folder through rclone, with the operator's own OAuth client, conflict copies and sync safety checks.
-  - [ ] Verify sync against real Google Drive with an operator-registered client, the only check of what CI can't reach: a real `drive` remote, renewing its token and moving files through the sync's proxy, and a revoked grant.
+  - [ ] Create local knowledge bases, rename them and delete them.
+  - [ ] Give knowledge bases to installed apps on their pages, mounted at `<path>/<name>` in the services the kit's `knowledge` lists, read-write or read-only for a kit that says its app only reads, and finish an interrupted change after a restart.
+  - [ ] Connect Google Drive with the operator's own OAuth client, and see which Google account is connected.
+  - [ ] Keep a knowledge base in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space runs it, starts each sync and shows its result.
+  - [ ] Verify against real Google Drive with an operator-registered client, the only check of what CI can't reach. That is Google accepting the redirect addresses, a real `drive` remote that renews its token, and a revoked grant.
 
 - [ ] **More from knowledge bases** · *Later direction*
 
-  - [ ] Write controls: read-only mounts or a writer folder in the kit, with owner controls.
+  - [ ] Write controls: owner controls on the app's page and a writer folder in the kit. A kit that says its app only reads is part of journey 014 (2026-12-03).
   - [ ] Many writers: a copy per writer merged with git, then an SDK or CRDTs for live editing of the same file.
   - [ ] Other rclone remotes, each once it passes a both-sides-edit and conflict check, and uploading files from the browser.
+  - [ ] Every file in a knowledge base belongs to Your Space between apps too, if apps running as different users prove a problem.
+  - [ ] Limit a sync container to its remote's hosts, and push a large deletion through with a confirmation, if the first version proves too little.
   - [ ] Search and other layers over a knowledge base's files, and knowledge bases for agents.
 
 ### Integration contracts and SDKs

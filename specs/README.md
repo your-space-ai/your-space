@@ -10,7 +10,9 @@ Each specification gives its status in a `**Status**` line under its title, and 
 
 The specification is merged and its build has not started.
 
-No specification has this status now.
+| Journey | First-release responsibility |
+| --- | --- |
+| [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Revised 2026-12-02 after the owner's review. Knowledge bases are volumes Your Space owns, mounted into the services an installed app's kit lists, once the owner gives them on the app's page, read-write or read-only for a kit that says its app only reads. A knowledge base can be kept in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space only manages the rclone instance. No SDK or knowledge API in v1. The spec plans the build as seven pull requests. |
 
 ### In progress
 
@@ -19,7 +21,6 @@ The build has started in open or merged pull requests, and some of it is not on 
 | Journey | First-release responsibility |
 | --- | --- |
 | [013 · Redesign the workspace](013-workspace-redesign/spec.md) | New sidebar, tabs, views, Home, Apps, Agents, Approvals and Settings on a component kit that themes restyle. Theme format version 2 with light and dark palettes, a component style and three built-in themes. |
-| [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Draft, later direction. Knowledge bases are volumes Your Space owns, mounted read-write into installed apps whose kits ask for them, optionally kept in two-way sync with a Google Drive folder through rclone. No SDK or knowledge API in v1. |
 | [015 · Install apps from my private GitHub repositories](015-private-sources/spec.md) | Accepted 2026-11-25, for alpha.2. Connect GitHub, read only, from the dashboard or a server command, and install from a kit when the kit, the Compose file it pins, or both are in private repositories, with an optional token for private GHCR images. Public installs never depend on the connection. Acceptance requires a run against real GitHub. |
 | [018 · Give my agent an app](018-app-access/spec.md) | In delivery. The owner saves one app key per agent per app; a kit names only the API path and where the key is sent; the agent reads under that path, and the key's role in the app limits it. Kit roles, routes, named credentials, role grants and approvals are removed, and old grants are not carried over. Specified and not yet built: writes under Read only or Read and write per agent and app, asking the owner before a write, refusals that say Your Space blocked the call, and one Activity line per call with owner-set time limits. Kit changes keep keys. |
 
