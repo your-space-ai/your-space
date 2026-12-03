@@ -105,6 +105,11 @@
       "parent": "Apps Subsystem"
     },
     {
+      "title": "Knowledge Bases",
+      "purpose": "Knowledge bases (journey 014): folders of files in volumes Your Space owns, not an app's. What is on the default branch: creating one from the Knowledge page (server/src/apps/knowledge.ts), the runtime manager's volume and folder setup (runtime/src/apps.ts), and why an app's Compose file can't name one and deleting an app's data can't delete one. Sharing with apps and syncing with Google Drive are specified in specs/014-knowledge-bases/spec.md and not built yet.",
+      "parent": "Apps Subsystem"
+    },
+    {
       "title": "Publishing, Panes and Access Gate",
       "purpose": "How an app is published behind Caddy, opened in panes, and protected by the access gate.",
       "parent": "Apps Subsystem"

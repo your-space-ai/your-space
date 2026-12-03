@@ -11,6 +11,10 @@ import {
   envFiles,
   FRAME_ORIGIN_LABEL,
   imageRef,
+  KNOWLEDGE_NAME,
+  KNOWLEDGE_PREFIX,
+  knowledgeLabels,
+  knowledgeVolume,
   LOOKUP_NETWORK,
   OWN_DEFINITION_LABEL,
   ownDefinitions,
@@ -104,6 +108,12 @@ function validateCredentials(credentials: unknown): void {
     });
   // Never repeats what it was given: a credential holds a secret.
   if (!valid) throw new SpecError("Each registry credential needs a registry, a user name, a secret and the images it is for.");
+}
+
+/** A knowledge base's name, as the server sends it. Only a string passes, never a value that reads as one. */
+export function validateKnowledgeName(name: unknown): string {
+  if (typeof name !== "string" || !KNOWLEDGE_NAME.test(name)) throw new SpecError("A knowledge base's name is lower-case letters, digits and dashes.");
+  return name;
 }
 
 type Publish = { port: number; bind: string };
@@ -275,8 +285,8 @@ export async function check(spec: AppSpec): Promise<CheckAnswer> {
   return (await checkWithImages(spec, 0, spec.placeholders === true)).answer;
 }
 
-async function installationContainer(service: string): Promise<string | undefined> {
-  const found = await listContainers([`com.docker.compose.project=${INSTALLATION}`, `com.docker.compose.service=${service}`]);
+async function installationContainer(service: string, signal?: AbortSignal): Promise<string | undefined> {
+  const found = await listContainers([`com.docker.compose.project=${INSTALLATION}`, `com.docker.compose.service=${service}`], signal);
   return found.find((c) => c.State === "running")?.Id ?? found[0]?.Id;
 }
 
@@ -665,10 +675,20 @@ async function anonymousVolumeNames(): Promise<Set<string>> {
   return new Set((list.Volumes ?? []).map((v) => v.Name));
 }
 
+/**
+ * The app's own volumes, which are those Compose made for its project. A knowledge base's volume
+ * never is one. It has no project's label and a name no project's volume has, and it is left out
+ * even if it had one, so deleting an app's data can't delete a knowledge base.
+ */
 async function appVolumes(project: string): Promise<string[]> {
   const filters = encodeURIComponent(JSON.stringify({ label: [INSTALLATION_LABEL, `com.docker.compose.project=${project}`] }));
   const list = await engineJson<VolumeList>("GET", `/volumes?filters=${filters}`);
-  return (list.Volumes ?? []).map((v) => v.Name);
+  return (list.Volumes ?? []).filter((v) => !isKnowledge(v)).map((v) => v.Name);
+}
+
+/** Whether a volume is a knowledge base's, by its name or its labels, whichever installation's it is. */
+export function isKnowledge(volume: { Name: string; Labels: Record<string, string> | null }): boolean {
+  return volume.Name.startsWith(KNOWLEDGE_PREFIX) || volume.Labels?.["ai.your-space.role"] === "knowledge";
 }
 
 
@@ -679,6 +699,152 @@ export async function deleteVolumes(project: string): Promise<void> {
     const answer = await engine("DELETE", `/volumes/${encodeURIComponent(name)}`);
     if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting ${name} failed: ${answer.body.trim()}`);
   }
+}
+
+// Knowledge bases (journey 014) are volumes that belong to Your Space and not to any app. Removing
+// an app, or deleting its data, never deletes one.
+
+/** Your Space's user and group, which own a new knowledge base's folder, because Your Space owns the files and apps lease them. */
+export const KNOWLEDGE_OWNER = "1000:1000";
+
+const KNOWLEDGE_ENGINE_TIMEOUT_MS = 30_000;
+
+/** This installation's knowledge base volume, or undefined when there is none or it isn't Your Space's. */
+async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record<string, string> | null } | undefined> {
+  const volume = knowledgeVolume(INSTALLATION, name);
+  const answer = await engine("GET", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+  if (answer.status === 404) return undefined;
+  if (answer.status >= 400) throw new EngineError(`Reading the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
+  const found = JSON.parse(answer.body) as { Name: string; Labels: Record<string, string> | null };
+  checkKnowledgeVolume(name, found);
+  return found;
+}
+
+function checkKnowledgeVolume(name: string, found: { Labels: Record<string, string> | null }): void {
+  const expected = knowledgeLabels(INSTALLATION, name);
+  if (!Object.entries(expected).every(([key, value]) => found.Labels?.[key] === value)) {
+    throw new EngineError(`A volume named ${knowledgeVolume(INSTALLATION, name)} exists on the engine, but Your Space didn't make it, so it can't be a knowledge base.`, 409);
+  }
+}
+
+/**
+ * A short-lived container that gives a new knowledge base's folder to user and group 1000, writable by
+ * everyone and with the setgid bit, so files any app writes there get group 1000. It runs the runtime
+ * manager's own image, which is on the engine already, with no network and only the capabilities
+ * changing the folder's owner and mode needs.
+ */
+export function knowledgeInit(image: string, volume: string): Record<string, unknown> {
+  return {
+    Image: image,
+    Entrypoint: ["/bin/sh", "-c"],
+    Cmd: [`chown ${KNOWLEDGE_OWNER} /knowledge && chmod 2777 /knowledge`],
+    User: "0:0",
+    Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-init" },
+    NetworkDisabled: true,
+    HostConfig: {
+      NetworkMode: "none",
+      Mounts: [{ Type: "volume", Source: volume, Target: "/knowledge", VolumeOptions: { NoCopy: true } }],
+      ReadonlyRootfs: true,
+      CapDrop: ["ALL"],
+      // Root changes the folder's owner, then its mode, keeping the setgid bit, on a folder it no longer owns.
+      CapAdd: ["CHOWN", "FOWNER", "FSETID"],
+      SecurityOpt: ["no-new-privileges:true"],
+      Memory: 32 * 1024 * 1024,
+      NanoCpus: 250_000_000,
+    },
+  };
+}
+
+/** The image the runtime manager runs, `sha256:…`, which the knowledge bases' helper runs too. */
+async function ownImage(): Promise<string> {
+  const id = await installationContainer("runtime", AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+  const detail = id ? await engineJson<{ Image: string }>("GET", `/containers/${id}/json`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS)) : undefined;
+  if (!detail?.Image) throw new EngineError("The runtime manager can't find its own container, so it can't set up the knowledge base.", 503);
+  return detail.Image;
+}
+
+/**
+ * Runs `knowledgeInit` on the volume and waits for it to finish. A helper the engine couldn't remove
+ * still mounts the volume, so the setup fails, and retrying creation removes that helper first.
+ */
+async function initKnowledge(volume: string): Promise<void> {
+  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume), AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+  let failed: unknown;
+  try {
+    await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    const { StatusCode } = await engineJson<{ StatusCode: number }>("POST", `/containers/${Id}/wait`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    if (StatusCode !== 0) throw new EngineError(`Setting up the knowledge base's folder failed (exit code ${StatusCode}).`);
+  } catch (error) {
+    failed = error;
+  }
+  const removed = await engine("DELETE", `/containers/${Id}?force=1`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => undefined);
+  if (failed) throw failed;
+  if (!removed || (removed.status >= 400 && removed.status !== 404)) {
+    throw new EngineError("The knowledge base's folder was set up, but the container that set it up couldn't be removed. Try again.");
+  }
+}
+
+/**
+ * Removes this installation's knowledge-base setup containers left on the volume, as when the engine
+ * couldn't remove one. It never removes an app's container. An app's container keeps the labels its
+ * own file gives it, which can include this role, so a setup container is one with the role and no app.
+ */
+async function removeLeftInits(volume: string): Promise<void> {
+  for (const left of await mountedBy(volume)) {
+    if (left.Labels["ai.your-space.installation"] !== INSTALLATION || left.Labels["ai.your-space.role"] !== "knowledge-init" || "ai.your-space.app" in left.Labels) continue;
+    const answer = await engine("DELETE", `/containers/${left.Id}?force=1`, undefined, undefined, {}, AbortSignal.timeout(5_000));
+    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Removing the knowledge base's setup container failed: ${answer.body.trim().slice(0, 300)}`);
+  }
+}
+
+/** Serialize creation and removal of each named volume. */
+const volumeChanges = new Map<string, Promise<unknown>>();
+
+function changeVolume<T>(name: string, change: () => Promise<T>): Promise<T> {
+  const run = (volumeChanges.get(name) ?? Promise.resolve()).catch(() => {}).then(change);
+  volumeChanges.set(name, run);
+  return run.finally(() => {
+    if (volumeChanges.get(name) === run) volumeChanges.delete(name);
+  });
+}
+
+/**
+ * Creates a knowledge base's volume, labelled as Your Space's and as knowledge, never as an app's or a
+ * Compose project's, and sets up its folder. One that is this installation's already is kept, with its
+ * files, as after Your Space's own data was reset. A volume of that name that isn't is refused.
+ *
+ * A kept one's folder is set up again too. The engine can't change a volume's labels, so nothing on
+ * the volume says whether an earlier try set it up, as when that try's volume couldn't be deleted or
+ * the runtime manager stopped in between. Setting up only gives the folder its owner and mode, so a
+ * folder set up already stays as it is, and its files are never touched.
+ */
+export function createKnowledge(name: string): Promise<{ created: boolean }> {
+  return changeVolume(name, () => createKnowledgeNow(name));
+}
+
+async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
+  const kept = Boolean(await knowledgeOf(name));
+  const volume = knowledgeVolume(INSTALLATION, name);
+  if (kept) await removeLeftInits(volume);
+  else {
+    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) }, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    checkKnowledgeVolume(name, found);
+  }
+  try {
+    await initKnowledge(volume);
+  } catch (error) {
+    // A new knowledge base without its folder set up isn't kept, so the next try starts over. A kept
+    // one keeps its files.
+    if (!kept) await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => {});
+    throw error;
+  }
+  return { created: !kept };
+}
+
+/** The containers that mount a volume, running or not. The engine keeps a volume that any of them uses. */
+async function mountedBy(volume: string): Promise<ContainerSummary[]> {
+  const filters = encodeURIComponent(JSON.stringify({ volume: [volume] }));
+  return engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
 }
 
 /** The roles of Your Space's own services in an app: its outbound proxy, its Caddy and its lookup service. */
