@@ -1,7 +1,14 @@
 # For the browser tests only: a stand-in for GitHub that serves fixture apps and installation kits
 # (spec Q8), a local registry that asks for a password and stands in for GitHub's container registry
-# (journey 015, slice 4), and the server's settings that point at them.
+# (journey 015, slice 4), a stand-in for Google's token endpoint and Drive's account method (journey
+# 014), and the server's settings that point at them.
 services:
+  google:
+    image: node:26-slim
+    command: ["node", "/google/server.mjs"]
+    read_only: true
+    volumes:
+      - ../e2e/google:/google:ro
   github:
     image: node:26-slim
     command: ["node", "/github/server.mjs"]
@@ -28,6 +35,13 @@ services:
       YS_E2E_GITHUB_RAW: http://github:8080
       # The registry the image token signs the engine in to, in place of ghcr.io.
       YS_E2E_GHCR: 127.0.0.1:5591
+      # Google's sign-in page is never reached. The test's browser answers this address itself, and
+      # the server exchanges the code and reads the account at the stand-in.
+      YS_E2E_GOOGLE_AUTH: http://accounts.google.test/o/oauth2/v2/auth
+      YS_E2E_GOOGLE_TOKEN: http://google:8080/token
+      YS_E2E_GOOGLE_ABOUT: http://google:8080/about
     depends_on:
       github:
+        condition: service_started
+      google:
         condition: service_started

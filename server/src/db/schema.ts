@@ -70,6 +70,9 @@ export type EventType =
   | "app.publish_changed"
   | "app.removed"
   | "app.data_deleted"
+  | "google.client_saved"
+  | "google.connected"
+  | "google.removed"
   | "knowledge.created"
   | "knowledge.retitled"
   | "knowledge.deleted"
@@ -454,3 +457,26 @@ export const appKnowledgeBase = pgTable(
   },
   (t) => [primaryKey({ columns: [t.appId, t.knowledgeBaseId] })],
 );
+
+/**
+ * The Google sign-in that synced knowledge bases use (journey 014). One client and one account serve
+ * the installation, so there is at most one row, which `single` enforces. The client secret and the
+ * token are encrypted with the data key and move with it (apps/keys.ts).
+ */
+export const googleConnection = pgTable("google_connection", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  single: boolean("single").notNull().default(true).unique(),
+  clientId: text("client_id").notNull(),
+  clientSecret: text("client_secret").notNull(),
+  /** The token as rclone reads one. Null until the owner has signed in. */
+  token: text("token"),
+  /** The signed-in account, which the Knowledge page shows so the owner sees which Drive is connected. */
+  accountEmail: text("account_email"),
+  accountName: text("account_name"),
+  connectedAt: timestamp("connected_at", { withTimezone: true }),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => actor.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
