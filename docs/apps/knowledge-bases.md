@@ -10,9 +10,8 @@ one app are there in the other.
 A knowledge base belongs to Your Space and not to any app, so removing an app, or deleting an app's
 data, never removes it.
 
-Keeping a knowledge base in sync with a folder in Google Drive starts with
-[connecting Google Drive](../operate/google-drive.md). The syncing itself is planned and described
-in the [knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md).
+A knowledge base can also be kept in sync with a folder in Google Drive. See
+[Sync knowledge bases with Google Drive](../operate/google-drive.md).
 
 ## Create a knowledge base
 
@@ -71,7 +70,10 @@ Your Space first takes the knowledge base away from every app that has it, which
 of those apps that use it. An app that isn't running is not started. Your Space removes its stopped
 containers, which keeps its data, and the app starts without the folder next time.
 
-If an app can't let go of the knowledge base, nothing is deleted, that app keeps it, and the message
+A knowledge base that syncs with Google Drive is then disconnected, and its Drive folder is left as
+it is.
+
+If an app can't let go of the knowledge base, nothing is deleted, a sync with Drive keeps running, that app keeps it, and the message
 names the app. Fix what stops the app from restarting, then delete again. If Your Space itself stops
 in the middle, the knowledge base is still listed and you delete it again. Its files may already be
 gone by then, because Your Space deletes the files just before it removes the entry.

@@ -1,14 +1,13 @@
 ---
-title: "Connect Google Drive"
+title: "Sync knowledge bases with Google Drive"
 ---
 
-A [knowledge base](../apps/knowledge-bases.md) can be kept in sync with a folder in Google Drive.
-Before that, you connect Your Space to your Google account. You do it once for the installation,
-and one Google account serves all your knowledge bases.
+A [knowledge base](../apps/knowledge-bases.md) can be kept in two-way sync with a folder in Google
+Drive, so the same files are on Drive, in every app that uses the knowledge base, and on your other
+devices. Apps read and write the local copy and never reach Drive.
 
-Connecting Google Drive is ready. Syncing a knowledge base with a Drive folder is the next step and
-is described in the
-[knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md).
+You connect Your Space to your Google account once, and one Google account serves all your
+knowledge bases. Each knowledge base then syncs with a Drive folder of its own.
 
 Your Space signs in to Google with a client that you create in your own Google Cloud project. Your
 Space has no client of its own, so no one else is between you and Google.
@@ -53,9 +52,64 @@ the `127.0.0.1` address. Your Space forwards that address to `space.localhost` b
    account. Check that it is the account you meant.
 
 To use another Google account, choose **Sign in again**. To use another client, choose **Change
-client**. **Forget this sign-in** removes the client, its secret and the sign-in from Your Space. It
-doesn't remove the access in Google, which you remove in your Google account under **Security**,
+client**. **Forget this sign-in** removes the client, its secret and the sign-in from Your Space, once no
+knowledge base syncs through it. It doesn't remove the access in Google, which you remove in your Google account under **Security**,
 **Your connections to third-party apps and services**.
+
+## 3. Sync a knowledge base with a Drive folder
+
+1. In Google Drive, open the folder to sync, or make a new one, and copy its address from the
+   browser. Give each knowledge base a folder of its own. Two knowledge bases on one folder, or one
+   folder inside another's, would pass each other's changes on.
+2. In Your Space, open **Knowledge**. Beside the knowledge base, choose **Sync with Google Drive**,
+   paste the folder's address and choose **Connect**.
+
+The first sync copies both ways and deletes nothing. A file on one side only is copied to the other,
+and where both sides have a file, the newer copy is kept. From then on Your Space syncs about once a
+minute while it runs, and at once when you choose **Sync now**. The page shows when the knowledge
+base last synced.
+
+**Disconnect from Drive** stops the sync for that knowledge base. The files here and in Drive stay
+as they are.
+
+## What a sync does
+
+The syncing is done by [rclone](https://rclone.org/bisync/), a widely used open-source tool, which
+Your Space runs for you. Your Space starts each sync and shows rclone's result. What is copied or
+deleted is rclone's own behaviour.
+
+- **It covers exactly the folder you chose**, with the folders in it, and never the rest of your
+  Drive.
+- **Google Docs, Sheets and Slides are skipped**, because they have no file to keep locally.
+  Shortcuts in the folder are skipped too.
+- **A file changed on both sides is kept twice.** The knowledge base's copy keeps its name, and
+  Drive's copy gets a name ending in `.conflict1`, on both sides. Open both and keep what you want.
+- **A deletion on one side is made on the other.** A file that a sync deletes in Drive goes to
+  Drive's trash, where Google keeps it for a while.
+- **A sync stops by itself when over half of what it tracks was deleted on one side, or when one
+  side is empty**, and changes nothing. rclone counts empty folders with the files, so a knowledge
+  base with many empty folders needs more deletions to reach half. The page then says so in rclone's words, such as "too many deletes".
+- **Links in a knowledge base stay there** and don't reach Drive. If Drive has a file with the same
+  name as a link, the sync replaces the link with that file. Keep Drive folders and links to folders
+  at different names.
+- **Two apps changing the same file at once** is not detected. The last one to write wins.
+
+## When a sync stops
+
+The page shows **The last sync didn't finish** with rclone's message. Your Space tries again at the
+next sync, which is enough for a passing problem such as no connection.
+
+- **too many deletes.** Over half the files were deleted on one side. If that was a mistake, choose
+  **Resync**, which brings them back from the other side. If you meant it, delete the same files on
+  the other side too and then choose **Resync**, or delete in smaller steps.
+- **A message that asks for a resync.** Choose **Resync**.
+- **A message about the token or access being refused.** Choose **Sign in again** under **Google
+  Drive**.
+
+**Resync** copies both ways and removes no file, so a file deleted on one side comes back from the
+other. Where both sides have different copies of a file, the newer copy replaces the older one, and
+Your Space keeps no copy of the one replaced here. Drive keeps earlier versions of a file it holds
+in the file's version history.
 
 ## What Your Space keeps
 
@@ -64,10 +118,18 @@ doesn't remove the access in Google, which you remove in your Google account und
 | The client ID | The database | No |
 | The client secret, and the token Google gives when you sign in | The database | Yes, with the [data key](index.md) |
 | The name and email address of the connected Google account | The database | No |
+| For each synced knowledge base, its Drive folder's ID, when it last synced and rclone's message for the last sync that failed | The database | No |
+| rclone's own working files, which list the names, sizes and times of the knowledge base's files | A volume for that knowledge base's sync | No |
 
 Your Space never shows the secret or the token again, never writes them to a file or a log, and
 never gives them to an app. When you [replace the data key](index.md), they move to the new key
 with your apps' settings. A sign-in that is under way is kept in memory only, for ten minutes.
+
+rclone gets the client and the token in its memory only, over a private socket, each time its
+container starts. They are in no file and in no container's settings. rclone's message for a failed
+sync can name files, and is shown to you only. rclone's own log, which Docker keeps for its
+container, can name files too. Neither holds a file's contents or a token. Disconnecting a knowledge
+base deletes its folder ID, its last result and rclone's working files.
 
 ## If the sign-in doesn't work
 

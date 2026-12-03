@@ -310,7 +310,7 @@ export async function check(spec: AppSpec): Promise<CheckAnswer> {
   return (await checkWithImages(spec, 0, spec.placeholders === true)).answer;
 }
 
-async function installationContainer(service: string, signal?: AbortSignal): Promise<string | undefined> {
+export async function installationContainer(service: string, signal?: AbortSignal): Promise<string | undefined> {
   const found = await listContainers([`com.docker.compose.project=${INSTALLATION}`, `com.docker.compose.service=${service}`], signal);
   return found.find((c) => c.State === "running")?.Id ?? found[0]?.Id;
 }
@@ -343,7 +343,7 @@ export async function ownCaddy(waitMs = 0): Promise<OwnCaddy | undefined> {
   }
 }
 
-async function imagePresent(image: string): Promise<boolean> {
+export async function imagePresent(image: string): Promise<boolean> {
   const answer = await engine("GET", `/images/${encodeURIComponent(image)}/json`);
   return answer.status === 200;
 }
@@ -739,7 +739,7 @@ export const KNOWLEDGE_OWNER = "1000:1000";
 const KNOWLEDGE_ENGINE_TIMEOUT_MS = 30_000;
 
 /** This installation's knowledge base volume, or undefined when there is none or it isn't Your Space's. */
-async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record<string, string> | null } | undefined> {
+export async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record<string, string> | null } | undefined> {
   const volume = knowledgeVolume(INSTALLATION, name);
   const answer = await engine("GET", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
   if (answer.status === 404) return undefined;
@@ -762,11 +762,14 @@ function checkKnowledgeVolume(name: string, found: { Labels: Record<string, stri
  * manager's own image, which is on the engine already, with no network and only the capabilities
  * changing the folder's owner and mode needs.
  */
-export function knowledgeInit(image: string, volume: string): Record<string, unknown> {
+export function knowledgeInit(image: string, volume: string, script?: string, usernsHost = false): Record<string, unknown> {
+  // The sync's own volumes are set up with a script of theirs, which also makes folders.
+  const own = script !== undefined;
+  script ??= `chown ${KNOWLEDGE_OWNER} /knowledge && chmod 2777 /knowledge`;
   return {
     Image: image,
     Entrypoint: ["/bin/sh", "-c"],
-    Cmd: [`chown ${KNOWLEDGE_OWNER} /knowledge && chmod 2777 /knowledge`],
+    Cmd: [script],
     User: "0:0",
     Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-init" },
     NetworkDisabled: true,
@@ -774,9 +777,13 @@ export function knowledgeInit(image: string, volume: string): Record<string, unk
       NetworkMode: "none",
       Mounts: [{ Type: "volume", Source: volume, Target: "/knowledge", VolumeOptions: { NoCopy: true } }],
       ReadonlyRootfs: true,
+      // The sync's volumes are set up in the server's user name space, which is the engine's own
+      // when the server runs there, so the server and the sync see the same owners.
+      ...(usernsHost ? { UsernsMode: "host" } : {}),
       CapDrop: ["ALL"],
-      // Root changes the folder's owner, then its mode, keeping the setgid bit, on a folder it no longer owns.
-      CapAdd: ["CHOWN", "FOWNER", "FSETID"],
+      // Root changes the folder's owner, then its mode, keeping the setgid bit, on a folder it no
+      // longer owns. Making folders in a folder it doesn't own needs DAC_OVERRIDE too.
+      CapAdd: own ? ["CHOWN", "FOWNER", "FSETID", "DAC_OVERRIDE"] : ["CHOWN", "FOWNER", "FSETID"],
       SecurityOpt: ["no-new-privileges:true"],
       Memory: 32 * 1024 * 1024,
       NanoCpus: 250_000_000,
@@ -796,8 +803,8 @@ async function ownImage(): Promise<string> {
  * Runs `knowledgeInit` on the volume and waits for it to finish. A helper the engine couldn't remove
  * still mounts the volume, so the setup fails, and retrying creation removes that helper first.
  */
-async function initKnowledge(volume: string): Promise<void> {
-  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume), AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+export async function initKnowledge(volume: string, script?: string, usernsHost = false): Promise<void> {
+  const { Id } = await engineJson<{ Id: string }>("POST", "/containers/create", knowledgeInit(await ownImage(), volume, script, usernsHost), AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
   let failed: unknown;
   try {
     await engineJson("POST", `/containers/${Id}/start`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));

@@ -38,6 +38,8 @@ import {
   type SourceMiss,
 } from "./github.ts";
 import type { GoogleEndpoints } from "./google-drive.ts";
+import type { KnowledgeSync } from "./knowledge-sync.ts";
+import type { RcFor } from "./rclone.ts";
 import { composeOf, kitFromFile, kitFromLink, kitFromSource, KitError, kitIdentity, NotAKitError, reservedKnowledgePath, type FoundKit } from "./kits.ts";
 import { localSource, type LocalCompose } from "./local.ts";
 import { RuntimeError, type AppSpec, type CheckAnswer, type RegistryCredential, type Runtime, type ServiceState } from "./runtime-client.ts";
@@ -131,6 +133,10 @@ export interface AppsConfig {
   github?: GithubEndpoints;
   /** Google's endpoints for the Drive sign-in. Left out for Google's own, and set to a stand-in in tests. */
   google?: GoogleEndpoints;
+  /** Each knowledge base's rclone. Left out for the sockets the sync containers listen on, and set to a fake in tests. */
+  rclone?: RcFor;
+  /** How often each synced knowledge base syncs. About once a minute when left out. */
+  syncIntervalMs?: number;
   fetch?: typeof fetch;
   /** Left out where nothing is connected, as in tests that don't need it. */
   credentials?: SourceCredentials;
@@ -387,6 +393,8 @@ export class AppsService {
   readonly config: AppsConfig;
   private readonly previews = new Map<string, Preview>();
   private readonly busy = new Set<string>();
+  /** The knowledge bases' sync, which the routes set up. The server's start-up starts its timer. */
+  sync: KnowledgeSync | undefined;
   /** Apps whose outdated Caddy this server process has renewed, or tried to: once each. */
   private readonly renewed = new Set<string>();
   /**

@@ -184,8 +184,25 @@ export class GoogleDrive {
     return this.status();
   }
 
-  /** Forgets the client, the secret, the token and the account. */
+  /** The client and the token, for the remote the server creates in a knowledge base's rclone. Undefined until signed in. */
+  async credentials(): Promise<{ clientId: string; clientSecret: string; token: string } | undefined> {
+    const row = await this.connection();
+    if (!row?.token) return undefined;
+    try {
+      return { clientId: row.clientId, clientSecret: decrypt(this.config.dataKey, row.clientSecret), token: decrypt(this.config.dataKey, row.token) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Set once a new sign-in is saved, so each knowledge base's rclone takes the new token. */
+  onSignIn: (() => Promise<void>) | undefined;
+  /** How many knowledge bases sync through this sign-in. */
+  synced: (() => Promise<number>) | undefined;
+
+  /** Forgets the client, the secret, the token and the account. Refused while a knowledge base syncs through them. */
   async forget(actorId: string): Promise<void> {
+    if (((await this.synced?.()) ?? 0) > 0) throw new AppError(409, "in_use", "A knowledge base still syncs with Google Drive. Disconnect it first.");
     await this.db.transaction(async (tx) => {
       const removed = await tx.delete(googleConnection).returning({ id: googleConnection.id });
       if (removed.length) await recordEvent(tx, "google.removed", actorId, null);
@@ -284,6 +301,7 @@ export class GoogleDrive {
     });
     if (!saved) return "expired";
     log("info", "google.connected", { kind: pending.kind });
+    await this.onSignIn?.().catch(() => undefined);
     return "connected";
   }
 }

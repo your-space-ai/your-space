@@ -40,8 +40,15 @@ services:
       YS_E2E_GOOGLE_AUTH: http://accounts.google.test/o/oauth2/v2/auth
       YS_E2E_GOOGLE_TOKEN: http://google:8080/token
       YS_E2E_GOOGLE_ABOUT: http://google:8080/about
+      # Each synced knowledge base syncs every few seconds, in place of about once a minute.
+      YS_E2E_SYNC_INTERVAL_S: "3"
     depends_on:
       github:
         condition: service_started
       google:
         condition: service_started
+  # The runtime manager syncs knowledge bases with a test volume in place of Google Drive (journey
+  # 014). Only this file sets it.
+  runtime:
+    environment:
+      YS_E2E_SYNC_FIXTURE: "1"

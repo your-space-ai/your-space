@@ -69,6 +69,7 @@ function Item({ base }: { base: KnowledgeBase }) {
     <li data-knowledge={base.name}>
       <strong>{base.title}</strong> <code>{base.name}</code>
       <p>{usedBy(base)}</p>
+      <DriveSync base={base} />
       {mode === "shown" ? (
         <div className="actions">
           <button type="button" className="secondary" onClick={() => show("renaming")}>
@@ -135,6 +136,133 @@ function Item({ base }: { base: KnowledgeBase }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** When a knowledge base last synced, in the owner's own time. */
+function syncedAt(at: string | null): string {
+  return at ? new Date(at).toLocaleString() : "not yet";
+}
+
+/** A knowledge base's sync with a Google Drive folder. What a sync does is rclone's, so the page shows rclone's own words. */
+function DriveSync({ base }: { base: KnowledgeBase }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState<"closed" | "connecting" | "resyncing" | "disconnecting">("closed");
+  const [folder, setFolder] = useState("");
+  const path = `/api/knowledge/${base.name}/sync`;
+  const done = async () => {
+    setOpen("closed");
+    setFolder("");
+    await queryClient.invalidateQueries({ queryKey: ["knowledge"] });
+  };
+  const connect = useMutation({ mutationFn: () => api("PUT", path, { folder: folder.trim() }), onSuccess: done });
+  const run = useMutation({ mutationFn: (resync: boolean) => api("POST", path, resync ? { resync: true } : {}), onSuccess: done });
+  const disconnect = useMutation({ mutationFn: () => api("DELETE", path, {}), onSuccess: done });
+  const failed = connect.error ?? run.error ?? disconnect.error;
+  const sync = base.sync;
+
+  if (!sync) {
+    return open === "connecting" ? (
+      <form
+        aria-label={`Sync ${base.title} with Google Drive`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          connect.mutate();
+        }}
+      >
+        <label>
+          Link of the Google Drive folder
+          <small>Open the folder in Google Drive and copy the address. Give each knowledge base a folder of its own.</small>
+          <input value={folder} required autoComplete="off" placeholder="https://drive.google.com/drive/folders/…" disabled={connect.isPending} onChange={(event) => setFolder(event.target.value)} />
+        </label>
+        <p className="muted small">The first sync copies both ways and deletes nothing. Where both have a file, the newer copy is kept.</p>
+        {connect.isError ? (
+          <p className="notice error" role="alert">
+            {errorMessage(connect.error)}
+          </p>
+        ) : null}
+        <div className="actions">
+          <button type="submit" disabled={!folder.trim() || connect.isPending}>
+            {connect.isPending ? "Connecting…" : "Connect"}
+          </button>
+          <button type="button" className="secondary" onClick={() => setOpen("closed")}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    ) : (
+      <div className="actions">
+        <button type="button" className="secondary" onClick={() => setOpen("connecting")}>
+          Sync with Google Drive
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div data-sync={sync.running ? "running" : (sync.result ?? "waiting")}>
+      <p>
+        {sync.running ? "Syncing with Google Drive now. " : "Syncs with a Google Drive folder. "}
+        Last synced {syncedAt(sync.lastSyncedAt)}.{" "}
+        <MoreDetail label="About this sync">
+          Your Space syncs about once a minute, both ways, with rclone. Files changed on both sides are both kept, and the copy from Drive gets
+          a name ending in .conflict1. A sync stops by itself when over half the files were deleted on one side.
+        </MoreDetail>
+      </p>
+      {sync.result === "failed" && !sync.running ? (
+        <p className="notice error" role="status">
+          The last sync didn't finish. rclone said: <span data-sync-message>{sync.message}</span>
+        </p>
+      ) : null}
+      {open === "resyncing" ? (
+        <div role="alertdialog" aria-labelledby={`resync-${base.name}`} className="confirm">
+          <p id={`resync-${base.name}`}>
+            Resync {base.title}? It copies both ways and removes no file, so a file deleted on one side comes back from the other. Where both
+            sides have different copies of a file, the newer copy replaces the older one, and Your Space keeps no copy of the one replaced here.
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => run.mutate(true)} disabled={run.isPending}>
+              Resync
+            </button>
+            {/* The confirmation takes the focus when it opens, on the choice that changes nothing. */}
+            <button type="button" className="secondary" autoFocus onClick={() => setOpen("closed")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {open === "disconnecting" ? (
+        <div role="alertdialog" aria-labelledby={`disconnect-${base.name}`} className="confirm">
+          <p id={`disconnect-${base.name}`}>Stop syncing {base.title} with Google Drive? The files here and in Drive stay as they are.</p>
+          <div className="actions">
+            <button type="button" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
+              Disconnect
+            </button>
+            <button type="button" className="secondary" autoFocus onClick={() => setOpen("closed")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {open === "closed" ? (
+        <div className="actions">
+          <button type="button" className="secondary" onClick={() => run.mutate(false)} disabled={run.isPending || sync.running}>
+            Sync now
+          </button>
+          <button type="button" className="secondary" onClick={() => setOpen("resyncing")}>
+            Resync
+          </button>
+          <button type="button" className="secondary" onClick={() => setOpen("disconnecting")}>
+            Disconnect from Drive
+          </button>
+        </div>
+      ) : null}
+      {failed ? (
+        <p className="notice error" role="alert">
+          {errorMessage(failed)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -25,6 +25,7 @@ import {
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
+import { ensureSyncService, removeSyncState, stopSyncs, syncService, validateSyncService } from "./sync.ts";
 import { engineInfo, EngineError } from "./engine.ts";
 
 import { SOCKET_PATH as SOCKET } from "./socket.ts";
@@ -77,7 +78,24 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "GET" && pathname === "/engine") return send(res, 200, { ...(await engineInfo()), stopping: isStopping() });
   if (method === "GET" && pathname === "/apps") return send(res, 200, await listApps());
   if (method === "POST" && pathname === "/check") return send(res, 200, await check(validateSpec(await readBody(req))));
-  if (method === "POST" && pathname === "/stop-all") return send(res, 200, { stopped: await stopAll() });
+  if (method === "POST" && pathname === "/stop-all") {
+    const stopped = await stopAll();
+    // The sync containers stop with Your Space, each with SIGINT so a run under way saves its state.
+    await stopSyncs().catch((error: unknown) => log("warn", "sync.stop_failed", { message: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+    return send(res, 200, { stopped });
+  }
+  if (method === "GET" && pathname === "/sync") return send(res, 200, await syncService());
+  if (method === "PUT" && pathname === "/sync") {
+    const names = validateSyncService(await readBody(req));
+    const service = await ensureSyncService(names);
+    log("info", "sync.changed", { knowledgeBases: names.length });
+    return send(res, 200, service);
+  }
+  const syncState = /^\/sync\/([a-z0-9-]{1,40})\/state$/.exec(pathname);
+  if (syncState && method === "DELETE") {
+    await removeSyncState(validateKnowledgeName(syncState[1]!));
+    return send(res, 200, {});
+  }
   if (method === "POST" && pathname === "/knowledge") {
     const { name } = ((await readBody(req)) ?? {}) as { name?: unknown };
     const created = await createKnowledge(validateKnowledgeName(name));

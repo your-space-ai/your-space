@@ -139,6 +139,12 @@ export interface Runtime {
   createKnowledge(name: string): Promise<{ created: boolean }>;
   /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
   deleteKnowledge(name: string): Promise<{ deleted: boolean }>;
+  /** The knowledge bases whose sync container runs, and whether the sync uses the tests' fixture remote. */
+  syncService(): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
+  /** Runs a sync container for exactly these knowledge bases. */
+  ensureSync(knowledgeBases: string[]): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
+  /** Deletes rclone's working files of a knowledge base that no longer syncs. */
+  removeSyncState(name: string): Promise<void>;
 }
 
 function call(method: string, path: string, body?: unknown, onLine?: (line: string) => void, socketPath = RUNTIME_SOCKET, deadlineMs?: number): Promise<{ status: number; text: string }> {
@@ -238,5 +244,8 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
     deleteKnowledge: (name) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, undefined, socketPath),
+    syncService: () => json("GET", "/sync", undefined, socketPath),
+    ensureSync: (knowledgeBases) => json("PUT", "/sync", { knowledgeBases }, socketPath),
+    removeSyncState: async (name) => void (await json("DELETE", `/sync/${encodeURIComponent(name)}/state`, undefined, socketPath)),
   };
 }
