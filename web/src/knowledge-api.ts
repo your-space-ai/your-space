@@ -6,6 +6,8 @@ export interface KnowledgeBase {
   name: string;
   title: string;
   createdAt: string;
+  /** The installed apps given it. */
+  apps: { name: string; title: string }[];
 }
 
 export const knowledgeQuery = queryOptions({

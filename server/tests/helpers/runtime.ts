@@ -29,6 +29,8 @@ export class FakeRuntime implements Runtime {
   knowledge = new Set<string>();
   /** A refusal for the next createKnowledge, as when the engine can't make the volume. */
   failKnowledge: RuntimeError | undefined;
+  /** Per project, the spec its containers run, from its last apply that succeeded. */
+  applied = new Map<string, AppSpec>();
 
   async engine() {
     return { stopping: this.stopping, reachable: true, version: "29.0.0", os: "linux", arch: "amd64", cpus: 4, memory: 8 * 1024 ** 3, connection: "unix:///var/run/docker.sock" };
@@ -60,19 +62,30 @@ export class FakeRuntime implements Runtime {
     this.calls.push({ method: "apply", spec });
     onEvent({ step: "check" });
     if (this.failApply) throw new Error(this.failApply);
+    // Like the runtime manager, a knowledge base without its storage stops the apply before anything starts.
+    const missingBase = spec.knowledge?.bases.find((name) => !this.knowledge.has(name));
+    if (missingBase) throw new RuntimeError(`The knowledge base ${missingBase} isn't on this machine's engine, so ${spec.app} can't mount it.`, 502, "apply_failed");
     // An apply never gives a required setting a placeholder.
     const missing = this.variables.find((v) => v.required && !spec.env[v.name]);
     if (missing) throw new Error(`The file isn't a Compose file Your Space can read: required variable ${missing.name} is missing a value`);
     onEvent({ step: "start" });
+    // Like the engine, a service's container mounts the knowledge bases its last apply gave it.
+    const knowledge = (service: string) => (spec.knowledge?.mounts.some((mount) => mount.service === service) && spec.knowledge.bases.length ? { knowledge: [...spec.knowledge.bases].sort() } : {});
     this.running.set(spec.project, [
-      { name: "web", role: "app", state: "running" },
+      { name: "web", role: "app", state: "running", ...knowledge("web") },
       { name: "ys-egress", role: "egress", state: "running" },
       // A Caddy that lets Your Space frame the app reports a new ID each time it is recreated.
       ...(spec.publish
         ? [{ name: "ys-publish", role: "publish" as const, state: "running", ...(spec.publish.frame ? { framing: String(this.calls.length).padStart(12, "0") } : {}) }]
         : []),
     ]);
+    this.applied.set(spec.project, spec);
     onEvent({ step: "started" });
+  }
+
+  /** The spec the project's containers run, from its last apply that succeeded. */
+  lastApply(project: string): AppSpec | undefined {
+    return this.applied.get(project);
   }
 
 

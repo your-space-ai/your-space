@@ -126,6 +126,14 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
       res.status(202).json(await apps.updatePublish(name(req), publish, who.actorId));
     }),
   );
+  router.put(
+    "/apps/:name/knowledge",
+    owner(async (req, res, who) => {
+      const { bases } = body(req);
+      if (bases === undefined) throw new AppError(400, "knowledge_required", "Send the knowledge bases to give the app, as a list of their names.");
+      res.status(202).json(await apps.updateKnowledge(name(req), bases, who.actorId));
+    }),
+  );
   router.post(
     "/apps/:name/outbound",
     owner(async (req, res, who) => {

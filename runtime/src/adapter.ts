@@ -2,6 +2,7 @@
 // from `docker compose config --format json`, and build the file Your Space runs. Pure functions, so
 // the rules are tested without Docker.
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import type { RegistryCredential } from "./engine.ts";
 import { lookupConfig, lookupLayout } from "./lookup.ts";
 
@@ -35,6 +36,18 @@ export interface AppSpec {
    * pulls of those images alone (journey 015, R9).
    */
   registryCredentials?: RegistryCredential[];
+  /** The knowledge bases the owner gave the app, when its kit asks for knowledge (journey 014). */
+  knowledge?: KnowledgeSpec | null;
+}
+
+/**
+ * The knowledge bases the owner gave an app (journey 014), and the services of the app that get them.
+ * Your Space mounts each knowledge base at `<path>/<name>` in each listed service. A check sends the
+ * mounts with no bases, so the review refuses a file that mounts something of its own at a path.
+ */
+export interface KnowledgeSpec {
+  mounts: { service: string; path: string }[];
+  bases: string[];
 }
 
 export interface Adaptation {
@@ -93,6 +106,31 @@ export function knowledgeVolume(installation: string, name: string): string {
  */
 export function knowledgeLabels(installation: string, name: string): Record<string, string> {
   return { "ai.your-space.installation": installation, "ai.your-space.role": "knowledge", "ai.your-space.knowledge": name };
+}
+
+/**
+ * A knowledge path is absolute and normalised. It isn't `/`, and it has no empty, `.` or `..` folder,
+ * because a folder's name can't start with a dot.
+ */
+export const KNOWLEDGE_PATH = /^(?:\/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}){1,8}$/;
+/** The most services of one app that can get knowledge bases. */
+export const MAX_KNOWLEDGE_SERVICES = 20;
+/** Folders the container's kernel file systems are at, and the files Docker mounts in every container. A mount can't go in them. */
+const SYSTEM_FOLDERS = ["/proc", "/sys", "/dev", "/etc/resolv.conf", "/etc/hosts", "/etc/hostname"];
+
+/** Whether a path is the folder or inside it. */
+function within(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`);
+}
+
+/** Whether a path is at or in one of the system folders or files a mount can't go in. */
+export function reservedPath(path: string): boolean {
+  return SYSTEM_FOLDERS.some((folder) => within(path, folder));
+}
+
+/** Whether a knowledge path is one Your Space mounts knowledge bases under. */
+export function validKnowledgePath(path: string): boolean {
+  return KNOWLEDGE_PATH.test(path) && !reservedPath(path);
 }
 
 const KNOWLEDGE_ONLY = "Only Your Space mounts knowledge bases, in the apps the owner gives them to.";
@@ -415,6 +453,51 @@ function checkTopLevel(resolved: Json, refusals: Refusal[]): void {
   }
 }
 
+/**
+ * The paths a service mounts a volume, a host folder or a tmpfs at, normalised as the engine does.
+ * Compose cleans a volume's target but leaves a short-form tmpfs as written, so `//knowledge`,
+ * `/./knowledge/notes` and `/x/../knowledge` are each in the knowledge path.
+ */
+function mountTargets(service: Json): string[] {
+  const targets: string[] = [];
+  for (const volume of Array.isArray(service.volumes) ? service.volumes : []) if (isObject(volume) && typeof volume.target === "string") targets.push(volume.target);
+  const tmpfs = Array.isArray(service.tmpfs) ? service.tmpfs : typeof service.tmpfs === "string" ? [service.tmpfs] : [];
+  for (const entry of tmpfs) targets.push(String(entry).split(":")[0]!);
+  return targets.map((target) => {
+    const clean = posix.normalize(target);
+    return clean.length > 1 ? clean.replace(/\/+$/, "") : clean;
+  });
+}
+
+/** What keeps an app's file from getting knowledge bases at the mounts its kit lists. */
+function checkKnowledge(knowledge: KnowledgeSpec, services: Json, refusals: Refusal[]): void {
+  for (const { service, path } of knowledge.mounts) {
+    // Your Space's own services in an app are added after this check, so a kit can't list one.
+    if ([EGRESS_SERVICE, PUBLISH_SERVICE, DNS_SERVICE].includes(service)) {
+      refusals.push({ service, setting: "knowledge", reason: `${service} is one of Your Space's own services in the app, so it can't get knowledge bases.` });
+      continue;
+    }
+    const found = services[service];
+    if (!isObject(found)) {
+      refusals.push({ service, setting: "knowledge", reason: `The kit gives knowledge bases to the service ${service}, which the app's file doesn't have.` });
+      continue;
+    }
+    // The knowledge path is Your Space's, so a knowledge base's folder is never hidden or taken.
+    for (const target of mountTargets(found)) {
+      if (within(target, path)) {
+        refusals.push({ service, setting: "volumes", reason: `The file mounts ${target} in the service's knowledge path, ${path}, where Your Space mounts the knowledge bases the owner gives the app.` });
+      }
+    }
+    // A knowledge base's folder can land on one of the files Docker mounts, as /etc and hosts do.
+    for (const name of knowledge.bases) {
+      const target = `${path}/${name}`;
+      if (reservedPath(target)) {
+        refusals.push({ service, setting: "knowledge", reason: `The knowledge base ${name} would be mounted at ${target}, where Docker mounts a file of its own, so the app can't be given it.` });
+      }
+    }
+  }
+}
+
 function dependsOn(service: Json): string[] {
   if (isObject(service.depends_on)) return Object.keys(service.depends_on);
   if (Array.isArray(service.depends_on)) return service.depends_on.map(String);
@@ -549,6 +632,8 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
   if (spec.publish?.frame && spec.interface && caddy && !caddy.origin) {
     refusals.push({ service: "", setting: "publish", reason: "Your Space's Caddy has no origin set, so the app can't be shown inside Your Space. Turn that off for it." });
   }
+  const knowledge = spec.knowledge ?? null;
+  if (knowledge) checkKnowledge(knowledge, services, refusals);
 
   const summaries: ServiceSummary[] = Object.entries(services)
     .filter(([, s]) => isObject(s))
@@ -685,6 +770,25 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
   const volumes = isObject(resolved.volumes) ? resolved.volumes : {};
   const outVolumes: Json = {};
   for (const name of Object.keys(volumes)) outVolumes[name] = { labels: labels };
+
+  if (knowledge && knowledge.bases.length > 0) {
+    // A knowledge base is the one shared volume an app mounts (decision 2026-11-25). Compose uses
+    // each as it is and never removes it, because it is external. `nocopy` keeps an image's files at
+    // the folder from being copied into an empty knowledge base.
+    for (const { service, path } of knowledge.mounts) {
+      const out = outServices[service];
+      if (!isObject(out)) continue;
+      const mounts = knowledge.bases.map((name) => ({
+        type: "volume",
+        source: knowledgeVolume(spec.installation, name),
+        target: `${path}/${name}`,
+        volume: { nocopy: true },
+      }));
+      out.volumes = [...(Array.isArray(out.volumes) ? out.volumes : []), ...mounts];
+      for (const mount of mounts) outVolumes[mount.source] = { external: true, name: mount.source };
+      adaptations.push({ service, kind: "added", detail: `Added the knowledge bases you gave the app. They are at ${mounts.map((m) => m.target).join(", ")}.` });
+    }
+  }
 
   const adapted: Json = {
     name: spec.project,

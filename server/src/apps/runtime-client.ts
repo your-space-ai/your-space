@@ -39,6 +39,11 @@ export interface AppSpec {
    * pulls. The runtime manager sends it as X-Registry-Auth on those lookups and pulls alone.
    */
   registryCredentials?: RegistryCredential[];
+  /**
+   * The services that get the app's knowledge bases, each with its path, and the knowledge bases the
+   * owner gave it, by name (journey 014). The runtime manager mounts each at `<path>/<name>`.
+   */
+  knowledge?: { mounts: { service: string; path: string }[]; bases: string[] } | null;
 }
 
 /** A registry credential (journey 015): `secret` signs `username` in to `registry` for `images`. */
@@ -75,6 +80,8 @@ export interface CheckAnswer {
 
 export interface ServiceState {
   name: string;
+  /** The knowledge bases the service's container mounts, by name (journey 014). Absent when it mounts none. */
+  knowledge?: string[];
   role: "app" | "egress" | "publish" | "dns";
   state: string;
   health?: string;

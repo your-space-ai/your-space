@@ -1,8 +1,8 @@
 // Knowledge bases (journey 014): named folders of files that belong to Your Space, not to any app,
 // kept in volumes the runtime manager makes. The owner creates them on the Knowledge page.
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
-import { knowledgeBase } from "../db/schema.ts";
+import { app, appKnowledgeBase, knowledgeBase } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { RuntimeError } from "./runtime-client.ts";
 import { AppError, type AppsService } from "./service.ts";
@@ -39,9 +39,24 @@ export class KnowledgeBases {
     return this.apps.db;
   }
 
+  /** The installed apps given each knowledge base. A removed app has none. */
+  private async users(ids: string[]): Promise<Map<string, { name: string; title: string }[]>> {
+    const users = new Map<string, { name: string; title: string }[]>();
+    if (ids.length === 0) return users;
+    const rows = await this.db
+      .select({ knowledgeBaseId: appKnowledgeBase.knowledgeBaseId, name: app.name, title: app.title })
+      .from(appKnowledgeBase)
+      .innerJoin(app, eq(appKnowledgeBase.appId, app.id))
+      .where(and(inArray(appKnowledgeBase.knowledgeBaseId, ids), ne(app.state, "removed")))
+      .orderBy(asc(app.title));
+    for (const row of rows) users.set(row.knowledgeBaseId, [...(users.get(row.knowledgeBaseId) ?? []), { name: row.name, title: row.title }]);
+    return users;
+  }
+
   async list() {
     const rows = await this.db.select().from(knowledgeBase).orderBy(asc(knowledgeBase.title), asc(knowledgeBase.name));
-    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt })) };
+    const users = await this.users(rows.map((r) => r.id));
+    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, apps: users.get(r.id) ?? [] })) };
   }
 
   /**

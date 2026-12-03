@@ -70,7 +70,9 @@ export type EventType =
   | "app.publish_changed"
   | "app.removed"
   | "app.data_deleted"
-  | "knowledge.created";
+  | "knowledge.created"
+  | "knowledge.granted"
+  | "knowledge.revoked";
 
 // Apps (journey 002, data-model.md).
 
@@ -100,6 +102,11 @@ export interface Kit {
   outbound?: string[];
   /** Memory in bytes, parsed from the kit's 512M or 1G. */
   limits?: Record<string, { memory?: number; cpus?: number }>;
+  /**
+   * The app asks for knowledge bases (journey 014). Each listed service gets every knowledge base the
+   * owner gives the app, at `<path>/<name>`. The kit's one-line form is stored as its interface service.
+   */
+  knowledge?: { mounts: { service: string; path: string }[] };
 }
 
 /** Where a variable in a kit's `env` gets its value. */
@@ -427,3 +434,21 @@ export const eventKnowledgeBase = pgTable("event_knowledge_base", {
   knowledgeBaseId: uuid("knowledge_base_id").references(() => knowledgeBase.id, { onDelete: "set null" }),
   name: text("name").notNull(),
 });
+
+/** A knowledge base the owner gave an app. Removing the app, or deleting the knowledge base, ends it. */
+export const appKnowledgeBase = pgTable(
+  "app_knowledge_base",
+  {
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => app.id, { onDelete: "cascade" }),
+    knowledgeBaseId: uuid("knowledge_base_id")
+      .notNull()
+      .references(() => knowledgeBase.id, { onDelete: "cascade" }),
+    grantedBy: uuid("granted_by")
+      .notNull()
+      .references(() => actor.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.knowledgeBaseId] })],
+);

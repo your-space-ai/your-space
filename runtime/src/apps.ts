@@ -13,6 +13,8 @@ import {
   imageRef,
   KNOWLEDGE_NAME,
   KNOWLEDGE_PREFIX,
+  MAX_KNOWLEDGE_SERVICES,
+  validKnowledgePath,
   knowledgeLabels,
   knowledgeVolume,
   LOOKUP_NETWORK,
@@ -80,6 +82,7 @@ export function validateSpec(body: unknown): AppSpec {
   }
   if (spec.placeholders !== undefined && typeof spec.placeholders !== "boolean") throw new SpecError("Whether the check uses placeholders must be true or false.");
   if (spec.registryCredentials !== undefined) validateCredentials(spec.registryCredentials);
+  if (spec.knowledge !== undefined && spec.knowledge !== null) validateKnowledge(spec.knowledge);
   return { ...spec, installation: INSTALLATION, env } as AppSpec;
 }
 
@@ -108,6 +111,28 @@ function validateCredentials(credentials: unknown): void {
     });
   // Never repeats what it was given: a credential holds a secret.
   if (!valid) throw new SpecError("Each registry credential needs a registry, a user name, a secret and the images it is for.");
+}
+
+/** The most knowledge bases one app can be given. */
+const MAX_KNOWLEDGE_BASES = 100;
+
+/** The services that get an app's knowledge bases, each with its path, and the knowledge bases, each named once. */
+function validateKnowledge(knowledge: unknown): void {
+  const { mounts, bases } = (typeof knowledge === "object" && knowledge !== null ? knowledge : {}) as { mounts?: unknown; bases?: unknown };
+  const valid =
+    Array.isArray(mounts) &&
+    mounts.length >= 1 &&
+    mounts.length <= MAX_KNOWLEDGE_SERVICES &&
+    mounts.every((mount) => {
+      const { service, path } = (typeof mount === "object" && mount !== null ? mount : {}) as { service?: unknown; path?: unknown };
+      return typeof service === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(service) && typeof path === "string" && validKnowledgePath(path);
+    });
+  if (!valid) throw new SpecError(`Knowledge needs 1 to ${MAX_KNOWLEDGE_SERVICES} services, each with an absolute folder other than /, like /knowledge.`);
+  if (new Set((mounts as { service: string }[]).map((mount) => mount.service)).size !== (mounts as unknown[]).length) throw new SpecError("Each service can be listed for knowledge once.");
+  if (!Array.isArray(bases) || bases.length > MAX_KNOWLEDGE_BASES || bases.some((name) => typeof name !== "string" || !KNOWLEDGE_NAME.test(name))) {
+    throw new SpecError("Knowledge bases must be a list of their names.");
+  }
+  if (new Set(bases).size !== bases.length) throw new SpecError("Each knowledge base can be given to an app once.");
 }
 
 /** A knowledge base's name, as the server sends it. Only a string passes, never a value that reads as one. */
@@ -333,6 +358,10 @@ export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   if (!adapted) {
     const signIn = answer.images.filter((i) => i.signIn).map((i) => `${i.ref}: its registry asks for a sign-in, as for a private image.`);
     throw new SpecError([...answer.refusals.map((r) => `${r.service ? `${r.service}: ` : ""}${r.reason}`), ...signIn].join(" "));
+  }
+  // Compose mounts a knowledge base by its volume's name, so each must be this installation's own.
+  for (const name of spec.knowledge?.bases ?? []) {
+    if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine, so ${spec.app} can't mount it. Take it away from the app on its page.`, 409);
   }
   // The app's lookup network needs its range before the file can be written (journey 020).
   const own = Object.keys(adapted.services as object).filter((name) => name !== EGRESS_SERVICE && name !== PUBLISH_SERVICE);
@@ -864,8 +893,13 @@ export function ownRole(labels: Record<string, string>): ServiceState["role"] {
   return role;
 }
 
+/** What the name of each of this installation's knowledge base volumes starts with. */
+const OWN_KNOWLEDGE = `${KNOWLEDGE_PREFIX}${INSTALLATION}.`;
+
 export interface ServiceState {
   name: string;
+  /** The knowledge bases the service's container mounts, by name. Absent when it mounts none. */
+  knowledge?: string[];
   role: "app" | "egress" | "publish" | "dns";
   state: string;
   health?: string;
@@ -920,6 +954,13 @@ export async function listApps(): Promise<{ project: string; app: string; servic
       role: ownRole(c.Labels),
       state: c.State,
     };
+    // The knowledge bases this container mounts, running or not, by name (journey 014). The server
+    // compares them with what the owner gave the app.
+    const knowledge = (c.Mounts ?? [])
+      .filter((mount) => mount.Type === "volume" && mount.Name?.startsWith(OWN_KNOWLEDGE))
+      .map((mount) => mount.Name!.slice(OWN_KNOWLEDGE.length))
+      .sort();
+    if (knowledge.length) service.knowledge = knowledge;
     const health = /\((healthy|unhealthy|health: starting)\)/.exec(c.Status)?.[1];
     if (health) service.health = health.replace("health: ", "");
     if (service.role === "publish" && caddy) {
