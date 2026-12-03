@@ -2,14 +2,14 @@
 // ID and secret, signs in, and sees which Google account is connected. One sign-in serves every
 // knowledge base.
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../apps-api.ts";
 import { MoreDetail } from "./MoreDetail.tsx";
 
 interface GoogleStatus {
   redirectUri: string;
   clientId: string | null;
-  state: "not_set_up" | "signed_out" | "connected";
+  state: "not_set_up" | "signed_out" | "connected" | "unreadable";
   account: { email: string; name: string | null } | null;
 }
 
@@ -60,6 +60,13 @@ export function GoogleDriveConnection() {
   const [clientSecret, setClientSecret] = useState("");
   const [editing, setEditing] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["google-drive"] });
+  // The sign-in finishes in another window while this page stays visible, so the page looks again
+  // when its window gets the focus back. The query library looks again only when the page was hidden.
+  useEffect(() => {
+    const onFocus = () => void queryClient.invalidateQueries({ queryKey: ["google-drive"] });
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [queryClient]);
   const save = useMutation({
     mutationFn: () => api("PUT", "/api/google-drive", { clientId: clientId.trim(), clientSecret: clientSecret.trim() }),
     onSuccess: async () => {
@@ -74,7 +81,7 @@ export function GoogleDriveConnection() {
   // A sign-in started in a browser ends on this page, with how it went in the address.
   const outcome = OUTCOME[new URLSearchParams(window.location.search).get("google") ?? ""];
   const status = google.data;
-  const showForm = status ? status.state === "not_set_up" || editing : false;
+  const showForm = status ? status.state === "not_set_up" || status.state === "unreadable" || editing : false;
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate();
@@ -106,6 +113,11 @@ export function GoogleDriveConnection() {
         </p>
       ) : null}
       {status?.state === "signed_out" && !editing ? <p>Your Google client is saved. Sign in to connect your Drive.</p> : null}
+      {status?.state === "unreadable" ? (
+        <p className="notice error" role="status">
+          {OUTCOME.unreadable}
+        </p>
+      ) : null}
       {showForm && status ? (
         <form onSubmit={onSubmit}>
           <p>
@@ -137,7 +149,7 @@ export function GoogleDriveConnection() {
           </div>
         </form>
       ) : null}
-      {status && status.state !== "not_set_up" && !editing ? (
+      {status && status.state !== "not_set_up" && status.state !== "unreadable" && !editing ? (
         <div className="actions">
           <button type="button" onClick={() => signIn.mutate()} disabled={signIn.isPending}>
             {status.state === "connected" ? "Sign in again" : "Sign in with Google"}

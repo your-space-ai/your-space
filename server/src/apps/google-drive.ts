@@ -6,7 +6,7 @@
 // keeps the rest: the single-use state with its kind, the redirect address for each setup, and the
 // secret and token, encrypted with the data key.
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import { recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
@@ -78,6 +78,11 @@ export class SignIns {
     return state;
   }
 
+  /** Ends every sign-in under way, as when the client they were started for is saved again or forgotten. */
+  clear(): void {
+    this.pending.clear();
+  }
+
   /** The kind of the sign-in a state names, without using it up. Nothing in Google's answer chooses the kind. */
   kindOf(state: string, now = Date.now()): SignInKind | undefined {
     const entry = this.pending.get(state);
@@ -117,8 +122,20 @@ export class GoogleDrive {
     this.redirect = redirectUri(config.publicUrl);
   }
 
+  /** The one connection. Only the row the unique column allows a save to write is ever read. */
   private async connection() {
-    return (await this.db.select().from(googleConnection).limit(1))[0];
+    return (await this.db.select().from(googleConnection).where(eq(googleConnection.single, true)).limit(1))[0];
+  }
+
+  /** Whether the saved secret, and the token when there is one, can be read with the data key. */
+  private readable(row: { clientSecret: string; token: string | null }): boolean {
+    try {
+      decrypt(this.config.dataKey, row.clientSecret);
+      if (row.token) decrypt(this.config.dataKey, row.token);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private client(clientId: string, clientSecret: string): OAuth2Client {
@@ -133,12 +150,16 @@ export class GoogleDrive {
   /** What the Knowledge page shows. It never holds the secret or the token. */
   async status() {
     const row = await this.connection();
+    // After the data key was lost and replaced, the saved secret and token can't be read. The page
+    // then says so and asks for the client again, and doesn't show an account as connected.
+    const unreadable = row ? !this.readable(row) : false;
+    const connected = Boolean(row?.token) && !unreadable;
     return {
       redirectUri: this.redirect,
       clientId: row?.clientId ?? null,
-      state: !row ? ("not_set_up" as const) : row.token ? ("connected" as const) : ("signed_out" as const),
-      account: row?.token && row.accountEmail ? { email: row.accountEmail, name: row.accountName } : null,
-      connectedAt: row?.connectedAt ?? null,
+      state: !row ? ("not_set_up" as const) : unreadable ? ("unreadable" as const) : connected ? ("connected" as const) : ("signed_out" as const),
+      account: connected && row?.accountEmail ? { email: row.accountEmail, name: row.accountName } : null,
+      connectedAt: connected ? (row?.connectedAt ?? null) : null,
     };
   }
 
@@ -157,6 +178,8 @@ export class GoogleDrive {
       await tx.insert(googleConnection).values({ ...signedOut, createdBy: actorId }).onConflictDoUpdate({ target: googleConnection.single, set: signedOut });
       await recordEvent(tx, "google.client_saved", actorId, null);
     });
+    // A sign-in under way was started for the client as it was, so it ends here.
+    this.signIns.clear();
     log("info", "google.client_saved", {});
     return this.status();
   }
@@ -167,6 +190,7 @@ export class GoogleDrive {
       const removed = await tx.delete(googleConnection).returning({ id: googleConnection.id });
       if (removed.length) await recordEvent(tx, "google.removed", actorId, null);
     });
+    this.signIns.clear();
     log("info", "google.removed", {});
   }
 
@@ -237,13 +261,19 @@ export class GoogleDrive {
       log("warn", "google.sign_in_refused", { reason: typeof reason === "string" ? reason.slice(0, 60) : "unknown" });
       return "refused";
     }
-    await this.db.transaction(async (tx) => {
-      await tx
+    // The token is kept only for the client it was signed in with. A client saved or forgotten during
+    // the exchange leaves no row that matches, and then nothing is saved or recorded.
+    const saved = await this.db.transaction(async (tx) => {
+      const updated = await tx
         .update(googleConnection)
         .set({ token: encrypt(this.config.dataKey, token), accountEmail: account.email || null, accountName: account.name, connectedAt: new Date(), updatedAt: new Date() })
-        .where(eq(googleConnection.id, row.id));
+        .where(and(eq(googleConnection.id, row.id), eq(googleConnection.clientId, row.clientId), eq(googleConnection.clientSecret, row.clientSecret)))
+        .returning({ id: googleConnection.id });
+      if (updated.length === 0) return false;
       await recordEvent(tx, "google.connected", pending.actorId, null);
+      return true;
     });
+    if (!saved) return "expired";
     log("info", "google.connected", { kind: pending.kind });
     return "connected";
   }

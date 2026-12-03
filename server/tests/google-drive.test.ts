@@ -196,10 +196,32 @@ describe("a sign-in started in a browser", () => {
     expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=refused");
   });
 
-  it("is void once the client is saved again or forgotten", async () => {
-    const { back } = await start();
+  it("is void once the client is saved again or forgotten, also with the same client ID", async () => {
+    const other = await start();
     expect((await send("/api/google-drive", { clientId: "another-client.apps.googleusercontent.com", clientSecret: CLIENT_SECRET }, "PUT")).status).toBe(200);
-    expect((await api(back, { redirect: "manual" })).headers.get("location")).toContain("google=expired");
+    expect((await api(other.back, { redirect: "manual" })).headers.get("location")).toContain("google=expired");
+    await saveClient();
+    const same = await start();
+    await saveClient();
+    expect((await api(same.back, { redirect: "manual" })).headers.get("location")).toContain("google=expired");
+    const forgotten = await start();
+    expect((await send("/api/google-drive", {}, "DELETE")).status).toBe(204);
+    await saveClient();
+    expect((await api(forgotten.back, { redirect: "manual" })).headers.get("location")).toContain("google=expired");
+    expect(tokenRequests).toHaveLength(0);
+    expect(await events("google.connected")).toEqual([]);
+  });
+
+  it("shows that the saved client can't be read after the data key was replaced without the old one", async () => {
+    await api((await start()).back, { redirect: "manual" });
+    expect((await status()).state).toBe("connected");
+    // The secret and the token as another data key encrypted them.
+    const { encrypt } = await import("../src/apps/settings.ts");
+    await t.db.update(googleConnection).set({ clientSecret: encrypt("o".repeat(43), CLIENT_SECRET), token: encrypt("o".repeat(43), "{}") });
+    expect(await status()).toMatchObject({ state: "unreadable", account: null });
+    // Saving the client again makes it usable.
+    await saveClient();
+    expect((await status()).state).toBe("signed_out");
   });
 });
 
