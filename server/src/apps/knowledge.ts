@@ -107,6 +107,7 @@ export class KnowledgeBases {
       const involved = ids.length ? await this.db.select().from(app).where(and(ne(app.state, "removed"), inArray(app.id, ids))).orderBy(asc(app.title)) : [];
       const busy = involved.filter((target) => this.apps.isBusy(target.id));
       if (busy.length) throw new AppError(409, "busy", `${busy.map((target) => target.title).join(", ")} ${busy.length === 1 ? "is" : "are"} busy with another change. Try again when it finishes.`);
+      const started = new Date();
       for (const target of involved) {
         const grant = grants.find((held) => held.appId === target.id);
         let removed = false;
@@ -121,7 +122,8 @@ export class KnowledgeBases {
           throw new AppError(409, "in_use", `${target.title} couldn't let go of ${row.title}, so nothing was deleted and ${target.title} keeps it. ${failure}`);
         }
         // A running app's apply records what it took away. An app that wasn't running had no apply.
-        if (grant && !(await this.revokedSince(target.id, row.id, grant.createdAt))) {
+        // The same goes for an app that only mounted it, as after a change that couldn't be applied.
+        if ((grant || mounting.includes(target.name)) && !(await this.revokedSince(target.id, row.id, grant?.createdAt ?? started))) {
           await recordEvent(this.db, "knowledge.revoked", actorId, null, target.id, { id: row.id, name });
         }
       }

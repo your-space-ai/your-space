@@ -889,7 +889,12 @@ export class AppsService {
       if (row.desired === "running" && running) {
         // The grant is removed in the transaction that records the job, once the job holds the app,
         // so a change the owner saves on the app's page meanwhile is never undone by this one.
-        const { jobId, done } = await this.startJob(row.id, "apply", actorId, removeGrant);
+        const { jobId, done } = await this.startJob(row.id, "apply", actorId, async (tx) => {
+          // The app may have been removed since this request read it, and a removed app is never applied.
+          const [current] = await tx.select({ desired: app.desired, state: app.state }).from(app).where(eq(app.id, row.id));
+          if (!current || current.desired !== "running" || current.state === "removed") throw new AppError(409, "busy", "It changed just now. Try again.");
+          await removeGrant(tx);
+        });
         await done;
         const [job] = await this.db.select({ state: installJob.state, error: installJob.error }).from(installJob).where(eq(installJob.id, jobId));
         if (job?.state !== "succeeded") return job?.error ?? "It couldn't be restarted.";

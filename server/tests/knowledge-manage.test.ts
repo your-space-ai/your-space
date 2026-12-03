@@ -174,6 +174,15 @@ describe("deleting a knowledge base", () => {
     expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
   });
 
+  it("records it for an app that isn't running and only mounted it", async () => {
+    const notes = await install("notes", ["course-notes"]);
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, notes));
+    await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, notes));
+    runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "exited", exitCode: 0, knowledge: ["course-notes"] }]);
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
+  });
+
   it("takes it from an app whose containers still mount it without a grant", async () => {
     const notes = await install("notes", ["course-notes"]);
     // The owner took it away and the apply never ran, so the containers still have the folder.
