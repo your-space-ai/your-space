@@ -27,6 +27,7 @@ textarea { background: var(--panel); color: var(--fg); font: inherit; }
 .nav-symbol { width: 1rem; height: 1rem; display: inline-block; flex: none; position: relative; }
 .nav-home { border: 1.5px solid; border-radius: 3px; background: linear-gradient(to right, transparent 30%, currentColor 30% 41%, transparent 41%); }
 .nav-apps { background: linear-gradient(currentColor,currentColor) left top/42% 42%, linear-gradient(currentColor,currentColor) right top/42% 42%, linear-gradient(currentColor,currentColor) left bottom/42% 42%, linear-gradient(currentColor,currentColor) right bottom/42% 42%; background-repeat: no-repeat; }
+.nav-knowledge { border-bottom: 1.5px solid; background: linear-gradient(currentColor,currentColor) left bottom/22% 100%, linear-gradient(currentColor,currentColor) 50% bottom/22% 72%, linear-gradient(currentColor,currentColor) right bottom/22% 88%; background-repeat: no-repeat; }
 .nav-agents::before, .nav-agents::after { content: ""; position: absolute; border: 1.5px solid; }
 .nav-agents::before { inset: 0 25% 46%; border-radius: 50%; }
 .nav-agents::after { inset: 57% 4% 0; border-radius: 50% 50% 16% 16%; }

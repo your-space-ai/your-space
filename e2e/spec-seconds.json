@@ -7,6 +7,7 @@
     "cli-upgrade.spec.ts": { "chromium": 93, "others": 0 },
     "cli.spec.ts": { "chromium": 305, "others": 0 },
     "github.spec.ts": { "chromium": 15, "others": 15 },
+    "knowledge.spec.ts": { "chromium": 25, "others": 25 },
     "kit-link.spec.ts": { "chromium": 26, "others": 26 },
     "logs.spec.ts": { "chromium": 23, "others": 23 },
     "pane-layouts.spec.ts": { "chromium": 9, "others": 9 },

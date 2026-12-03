@@ -196,7 +196,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
 ### Knowledge bases
 
-- [ ] **Let my apps share a knowledge base (014)** · *Specified, build not started*
+- [ ] **Let my apps share a knowledge base (014)** · *In progress*
 
   **Agreed (2026-11-25), revised (2026-12-02):** [Knowledge bases](architecture/decisions.md#knowledge-bases). Not scheduled for a release yet. The owner reviewed the specification on 2026-12-01 and 2026-12-02, and the build follows its plan. [Knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
 

@@ -73,6 +73,30 @@ type Json = Record<string, unknown>;
 
 export const DEFAULT_MEMORY = 1024 * 1024 * 1024;
 export const DEFAULT_CPUS = 1;
+/**
+ * Every knowledge base's volume name starts with this (journey 014). Compose names an app's volumes
+ * `ys-<app>_<key>`, and a Compose project's name has no dot, so no volume Compose makes for an app
+ * can have this name. An app's file can't name one either (`checkTopLevel`, `checkVolumes`).
+ */
+export const KNOWLEDGE_PREFIX = "ys-knowledge.";
+/** A knowledge base's name, which is also its folder in the apps given it. */
+export const KNOWLEDGE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+
+/** The volume that holds a knowledge base of this installation. */
+export function knowledgeVolume(installation: string, name: string): string {
+  return `${KNOWLEDGE_PREFIX}${installation}.${name}`;
+}
+
+/**
+ * A knowledge base volume's labels. They name Your Space's installation and the knowledge base, never
+ * an app or a Compose project, so nothing that finds an app's volumes finds it.
+ */
+export function knowledgeLabels(installation: string, name: string): Record<string, string> {
+  return { "ai.your-space.installation": installation, "ai.your-space.role": "knowledge", "ai.your-space.knowledge": name };
+}
+
+const KNOWLEDGE_ONLY = "Only Your Space mounts knowledge bases, in the apps the owner gives them to.";
+
 export const EGRESS_SERVICE = "ys-egress";
 export const EGRESS_PORT = 3128;
 export const EGRESS_IMAGE = "ubuntu/squid";
@@ -302,6 +326,10 @@ function checkVolumes(service: string, volumes: unknown, refusals: Refusal[]): v
   for (const volume of volumes) {
     if (!isObject(volume)) continue;
     const type = volume.type;
+    if (type === "volume" && String(volume.source ?? "").startsWith(KNOWLEDGE_PREFIX)) {
+      refusals.push({ service, setting: "volumes", reason: `Volume ${String(volume.source)} is a knowledge base's. ${KNOWLEDGE_ONLY}` });
+      continue;
+    }
     if (type === "volume" || type === "tmpfs") continue;
     if (type === "bind") {
       refusals.push({ service, setting: "volumes", reason: `Host folder ${String(volume.source)} can't be mounted; apps keep data in named volumes.` });
@@ -362,6 +390,11 @@ function checkService(name: string, service: Json, refusals: Refusal[], adaptati
 function checkTopLevel(resolved: Json, refusals: Refusal[]): void {
   const volumes = isObject(resolved.volumes) ? resolved.volumes : {};
   for (const [name, volume] of Object.entries(volumes)) {
+    // Your Space's own knowledge base volumes are named this way, so an app's file can't claim one.
+    if (name.startsWith(KNOWLEDGE_PREFIX) || (isObject(volume) && String(volume.name ?? "").startsWith(KNOWLEDGE_PREFIX))) {
+      refusals.push({ service: "", setting: `volumes.${name}`, reason: `The volume names a knowledge base's. ${KNOWLEDGE_ONLY}` });
+      continue;
+    }
     if (!isObject(volume)) continue;
     if (volume.external) refusals.push({ service: "", setting: `volumes.${name}`, reason: "External volumes belong to something else on the machine." });
     if (volume.driver && volume.driver !== "local") refusals.push({ service: "", setting: `volumes.${name}`, reason: `Volume driver ${String(volume.driver)} isn't supported.` });

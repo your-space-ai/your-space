@@ -8,6 +8,7 @@ import type { Db } from "../db/client.ts";
 import { member } from "../db/auth-schema.ts";
 import { installation } from "../db/schema.ts";
 import { safeReturn, type Handoffs } from "./gate.ts";
+import { KnowledgeBases } from "./knowledge.ts";
 import { AppError, type AppsService } from "./service.ts";
 
 interface Owner {
@@ -46,6 +47,7 @@ type Handler = (req: Request, res: Response, owner: Owner) => Promise<void>;
 export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Handoffs): Router {
   const router = Router();
   const publicOrigin = new URL(apps.config.publicUrl).origin;
+  const knowledge = new KnowledgeBases(apps);
 
   const owner = (handler: Handler) => async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
@@ -156,6 +158,16 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
     }),
   );
   router.get("/jobs/:id", owner(async (req, res) => void res.json(await apps.job(String(req.params.id)))));
+
+  // Knowledge bases (journey 014) are Your Space's own folders of files.
+  router.get("/knowledge", owner(async (_req, res) => void res.json(await knowledge.list())));
+  router.post(
+    "/knowledge",
+    owner(async (req, res, who) => {
+      const { name: kb, title } = body(req);
+      res.status(201).json(await knowledge.create({ name: kb, title }, who.actorId));
+    }),
+  );
   router.get("/engine", owner(async (_req, res) => void res.json(await apps.engine())));
 
   // Opening an app: a one-time code takes the owner's signed-in session to the app's own origin,
