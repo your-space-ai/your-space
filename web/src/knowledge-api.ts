@@ -8,12 +8,26 @@ export interface KnowledgeBase {
   createdAt: string;
   /** The installed apps given it. */
   apps: { name: string; title: string }[];
+  /** Its sync with a Google Drive folder, when it has one. */
+  sync: KnowledgeSync | null;
+}
+
+export interface KnowledgeSync {
+  folderId: string;
+  running: boolean;
+  lastSyncedAt: string | null;
+  lastRunAt: string | null;
+  result: "synced" | "failed" | null;
+  /** rclone's own message for a sync that failed. */
+  message: string | null;
 }
 
 export const knowledgeQuery = queryOptions({
   queryKey: ["knowledge"],
   queryFn: () => api<{ knowledgeBases: KnowledgeBase[] }>("GET", "/api/knowledge"),
   retry: false,
+  // A sync runs in the background, so the page looks again while any knowledge base syncs.
+  refetchInterval: (query) => (query.state.data?.knowledgeBases.some((base) => base.sync) ? 5_000 : false),
 });
 
 /** A name typed for a knowledge base, as its folder will be, in lower case with dashes for spaces. */

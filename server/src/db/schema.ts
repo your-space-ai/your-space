@@ -75,6 +75,10 @@ export type EventType =
   | "google.removed"
   | "knowledge.created"
   | "knowledge.retitled"
+  | "knowledge.connected"
+  | "knowledge.disconnected"
+  | "knowledge.sync_requested"
+  | "knowledge.resync_requested"
   | "knowledge.deleted"
   | "knowledge.granted"
   | "knowledge.revoked";
@@ -479,4 +483,30 @@ export const googleConnection = pgTable("google_connection", {
     .references(() => actor.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A knowledge base's sync with a Drive folder (journey 014). What a sync copies or deletes is rclone's
+ * own business, so this holds only what Your Space needs to run rclone and to show the last result.
+ */
+export const knowledgeSync = pgTable("knowledge_sync", {
+  knowledgeBaseId: uuid("knowledge_base_id")
+    .primaryKey()
+    .references(() => knowledgeBase.id, { onDelete: "cascade" }),
+  folderId: text("folder_id").notNull(),
+  connectedBy: uuid("connected_by")
+    .notNull()
+    .references(() => actor.id, { onDelete: "restrict" }),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+  /** The next run is a resync. Set for the first run, which bisync requires, and by the owner's Resync. */
+  resync: boolean("resync").notNull().default(true),
+  /** A run was asked for and hasn't started yet. */
+  requested: boolean("requested").notNull().default(true),
+  /** rclone's job for the run under way, which the server follows until it ends. */
+  jobId: integer("job_id"),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  result: text("result"),
+  /** rclone's own message for a failed run. It can name files, and is shown to the owner only. */
+  message: text("message"),
 });

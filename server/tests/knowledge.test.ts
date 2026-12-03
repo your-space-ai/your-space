@@ -83,7 +83,7 @@ describe("knowledge bases", () => {
       { name: "course-notes", title: "Course notes" },
       { name: "recipes", title: "recipes" },
     ]);
-    expect(Object.keys(list.knowledgeBases[0]!).sort()).toEqual(["apps", "createdAt", "name", "title"]);
+    expect(Object.keys(list.knowledgeBases[0]!).sort()).toEqual(["apps", "createdAt", "name", "sync", "title"]);
   });
 
   it("refuses a name that isn't a folder's, or one that exists, before making anything", async () => {

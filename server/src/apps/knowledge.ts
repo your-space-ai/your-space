@@ -4,6 +4,7 @@ import { and, asc, eq, gte, inArray, ne } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import { app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../db/schema.ts";
 import { log } from "../log.ts";
+import type { KnowledgeSync } from "./knowledge-sync.ts";
 import { RuntimeError } from "./runtime-client.ts";
 import { AppError, type AppsService } from "./service.ts";
 
@@ -28,6 +29,8 @@ function refused(error: unknown): never {
 
 export class KnowledgeBases {
   readonly apps: AppsService;
+  /** The sync, when there is one. A synced knowledge base is disconnected before it is deleted. */
+  sync: KnowledgeSync | undefined;
   /** Names being created or deleted right now. The storage changes apart from the record, so the record can't guard it. */
   private readonly creating = new Set<string>();
 
@@ -56,7 +59,8 @@ export class KnowledgeBases {
   async list() {
     const rows = await this.db.select().from(knowledgeBase).orderBy(asc(knowledgeBase.title), asc(knowledgeBase.name));
     const users = await this.users(rows.map((r) => r.id));
-    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, apps: users.get(r.id) ?? [] })) };
+    const syncs = (await this.sync?.statuses()) ?? new Map();
+    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, apps: users.get(r.id) ?? [], sync: syncs.get(r.name) ?? null })) };
   }
 
   private async rowOf(name: string) {
@@ -127,6 +131,8 @@ export class KnowledgeBases {
           await recordEvent(this.db, "knowledge.revoked", actorId, null, target.id, { id: row.id, name });
         }
       }
+      // Its sync container mounts the volume too, so the sync ends first. The Drive folder is left as it is.
+      await this.sync?.disconnect(name, actorId);
       await this.apps.runtime.deleteKnowledge(name).catch(refused);
       await this.db.transaction(async (tx) => {
         await recordEvent(tx, "knowledge.deleted", actorId, null, null, { id: row.id, name });

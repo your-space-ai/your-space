@@ -9,7 +9,9 @@ import { member } from "../db/auth-schema.ts";
 import { installation } from "../db/schema.ts";
 import { safeReturn, type Handoffs } from "./gate.ts";
 import { GoogleDrive, type SignInOutcome } from "./google-drive.ts";
+import { KnowledgeSync } from "./knowledge-sync.ts";
 import { KnowledgeBases } from "./knowledge.ts";
+import { socketRcs } from "./rclone.ts";
 import { AppError, type AppsService } from "./service.ts";
 
 interface Owner {
@@ -69,6 +71,13 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   const publicOrigin = new URL(apps.config.publicUrl).origin;
   const knowledge = new KnowledgeBases(apps);
   const google = new GoogleDrive(db, apps.config, apps.config.google);
+  // About once a minute for each synced knowledge base. The browser tests' Compose file shortens it.
+  const interval = apps.config.syncIntervalMs ?? (Number(process.env.YS_E2E_SYNC_INTERVAL_S) > 0 ? Number(process.env.YS_E2E_SYNC_INTERVAL_S) * 1000 : 60_000);
+  const sync = new KnowledgeSync(apps, google, apps.config.rclone ?? socketRcs(), interval);
+  apps.sync = sync;
+  knowledge.sync = sync;
+  google.synced = () => sync.count();
+  google.onSignIn = () => sync.forgetRemotes();
 
   const owner = (handler: Handler) => async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
@@ -197,6 +206,15 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
       res.status(201).json(await knowledge.create({ name: kb, title }, who.actorId));
     }),
   );
+  // A knowledge base's sync with a Drive folder. What a sync does is rclone's own behaviour.
+  const done = (work: (req: Request, who: Owner) => Promise<void>) =>
+    owner(async (req, res, who) => {
+      await work(req, who);
+      res.status(204).end();
+    });
+  router.put("/knowledge/:name/sync", done((req, who) => sync.connect(name(req), body(req).folder, who.actorId)));
+  router.delete("/knowledge/:name/sync", done((req, who) => sync.disconnect(name(req), who.actorId)));
+  router.post("/knowledge/:name/sync", done((req, who) => sync.request(name(req), body(req).resync === true, who.actorId)));
   router.patch("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.retitle(name(req), body(req).title, who.actorId))));
   router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, who.actorId))));
 
