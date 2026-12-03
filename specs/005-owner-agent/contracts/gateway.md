@@ -75,8 +75,8 @@ Owner activity samples the first denied call per agent per minute and keeps the 
 
 ## To be built
 
-Journey 018's decisions 15 to 22 change this contract further. Until each part is built, the sections above describe what the gateway does.
+Journey 018's decisions 15 to 23 change this contract further. Until each part is built, the sections above describe what the gateway does.
 
-- **Asking first.** Two more values of `writes` hold a write for the owner, every write or only a `DELETE`. A write that asks is `pending` until the owner approves or denies it, and then `rejected`, `expired` or the outcome of the send.
+- **Asking first.** `writes` keeps its two values. The owner keeps approval rules for each agent and installation, each a method or any write and a path pattern, and a write that matches one is held for the owner. Discovery doesn't return the rules. A write that asks is `pending` until the owner approves or denies it, and then `rejected`, `expired` or the outcome of the send.
 - **Records.** The gateway keeps a waiting write's request encrypted until the write is decided or expires, and the response to an approved write encrypted for the owner's set time.
 - **Time limits.** The owner sets how long a write waits and how long an approved write's response is kept.
