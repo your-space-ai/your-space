@@ -10,8 +10,9 @@
 on 2026-11-29 (decisions 13 and 14), with one app key per agent per app and route-based access
 removed. On 2026-11-30 and 2026-12-01 the owner settled how writes are allowed, what a refusal says
 and what Your Space records about a call (decisions 15 to 22). Decision 15 supersedes decisions 4 and
-6. Reads are delivered. Writes, the answers that ask the owner first, and the changes to what is
-recorded are specified here and not yet built. The owner confirmed the last open points of
+6. Reads are delivered, and so are blocking a write under Read only, sending a write under Read and
+write without asking, and refusals that say who stopped a call. The answers that ask the owner first and the changes to what
+is recorded are specified here and not yet built. The owner confirmed the last open points of
 decisions 20 to 22 on 2026-12-02.
 
 **Input**: The owner, on 2026-11-27, after the first live run of journey 017: 017's per-route model
@@ -106,9 +107,10 @@ What journey 017 built (PRs #141–#143), for the record of what decision 14 rem
    query. The gateway checks the path is under the API and well formed, attaches the app's API key
    saved for that agent and app, and checks the response. The CLI command is `your-space agent call
    <installation-id> <METHOD> <path>`; `your-space agent apps` lists what the agent can reach.
-   **Delivered for `GET`.** Not yet built are `POST`, `PATCH`, `PUT` and `DELETE`, with a JSON body of
-   at most 32 KiB on standard input, and `agent apps` showing whether the agent may write to each app.
-4. **Access.** To be built. The owner's answer for the agent and app (decision 15) says whether a
+   **Delivered**, with `POST`, `PATCH`, `PUT` and `DELETE` taking a JSON body of at most 32 KiB on
+   standard input, and `agent apps` showing whether the agent may write to each app.
+4. **Access.** Read only and Read and write without asking are delivered, and the two answers that
+   ask are to be built. The owner's answer for the agent and app (decision 15) says whether a
    write is denied, runs, or waits for the owner. A write that waits is shown to the owner in
    **Agents**, who approves it once or denies it.
 5. **Kit change.** A change to an installed app's kit, source, commit, Compose file or images keeps
@@ -116,7 +118,7 @@ What journey 017 built (PRs #141–#143), for the record of what decision 14 rem
 6. **Route-based access is removed** (decision 14): its tables, endpoints, commands and screens go,
    and nothing is migrated.
 7. **Docs, the fixture kit and the owner's Twenty kit** move to the new format.
-8. **Refusals.** To be built. Every call that Your Space refuses says that Your Space blocked it
+8. **Refusals.** Delivered. Every call that Your Space refuses says that Your Space blocked it
    (decision 17).
 9. **Records.** To be built. Your Space stops keeping the app's reply to a direct call, and the owner
    chooses how long Activity is kept (decisions 18 to 21).
@@ -456,13 +458,14 @@ Delivered with the first deliverable unless marked later.
   results read with the old key are no longer available, and **Agents** says to revoke the old key
   in the app (decision 12). Saving the key already stored changes nothing.
 - **FR-003**: Without a saved key the agent can't see or reach the app. Removing the key, disabling
-  the agent or removing the app withdraws access. To be built. The agent's access to the app is Read
-  only or one of the three Read and write answers (decision 15). It starts at Read only, it stays
+  the agent or removing the app withdraws access. The agent's access to the app is Read
+  only or one of the three Read and write answers (decision 15), of which the two that ask are to
+  be built. It starts at Read only, it stays
   through a replacement of the app's API key and a rotation of the agent's key, and it is cleared
   when the access is removed (decision 16).
 - **FR-004**: An agent's call names an installation, a method, and a path under the kit's `api`, with
-  an optional query. `GET`, with no body, is delivered. Not yet built are `POST`, `PATCH`, `PUT` and `DELETE`,
-  with an optional JSON body of at most 32 KiB that goes to the app as it is. The path is up to 2048 characters of RFC 3986 path characters
+  an optional query. `GET` takes no body. `POST`, `PATCH`, `PUT` and `DELETE`
+  take an optional JSON body of at most 32 KiB that goes to the app as it is. The path is up to 2048 characters of RFC 3986 path characters
   (unreserved, sub-delimiters other than `;`, `:`, `@` and percent-encoded octets) and `/`. A `;`,
   which some apps read as starting path parameters they strip before routing, is refused, so the
   gateway and the app see the same path. Percent-encoding is
@@ -476,11 +479,11 @@ Delivered with the first deliverable unless marked later.
   it encoded again, repeated names kept, and doesn't match it.
 - **FR-005**: The gateway sends the call with that agent's key for that app only. The response is
   passed on unchanged as JSON of at most 256 KiB, and withheld when it contains an app key saved for
-  that app by any agent. To be built. A write the app accepted has succeeded even when its response
+  that app by any agent. A write the app accepted has succeeded even when its response
   is withheld, because the app has already made it, and Your Space sends a write once and retries
   nothing.
-- **FR-006**: To be built. A read runs directly. A write is blocked under Read only and runs
-  directly under Read and write without asking. Under an answer that asks, a matching write waits
+- **FR-006**: A read runs directly. A write is blocked under Read only and runs
+  directly under Read and write without asking. To be built. Under an answer that asks, a matching write waits
   for the owner, who approves or denies that one request in **Agents**. An approval is used once.
   Your Space sends the request itself, after checking again that the agent is enabled and may still
   write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
@@ -500,22 +503,23 @@ Delivered with the first deliverable unless marked later.
   outside what FR-015 keeps. Until FR-015 is built, the reply to a direct call is kept encrypted for
   a day, as today. The app's API keys the owner saves (FR-002) are not part of this rule.
 - **FR-010**: The CLI has `your-space agent apps`, `your-space agent call <installation-id> <METHOD>
-  <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone. Not yet built are
-  `--body-stdin` for a write's body, and `agent apps` showing the agent's access to each app.
+  <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone.
+  `--body-stdin` reads a write's body, and `agent apps` shows the agent's access to each app.
 - **FR-011**: Tests cover a call under and outside the API, malformed paths, each agent's key sent
   alone, replacing and removing a key before and after the handoff, a kit change that keeps the key,
   removal that ends it, the upgrade from a workspace with route-based grants, refusing a kit with
   roles, routes or named credentials, and an app whose stored kit is in the old format, without
-  access and saying why. Not yet built are tests for each requirement from FR-014 on, and for a write
-  blocked under Read only, sent under Read and write, and approved, denied and expired under an
-  answer that asks.
+  access and saying why. Tests also cover a write
+  blocked under Read only and sent under Read and write, and each refusal of FR-014. Not yet built
+  are tests for FR-015 and FR-016, and for a write approved, denied and expired under an answer
+  that asks.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kit and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
   keeping its data, paste a key for the agent and read through `agent call`. Journey 017's live
   write run repeats once writes are delivered.
 
-- **FR-014**: To be built. Every failed call carries a message and says who stopped it. A refusal by
+- **FR-014**: Every failed call carries a message and says who stopped it. A refusal by
   Your Space starts "Your Space blocked this call." and is the same for an app that does not exist,
   an app the agent has no access to, and a write under Read only (decision 17). The CLI prints the
   message and who stopped the call.

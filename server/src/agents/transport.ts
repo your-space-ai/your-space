@@ -8,6 +8,8 @@ interface DispatchRequest {
   method: string;
   path: string;
   headers: Record<string, string>;
+  /** A write's body, as JSON text. */
+  body?: string;
 }
 
 /** Resolve the installed interface before taking the credential lock for delivery. */
@@ -44,16 +46,24 @@ export function dispatchAppAction(
 ): Promise<{ status: number; body: unknown; usable: boolean }> {
   return new Promise((resolve, reject) => {
     const signal = AbortSignal.timeout(15_000);
+    // The status of the app's answer, once its headers have arrived.
+    let answered: number | undefined;
     const req = request(
       {
         socketPath: "/run/ys-agent/edge.sock",
         method: call.method,
         path: call.path,
         signal,
-        headers: { ...call.headers, "x-ys-target": target },
+        headers: {
+          ...call.headers,
+          // The length frames the body for every method, a DELETE included.
+          ...(call.body === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(call.body)) }),
+          "x-ys-target": target,
+        },
       },
       (res) => {
         const status = res.statusCode ?? 502;
+        answered = status;
         // Never expose provider errors or redirect locations. Redirects are never followed.
         if (status < 200 || status >= 300) {
           res.destroy();
@@ -62,7 +72,9 @@ export function dispatchAppAction(
         }
         const chunks: Buffer[] = [];
         let size = 0;
-        res.on("error", () => reject(new Error("App response interrupted")));
+        // The app has answered, so a response that breaks off is an answer that can't be passed on,
+        // not a call that never arrived.
+        res.on("error", () => resolve({ status, body: null, usable: false }));
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > AGENT_RESULT_LIMIT) {
@@ -81,7 +93,11 @@ export function dispatchAppAction(
         });
       },
     );
-    req.on("error", () => reject(new Error("App transport unavailable")));
-    req.end();
+    // The deadline can end the request after the app answered and before its body is read. That is
+    // an answer that can't be passed on, as when the response itself breaks off.
+    req.on("error", () =>
+      answered === undefined ? reject(new Error("App transport unavailable")) : resolve({ status: answered, body: null, usable: false }),
+    );
+    req.end(call.body);
   });
 }

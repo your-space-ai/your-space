@@ -26,7 +26,7 @@ it("samples concurrent denials per agent, caps history, and omits unusable recei
         body: JSON.stringify({ installationId: randomUUID(), method: "GET", path }),
       });
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ error: "denied", status: "denied" });
+      expect(await response.json()).toEqual({ error: "denied", status: "denied", blockedBy: "your-space", message: expect.stringMatching(/^Your Space blocked this call\. .*agent apps/) });
     };
     // Historical samples from earlier windows. This also models the previous
     // unbounded denial history, which the next sample reduces to the cap.

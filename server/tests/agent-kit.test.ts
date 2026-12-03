@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseKit, KitError } from "../src/apps/kits.ts";
-import { AGENT_RESULT_LIMIT, agentKeyHeader, passAgentResult, renderAppRead, storedAgentAccess } from "../src/apps/agent-kit.ts";
+import { AGENT_BODY_LIMIT, AGENT_RESULT_LIMIT, agentKeyHeader, passAgentResult, renderAppCall, storedAgentAccess } from "../src/apps/agent-kit.ts";
 
 const key = { header: "Authorization", scheme: "Bearer" };
 const parse = (agentAccess: unknown) => parseKit(JSON.stringify({ kit: 2, agentAccess }));
@@ -61,14 +61,31 @@ describe("a kit's agent access", () => {
   });
 
   it("checks decoded whole segments and preserves a query's repeated names", () => {
-    expect(renderAppRead("/api", "/%61pi/people/?q=a%20b&q=c")).toEqual({ method: "GET", path: "/%61pi/people/?q=a+b&q=c" });
-    expect(renderAppRead("/", "/").path).toBe("/");
+    expect(renderAppCall("/api", "GET", "/%61pi/people/?q=a%20b&q=c")).toEqual({ method: "GET", path: "/%61pi/people/?q=a+b&q=c" });
+    expect(renderAppCall("/", "GET", "/").path).toBe("/");
     // Only the first ? is the delimiter.
-    expect(renderAppRead("/items", "/items??tag=blue&tag=red").path).toBe("/items?%3Ftag=blue&tag=red");
-    expect(renderAppRead("/items", "/items?").path).toBe("/items");
-    expect(renderAppRead("/items", "/items/caf%E9").path).toBe("/items/caf%E9");
+    expect(renderAppCall("/items", "GET", "/items??tag=blue&tag=red").path).toBe("/items?%3Ftag=blue&tag=red");
+    expect(renderAppCall("/items", "GET", "/items?").path).toBe("/items");
+    expect(renderAppCall("/items", "GET", "/items/caf%E9").path).toBe("/items/caf%E9");
     for (const path of ["/apix", "/API", "//other", "/api//people", "/api/..", "/api/a%2Fb", "/api/%2e%2e", "/api/%25", "/api/a;b", "/api/%", "api", "/api/" + "x".repeat(2048)])
-      expect(() => renderAppRead("/api", path), path).toThrow();
+      expect(() => renderAppCall("/api", "GET", path), path).toThrow();
+    expect(() => renderAppCall("/api", "GET", 7)).toThrow();
+  });
+
+  it("takes a write's JSON body as it is, up to 32 KiB, and none for a GET", () => {
+    const body = { name: { firstName: "Ada" }, companyId: null, tags: ["x"] };
+    for (const method of ["POST", "PATCH", "PUT", "DELETE"])
+      expect(renderAppCall("/api", method, "/api/people?depth=1", body)).toEqual({ method, path: "/api/people?depth=1", body: JSON.stringify(body) });
+    expect(renderAppCall("/api", "DELETE", "/api/people/1")).toEqual({ method: "DELETE", path: "/api/people/1" });
+    expect(renderAppCall("/api", "POST", "/api/people", null).body).toBe("null");
+    expect(renderAppCall("/api", "POST", "/api/people", "x".repeat(AGENT_BODY_LIMIT - 2)).body).toHaveLength(AGENT_BODY_LIMIT);
+    expect(() => renderAppCall("/api", "POST", "/api/people", "x".repeat(AGENT_BODY_LIMIT - 1))).toThrow("larger than 32 KiB");
+    expect(() => renderAppCall("/api", "POST", "/api/people", { n: 1n })).toThrow("must be JSON");
+    expect(() => renderAppCall("/api", "GET", "/api/people", {})).toThrow("takes no body");
+    for (const method of ["get", "HEAD", "OPTIONS", "TRACE", "CONNECT", "", undefined, 7])
+      expect(() => renderAppCall("/api", method, "/api/people"), String(method)).toThrow("The method is");
+    // A write stays under the API path like a read.
+    expect(() => renderAppCall("/api", "POST", "/other", {})).toThrow("outside the app API");
   });
 
   it("passes the app's JSON response through unchanged", () => {

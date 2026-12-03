@@ -1,6 +1,6 @@
 # Candidate acceptance walkthrough
 
-**Access per app (2026-11-29).** The owner saves one app API key per agent per app, and the agent reads under the API path the app's kit declares; there are no roles, routes or approvals ([decision](../../docs/architecture/decisions.md#agent-writes)). Agents only read, so steps 3 to 5 use reads only. The write steps wait under [Deferred until agents write](#deferred-until-agents-write).
+**Access per app (2026-11-29).** The owner saves one app API key per agent per app, and the agent reads under the API path the app's kit declares; there are no roles, routes or approvals ([decision](../../docs/architecture/decisions.md#agent-writes)). Steps 3 to 5 use reads. Since 2026-11-30 an agent the owner allows can also write records; the steps for writes are under [Writes and asking first](#writes-and-asking-first).
 
 Use a disposable workspace, an independent app installation and synthetic records. Record exact platform commit, integration build, app image and external agent version in local test evidence. Keep credentials and private app data out of evidence.
 
@@ -11,9 +11,9 @@ Use a disposable workspace, an independent app installation and synthetic record
 5. Verify no agent result or dashboard response exposes the app key. Create a second agent with the second app key and confirm each agent's calls carry its own key, and that neither reads the other's results. Confirm an agent without a key for another installation cannot reach it. Replace the first agent's app key while it is running and repeat; then remove it and verify the app is no longer listed. Rotate the agent's own key, then disable the agent; verify the old key, then all keys, lose access as expected.
 6. Repeat gateway access on localhost and over remote HTTPS. Exercise browser-published app access separately: it must confer no agent authority. Recheck app keys after restart, and verify uninstalling the app removes them and a reinstall starts with none. Revoke the test credentials and remove them from the agent environment. Record observed outcomes and unsupported paths alongside synthetic CI results.
 
-## Deferred until agents write
+## Writes and asking first
 
-The walkthrough before 2026-11-23 also covered writes. They return with [journey 018](../018-app-access/spec.md)'s other methods and routes that ask:
+Writes follow [journey 018](../018-app-access/spec.md). Run these checks after step 4, while the agent still has its app key and before step 5 replaces and removes it:
 
-- Create one synthetic record and edit a field on it with an app key that can write. Verify the new field value and preserved unrelated fields.
-- Add a route that asks, verify the matching call waits for the owner, approve one and reject another, and verify the rejected one changes nothing upstream.
+- With the owner's answer at Read only, ask the agent to create a record and verify the call is denied and nothing changes upstream. Choose **Read and write**, then create one synthetic record and edit a field on it with an app key that can write. Verify the new field value and preserved unrelated fields. Return to Read only and verify the next write is denied.
+- Once writes can ask first, choose an answer that asks, verify the matching call waits for the owner, approve one and reject another, and verify the rejected one changes nothing upstream.

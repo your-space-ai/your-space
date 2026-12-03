@@ -1,8 +1,8 @@
 kit: 2
-source: {repo: ys-fixtures/records, path: compose.yaml, commit: a3ac3a75058654d5940d8d0bcaa72f651dfa0168}
+source: {repo: ys-fixtures/records, path: compose.yaml, commit: 8e3a5567d1132aa331031fd81cc9a4e2b29aeb72}
 name: records
 interface: {service: app, port: 8080}
-# Agents read under /items. The owner saves an app key for each agent, sent in X-API-Key.
+# Agents call the API under /items. The owner saves an app key for each agent, sent in X-API-Key.
 agentAccess:
   api: /items
   key: {header: X-API-Key}

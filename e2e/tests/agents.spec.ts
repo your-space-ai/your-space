@@ -51,7 +51,7 @@ test("an owner issues, rotates and revokes a zero-grant agent's keys", async ({ 
   }
 });
 
-test("an owner saves an app's API key for an agent, the agent reads the app, and removing the key withdraws it", async ({
+test("an owner saves an app's API key for an agent, the agent reads the app and writes to it once allowed, and removing the key withdraws it", async ({
   page,
   baseURL,
 }) => {
@@ -82,12 +82,13 @@ test("an owner saves an app's API key for an agent, the agent reads the app, and
   const access = settings.locator("details").filter({ has: page.locator("summary", { hasText: /records/i }) });
   await expect(access.locator("summary")).toContainText("No access");
   await access.locator("summary").click();
-  await expect(access).toContainText("GET requests under /items");
+  await expect(access).toContainText("requests under /items");
   await access.getByLabel("API key", { exact: true }).fill("retired-fixture-key");
-  await access.getByRole("button", { name: "Save key" }).click();
-  await expect(access.locator("summary")).toContainText("Read access");
+  await expect(access.getByRole("radio", { name: "Read only" })).toBeChecked();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(access.locator("summary")).toContainText("Read only");
   const apps = (await run("apps")).json.apps;
-  expect(apps).toEqual([{ installationId: expect.any(String), appName: expect.any(String), api: "/items" }]);
+  expect(apps).toEqual([{ installationId: expect.any(String), appName: expect.any(String), api: "/items", writes: "none" }]);
   const installationId: string = apps[0].installationId;
 
   // The app refuses the retired key. Pasting a new one for this agent and app replaces it.
@@ -96,9 +97,9 @@ test("an owner saves an app's API key for an agent, the agent reads the app, and
   const replacement = access.getByLabel("Replacement API key");
   await replacement.fill("local-fixture-key");
   await expect(access.getByText(/Revoke the replaced key/)).toBeVisible();
-  await access.getByRole("button", { name: "Save key" }).click();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
   await expect(replacement).toHaveValue("");
-  await expect(access.getByRole("status")).toHaveText("Key saved.");
+  await expect(access.getByRole("status")).toHaveText("Saved.");
 
   // The agent discovers the app and reads it; the app's response comes back unchanged.
   const assignee = { firstName: "Sam" };
@@ -110,12 +111,46 @@ test("an owner saves an app's API key for an agent, the agent reads the app, and
   const shown = await run("call", installationId, "GET", "/items/" + plants.id);
   expect(shown.json).toMatchObject({ status: "succeeded", result: plants });
   expect((await run("request", shown.json.id)).json).toMatchObject({ status: "succeeded", result: plants });
-  // Only GET, and only under the path the kit declares.
+  // Only under the path the kit declares, and only reads while the owner's answer is Read only.
   expect((await run("call", installationId, "GET", "/meta/fields")).json).toMatchObject({ error: "agent_request_failed", reason: "invalid_input" });
-  expect((await run("call", installationId, "POST", "/items")).json.error).toBe("usage");
-  // The owner sees what the agent called, and the key is nowhere on the page.
-  await expect(page.getByRole("region", { name: "Agent activity" })).toContainText("GET /items/" + plants.id, { timeout: 15_000 });
+  const write = (method: string, path: string, body?: unknown) =>
+    cli.run(["--json", "agent", "call", installationId, method, path, ...(body === undefined ? [] : ["--body-stdin"])], body === undefined ? {} : { input: JSON.stringify(body) });
+  // A write under Read only is blocked by Your Space, and says so, while the app's own refusal names the app.
+  expect((await write("POST", "/items", { title: "Buy stamps" })).json).toMatchObject({
+    error: "agent_request_failed", reason: "denied", blockedBy: "your-space", message: expect.stringMatching(/^Your Space blocked this call\./),
+  });
+  expect(retired.json).toMatchObject({ blockedBy: "app", message: "Your Space sent the call and the app refused it." });
+  expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
+
+  // The owner lets this agent write to this app. The agent creates, edits and deletes a record.
+  await access.getByRole("radio", { name: "Read and write" }).check();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(access.locator("summary")).toContainText("Read and write");
+  expect((await run("apps")).json.apps[0].writes).toBe("allow");
+  const created = await write("POST", "/items", { title: "Buy stamps", assignee });
+  expect(created.code, JSON.stringify(created.json)).toBe(0);
+  expect(created.json).toMatchObject({ status: "succeeded", result: { revision: 1, title: "Buy stamps", assignee } });
+  const stamps: string = created.json.result.id;
+  expect((await write("PATCH", "/items/" + stamps, { title: "Buy ten stamps" })).json).toMatchObject({ status: "succeeded", result: { id: stamps, revision: 2, title: "Buy ten stamps" } });
+  expect((await run("call", installationId, "GET", "/items/" + stamps)).json.result.title).toBe("Buy ten stamps");
+  // The app refuses a body it doesn't accept, and a write stays under the kit's path.
+  expect((await write("POST", "/items", { name: "No title" })).json).toMatchObject({ error: "agent_request_failed", status: "refused" });
+  expect((await write("POST", "/meta/fields", { title: "x" })).json).toMatchObject({ error: "agent_request_failed", reason: "invalid_input" });
+  expect((await write("DELETE", "/items/" + stamps)).json).toMatchObject({ status: "succeeded" });
+  expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
+  // The owner sees what the agent called, and neither the key nor a write's body is on the page.
+  const activity = page.getByRole("region", { name: "Agent activity" });
+  await expect(activity).toContainText("GET /items/" + plants.id, { timeout: 15_000 });
+  await expect(activity).toContainText("DELETE /items/" + stamps, { timeout: 15_000 });
   await expect(page.locator("body")).not.toContainText("local-fixture-key");
+  await expect(page.locator("body")).not.toContainText("Buy ten stamps");
+
+  // Back to Read only, the agent's writes stop and its reads go on.
+  await access.getByRole("radio", { name: "Read only" }).check();
+  await access.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(access.locator("summary")).toContainText("Read only");
+  expect((await write("DELETE", "/items/" + walk.id)).json).toMatchObject({ error: "agent_request_failed", reason: "denied" });
+  expect((await run("call", installationId, "GET", "/items")).json.result.totalCount).toBe(2);
 
   // Removing the key withdraws the access, and the receipt with it.
   page.once("dialog", (dialog) => dialog.accept());

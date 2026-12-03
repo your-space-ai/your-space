@@ -298,8 +298,13 @@ export const agentAppKey = pgTable(
       .notNull()
       .references(() => app.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
+    /** Whether the owner lets this agent write in the app. `none` is read only, and `allow` adds writes. */
+    writes: text("writes", { enum: ["none", "allow"] }).notNull().default("none"),
   },
-  (t) => [unique("agent_app_key_agent_app").on(t.agentId, t.appId)],
+  (t) => [
+    unique("agent_app_key_agent_app").on(t.agentId, t.appId),
+    check("agent_app_key_writes_valid", sql`${t.writes} in ('none', 'allow')`),
+  ],
 );
 export const agentRequest = pgTable(
   "agent_request",

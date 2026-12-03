@@ -1,0 +1,2 @@
+ALTER TABLE "agent_app_key" ADD COLUMN "writes" text DEFAULT 'none' NOT NULL;--> statement-breakpoint
+ALTER TABLE "agent_app_key" ADD CONSTRAINT "agent_app_key_writes_valid" CHECK ("agent_app_key"."writes" in ('none', 'allow'));

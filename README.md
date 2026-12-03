@@ -4,7 +4,7 @@ Your Space is a personal dashboard you run with Docker on your own computer or s
 Open it in a browser or the Mac app to install self-hosted apps and use them side by side.
 Save a layout to reopen it from the sidebar, pick a theme, or make your own.
 
-You can give an AI agent its own key and choose which apps it can read.
+You can give an AI agent its own key and choose which apps it can read and which it can also write to.
 For each agent and app you save an API key made in that app, and its permissions there are the limit.
 Your Space keeps app keys on the server and records which agent acted.
 
@@ -49,9 +49,10 @@ The [roadmap](docs/roadmap.md) tracks what’s implemented and what’s planned.
 ## Current limits
 
 An external agent has completed an owner-approved read from an independently installed app. Agents
-send only GETs, under the API path an app's kit declares and with the app key you saved for them;
-requests that create, change or delete records are planned. Your Space checks the path and the
-method, and the app decides what the key may read.
+call an app under the API path its kit declares, with the app key you saved for them. An agent only
+reads until you let it write to that app; asking you before a write is planned. Your Space
+checks the path and the method, and the app decides what the key may do. Agent writes have run
+against a test app, not yet against an independently installed one.
 [Agent verification](specs/005-owner-agent/tasks.md) · [Agent access per app](specs/018-app-access/spec.md)
 
 ## Feedback and contributions
