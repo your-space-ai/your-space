@@ -120,8 +120,8 @@ What journey 017 built (PRs #141–#143), for the record of what decision 14 rem
 7. **Docs, the fixture kit and the owner's Twenty kit** move to the new format.
 8. **Refusals.** Delivered. Every call that Your Space refuses says that Your Space blocked it
    (decision 17).
-9. **Records.** To be built. Your Space stops keeping the app's reply to a direct call, and the owner
-   chooses how long Activity is kept (decisions 18 to 21).
+9. **Records.** Delivered. Your Space keeps no reply to a direct call, and the owner chooses how
+   long Activity is kept (decisions 18 to 21).
 
 ## 6. How a Route That Asks Is Written
 
@@ -358,7 +358,7 @@ Nothing about a body, a header, a key or a reply is written to a log, an error m
 
 **Decided (2026-12-01).** The owner: "agreed stop storing it". The agent gets the app's reply in the
 answer to its call, and Your Space keeps no copy. `your-space agent request` then returns only the
-status of a direct call. Until this is built, Your Space keeps the reply encrypted for a day.
+status of a direct call.
 
 **Consequence.** With no reply kept, a request's status stays readable by the agent that made it
 after the app's API key is replaced or removed. Today that lookup is refused after a key change, to
@@ -455,7 +455,7 @@ Delivered with the first deliverable unless marked later.
 - **FR-002**: The owner saves one app key per agent and installation in the agent's settings
   (decision 13). No response returns it. Saving a different key replaces it: a call whose key has
   changed at the final check before sending goes stale, a call that passes that check may finish,
-  results read with the old key are no longer available, and **Agents** says to revoke the old key
+  and **Agents** says to revoke the old key
   in the app (decision 12). Saving the key already stored changes nothing.
 - **FR-003**: Without a saved key the agent can't see or reach the app. Removing the key, disabling
   the agent or removing the app withdraws access. The agent's access to the app is Read
@@ -500,8 +500,7 @@ Delivered with the first deliverable unless marked later.
 - **FR-009**: Activity records each call's method and path, without its query, with its status, its
   time, the agent, the app and the owner's decision, and nothing else (decision 18). About a call, no
   body, header, key or reply is written to a log, an error message or a trace, or to the database
-  outside what FR-015 keeps. Until FR-015 is built, the reply to a direct call is kept encrypted for
-  a day, as today. The app's API keys the owner saves (FR-002) are not part of this rule.
+  outside what FR-015 keeps. The app's API keys the owner saves (FR-002) are not part of this rule.
 - **FR-010**: The CLI has `your-space agent apps`, `your-space agent call <installation-id> <METHOD>
   <path>` and `your-space agent request <id>`; `invoke` and `actions` are gone.
   `--body-stdin` reads a write's body, and `agent apps` shows the agent's access to each app.
@@ -510,9 +509,9 @@ Delivered with the first deliverable unless marked later.
   removal that ends it, the upgrade from a workspace with route-based grants, refusing a kit with
   roles, routes or named credentials, and an app whose stored kit is in the old format, without
   access and saying why. Tests also cover a write
-  blocked under Read only and sent under Read and write, and each refusal of FR-014. Not yet built
-  are tests for FR-015 and FR-016, and for a write approved, denied and expired under an answer
-  that asks.
+  blocked under Read only and sent under Read and write, and each refusal of FR-014. Tests cover that no
+  reply to a direct call is kept and that Activity past the owner's limit is deleted. Not yet built
+  are tests for a write approved, denied and expired under an answer that asks.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kit and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
@@ -523,14 +522,13 @@ Delivered with the first deliverable unless marked later.
   Your Space starts "Your Space blocked this call." and is the same for an app that does not exist,
   an app the agent has no access to, and a write under Read only (decision 17). The CLI prints the
   message and who stopped the call.
-- **FR-015**: To be built. Your Space keeps no reply to a direct call (decision 19). A waiting
+- **FR-015**: Your Space keeps no reply to a direct call (decision 19). To be built. A waiting
   write's request is kept encrypted and deleted when the write is approved, denied, expired or
   dropped. The reply to an approved write is kept encrypted for the owner's set time, readable by
   the agent that asked, and then deleted (decision 20).
-- **FR-016**: To be built. The owner sets how long Activity is kept, how long a write waits and how
-  long an approved write's reply is kept (decision 21), in a section of the
-  **Agents** page. Your Space deletes what has passed its
-  limit within a minute.
+- **FR-016**: The owner sets how long Activity is kept, in a section of the **Agents** page, and
+  Your Space deletes Activity that has passed the limit within a minute. To be built. The same
+  section sets how long a write waits and how long an approved write's reply is kept (decision 21).
 
 ## Sources
 

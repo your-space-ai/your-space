@@ -67,7 +67,6 @@ export async function moveSettingsToDataKey(db: Db, keys: Keys): Promise<Moved> 
     if (keys.previousDataKey) {
       for (const [table, pk, column] of [
         ["agent_app_key", "id", "key"],
-        ["agent_request", "id", "result"],
         ["source_credential", "id", "token"],
         ["registry_credential", "id", "token"],
       ] as const) {

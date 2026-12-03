@@ -37,9 +37,16 @@ export interface ActivityEntry {
   ownerId: string;
 }
 
+/** The owner's time limits for what Your Space records about agents' calls. */
+export interface AgentLimits {
+  /** Days Activity is kept. Null keeps it forever. */
+  activityDays: number | null;
+}
+
 export interface AgentDashboard {
   agents: Agent[];
   installations: AgentInstallation[];
+  limits: AgentLimits;
 }
 
 export const agentPath = "/api/agents";

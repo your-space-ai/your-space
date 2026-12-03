@@ -12,7 +12,7 @@ import { parseAgentAccess } from "../src/apps/agent-kit.ts";
 import { decrypt } from "../src/apps/settings.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 import { MIGRATIONS_FOLDER, runMigrations } from "../src/migrate.ts";
-import { activity, dashboard, hash, identity, transaction } from "../src/agents/store.ts";
+import { activity, dashboard, hash, identity, limits, setLimits, transaction } from "../src/agents/store.ts";
 import { createAgent, editAgent, manageKey, setAppKey } from "../src/agents/owner.ts";
 import { callApp, discoverApps, requestOutcome } from "../src/agents/call.ts";
 import { dispatchAppAction, resolveAppTarget } from "../src/agents/transport.ts";
@@ -95,18 +95,21 @@ it("gives an agent GETs under the app's API with the key saved for it, and withd
     },
     "127.0.0.1:1234",
   );
-  const row = (await t.pool.query("select route,app_key_id,result from agent_request where id=$1", [response.id])).rows[0];
-  expect(row).toMatchObject({ route: "GET /items/42", app_key_id: stored[0].id });
-  expect(row.result).not.toContain("Ada");
-  expect(await requestOutcome(t.db, verifier, response.id, key)).toEqual(response);
+  // The agent got the app's reply in the answer to its call. Nothing of the reply is kept, so the
+  // request's row holds no content and a later lookup returns the status alone.
+  const row = (await t.pool.query("select * from agent_request where id=$1", [response.id])).rows[0];
+  expect(row).toMatchObject({ route: "GET /items/42", app_key_id: stored[0].id, status: "succeeded" });
+  expect(Object.keys(row).sort()).toEqual(["agent_id", "app_id", "app_key_id", "created_at", "expires_at", "id", "key_id", "route", "status"]);
+  expect(JSON.stringify(row)).not.toContain("Ada");
+  const receipt = { id: response.id, status: "succeeded" };
+  expect(await requestOutcome(t.db, verifier, response.id)).toEqual({ id: receipt.id, status: receipt.status });
 
-  // Saving the same key again changes nothing: the receipt stays readable.
+  // Saving the same key again changes nothing.
   expect(await save(secret)).toEqual({ access: true });
   expect((await t.pool.query("select id from agent_app_key")).rows).toEqual([{ id: stored[0].id }]);
-  expect(await requestOutcome(t.db, verifier, response.id, key)).toEqual(response);
-  // A replacement is a new key: later calls use it, and receipts of the old one are closed.
+  // A replacement is a new key, and later calls use it. The status of an earlier call stays readable.
   await save(secret + "-2");
-  await expect(requestOutcome(t.db, verifier, response.id, key)).rejects.toMatchObject({ status: 403 });
+  expect(await requestOutcome(t.db, verifier, response.id)).toEqual({ id: receipt.id, status: receipt.status });
   expect((await read()).status).toBe("succeeded");
   expect(sentHeaders().at(-1)).toEqual({ Authorization: "Bearer " + secret + "-2" });
 
@@ -145,7 +148,7 @@ it("keeps a saved key read only until the owner lets the agent write, per agent 
   // The setting isn't a new key, so receipts stay readable. A replacement key keeps the setting.
   const done = await read();
   await setWrites("none");
-  expect(await requestOutcome(t.db, verifier, done.id, key)).toEqual(done);
+  expect(await requestOutcome(t.db, verifier, done.id)).toEqual({ id: done.id, status: done.status });
   expect((await write("DELETE", "/items/1")).status).toBe("denied");
   expect((await read()).status).toBe("succeeded");
   await transaction(t.db, (c) => setAppKey(c, owner, agent, installation, { key: secret + "-2", writes: "allow" }, key));
@@ -199,7 +202,7 @@ it("sends a write's method and JSON body with the agent's key, once, and keeps n
     },
     "127.0.0.1:1234",
   );
-  expect(await requestOutcome(t.db, verifier, created.id, key)).toEqual(created);
+  expect(await requestOutcome(t.db, verifier, created.id)).toEqual({ id: created.id, status: created.status });
   for (const [method, path, json] of [["PATCH", "/items/1", { note: "x" }], ["PUT", "/items/1", body], ["DELETE", "/items/1", undefined]] as const)
     expect((await write(method, path, json)).status).toBe("succeeded");
   expect(vi.mocked(dispatchAppAction).mock.calls.at(-1)![0]).not.toHaveProperty("body");
@@ -215,7 +218,7 @@ it("sends a write's method and JSON body with the agent's key, once, and keeps n
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body: { echoed: secret }, usable: true });
   const echoed = await write("POST", "/items", body);
   expect(echoed).toEqual({ id: echoed.id, status: "succeeded" });
-  expect(await requestOutcome(t.db, verifier, echoed.id, key)).toEqual(echoed);
+  expect(await requestOutcome(t.db, verifier, echoed.id)).toEqual({ id: echoed.id, status: echoed.status });
   // Nothing is sent again when the app refused a write, queued it, or didn't answer.
   const sent = vi.mocked(dispatchAppAction).mock.calls.length;
   vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 422, body: null, usable: false });
@@ -254,7 +257,7 @@ it("keeps two agents' keys and receipts apart, on one app and across apps", asyn
     path: "/observations?room=hall",
     headers: { "X-API-Key": "sensor-fixture" },
   });
-  await expect(requestOutcome(t.db, verifier, outcome.id, key)).rejects.toMatchObject({ status: 403 });
+  await expect(requestOutcome(t.db, verifier, outcome.id)).rejects.toMatchObject({ status: 403 });
   const { events } = await transaction(t.db, (c) => activity(c, owner));
   expect(events.find((event) => event.id === outcome.id)).toMatchObject({
     agentId: other.id, ownerId: owner, installationId: sensor, call: "GET /observations", status: "succeeded",
@@ -274,7 +277,7 @@ it("keeps two agents' keys and receipts apart, on one app and across apps", asyn
   expect(await apps(other.verifier)).toEqual({ apps: [] });
 });
 
-it("saves no result when the app echoes a key, answers too much or answers with no JSON", async () => {
+it("passes on no result when the app echoes a key, answers too much or answers with no JSON", async () => {
   await save(secret);
   const echoes = [
     { data: { items: [{ note: "Bad key " + secret }] } },
@@ -285,7 +288,7 @@ it("saves no result when the app echoes a key, answers too much or answers with 
     vi.mocked(dispatchAppAction).mockResolvedValueOnce({ status: 200, body, usable: true });
     const outcome = await read();
     expect(outcome).toEqual({ id: outcome.id, status: "unknown" });
-    expect(JSON.stringify(await requestOutcome(t.db, verifier, outcome.id, key))).not.toContain(secret);
+    expect(JSON.stringify(await requestOutcome(t.db, verifier, outcome.id))).not.toContain(secret);
   }
   // So is a response that echoes a key saved for this app while it was answering.
   const other = await newAgent("Late");
@@ -307,9 +310,7 @@ it("saves no result when the app echoes a key, answers too much or answers with 
   expect((await read()).status).toBe("unknown");
   vi.mocked(dispatchAppAction).mockRejectedValueOnce(new Error("App transport unavailable"));
   expect((await read()).status).toBe("unknown");
-  const results = (await t.pool.query("select result from agent_request where status='unknown'")).rows;
-  expect(results).toHaveLength(8);
-  expect(results.every((row) => row.result === null)).toBe(true);
+  expect((await t.pool.query("select count(*)::int as n from agent_request where status='unknown'")).rows).toEqual([{ n: 8 }]);
   // The check covers saved keys only. Your Space keeps no copy of a cleared key, so one cleared before
   // the call, or saved and cleared while the app answers, isn't recognized.
   for (const value of ["late-app-key", "brief-app-key"]) {
@@ -342,7 +343,7 @@ it.each(["replace", "clear", "revoke", "disable", "remove"] as const)(
     });
     const call = await read();
     expect(call.status).toBe("stale");
-    expect((await t.pool.query("select status,result from agent_request where id=$1", [call.id])).rows).toEqual([{ status: "stale", result: null }]);
+    expect((await t.pool.query("select status from agent_request where id=$1", [call.id])).rows).toEqual([{ status: "stale" }]);
     expect(dispatchAppAction).not.toHaveBeenCalled();
   },
 );
@@ -370,7 +371,35 @@ it("doesn't send a call whose claim was already reported unknown", async () => {
   const outcome = await read();
   expect(outcome).toEqual({ id: outcome.id, status: "unknown" });
   expect(dispatchAppAction).not.toHaveBeenCalled();
-  expect(await requestOutcome(t.db, verifier, outcome.id, key)).toEqual(outcome);
+  expect(await requestOutcome(t.db, verifier, outcome.id)).toEqual({ id: outcome.id, status: outcome.status });
+});
+
+it("keeps Activity for the owner's time limit, 90 days unless the owner picks another or forever", async () => {
+  await save(secret);
+  const aged = async (days: number) => {
+    const { id } = await read();
+    await t.pool.query("update agent_request set created_at=now()-make_interval(days => $2) where id=$1", [id, days]);
+    return id;
+  };
+  const kept = async () => (await transaction(t.db, (c) => activity(c, owner))).events.map((event) => event.id);
+  expect(await limits(t.pool)).toEqual({ activityDays: 90 });
+  const [recent, old] = [await aged(89), await aged(91)];
+  expect(await kept()).toEqual([recent]);
+  expect((await t.pool.query("select count(*)::int as n from agent_request where id=$1", [old])).rows).toEqual([{ n: 0 }]);
+
+  const set = (activityDays: unknown, seenActivityDays: unknown) => transaction(t.db, (c) => setLimits(c, { activityDays, seenActivityDays }));
+  for (const value of [7, "90", undefined, 0]) await expect(set(value, 90)).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setLimits(c, { activityDays: 30, seenActivityDays: 90, other: 1 }))).rejects.toMatchObject({ status: 400 });
+  await expect(transaction(t.db, (c) => setLimits(c, { activityDays: 30 }))).rejects.toMatchObject({ status: 400 });
+  expect(await set(null, 90)).toEqual({ activityDays: null });
+  const ancient = await aged(4000);
+  expect(await kept()).toEqual([recent, ancient]);
+  // A page that still shows the limit as 90 days can't save a shorter one over Forever.
+  await expect(set(30, 90)).rejects.toMatchObject({ status: 409 });
+  expect(await kept()).toEqual([recent, ancient]);
+  expect(await set(30, null)).toEqual({ activityDays: 30 });
+  expect(await kept()).toEqual([]);
+  expect((await transaction(t.db, (c) => dashboard(c, owner))).limits).toEqual({ activityDays: 30 });
 });
 
 it("keeps an interrupted claim unknown after its deadline and never sends it again", async () => {
@@ -384,7 +413,7 @@ it("keeps an interrupted claim unknown after its deadline and never sends it aga
       [agent, agentKey, installation, appKey],
     )
   ).rows[0];
-  expect(await requestOutcome(t.db, verifier, id, key)).toEqual({ id, status: "unknown" });
+  expect(await requestOutcome(t.db, verifier, id)).toEqual({ id, status: "unknown" });
   expect(dispatchAppAction).not.toHaveBeenCalled();
 });
 
@@ -394,7 +423,7 @@ it("keeps keys through a change to the installed app and ends them when the app 
   // A new kit, commit or Compose file under the same installation keeps its agents' keys (decision 5).
   await t.pool.query("update app set commit=$2, compose='services: {}' where id=$1", [installation, "e".repeat(40)]);
   expect((await apps()).apps).toHaveLength(1);
-  expect(await requestOutcome(t.db, verifier, before.id, key)).toEqual(before);
+  expect(await requestOutcome(t.db, verifier, before.id)).toEqual({ id: before.id, status: before.status });
   // Removal ends them, also when the row is kept and the app is installed again under the same ID.
   await t.pool.query("update app set desired='removed' where id=$1", [installation]);
   expect((await t.pool.query("select count(*)::int as n from agent_app_key")).rows).toEqual([{ n: 0 }]);
@@ -402,7 +431,6 @@ it("keeps keys through a change to the installed app and ends them when the app 
   await t.pool.query("update app set desired='running' where id=$1", [installation]);
   expect(await apps()).toEqual({ apps: [] });
   await save(secret);
-  await expect(requestOutcome(t.db, verifier, before.id, key)).rejects.toMatchObject({ status: 403 });
   // Deleting the row takes any keys with it.
   await t.pool.query("delete from app where id=$1", [installation]);
   expect((await t.pool.query("select count(*)::int as n from agent_app_key")).rows).toEqual([{ n: 0 }]);
@@ -449,7 +477,7 @@ it("removes a disabled agent's app keys and moves the others to a replacement da
   const rows = (await t.pool.query("select agent_id,key from agent_app_key")).rows;
   expect(rows.map((row) => row.agent_id)).toEqual([agent]);
   expect(decrypt(next, rows[0].key)).toBe(secret);
-  expect(await requestOutcome(t.db, verifier, receipt.id, next)).toEqual(receipt);
+  expect(await requestOutcome(t.db, verifier, receipt.id)).toEqual({ id: receipt.id, status: receipt.status });
   const overview = await transaction(t.db, (c) => dashboard(c, owner));
   expect(overview.agents.map((a) => [a.name, a.apps, a.access])).toEqual([["Other", [], {}], ["Test", [installation], { [installation]: "none" }]]);
 });
@@ -489,7 +517,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     expect(answered.status).toBe(200);
     const receipt = (await answered.json()) as { id: string };
     expect(receipt).toEqual({ id: receipt.id, status: "succeeded", result: item });
-    expect(await (await server.request("/api/agent/requests/" + receipt.id, { headers: bearer })).json()).toEqual(receipt);
+    expect(await (await server.request("/api/agent/requests/" + receipt.id, { headers: bearer })).json()).toEqual({ id: receipt.id, status: "succeeded" });
     const outside = await call(bearer, "/items/../metadata");
     expect(outside.status).toBe(400);
     expect(await outside.json()).toEqual({ error: "invalid_input", blockedBy: "your-space", message: "Your Space blocked this call. Invalid path segment." });
@@ -540,7 +568,7 @@ it("keeps owner cookies and agent keys on separate authority paths", async () =>
     const cleared = await server.request(appKey, { method: "PUT", headers: { cookie }, body: JSON.stringify({ key: null }) });
     expect(await cleared.json()).toEqual({ access: false });
     expect((await call(bearer)).status).toBe(403);
-    expect((await server.request("/api/agent/requests/" + receipt.id, { headers: bearer })).status).toBe(403);
+    expect((await server.request("/api/agent/requests/" + receipt.id, { headers: bearer })).status).toBe(200);
   } finally {
     await server.close();
   }
@@ -564,8 +592,17 @@ it("upgrades a workspace with route-based access: nothing carries over, and its 
   await createOwnerWithPassword(t.db);
   owner = (await t.pool.query("select id from actor where kind='human'")).rows[0].id;
   installation = await install("legacy", routeBased);
-  // createAgent and manageKey touch only tables this migration leaves alone.
-  ({ id: agent, verifier, keyId: agentKey } = await newAgent("Carried"));
+  // createAgent and manageKey touch only tables this migration leaves alone. They run on a plain
+  // connection, because a transaction's sweep of old requests reads tables a later migration adds.
+  const client = await t.pool.connect();
+  try {
+    agent = (await createAgent(client, owner, "Carried")).id;
+    const issued = await manageKey(client, owner, agent);
+    verifier = hash(issued.key!);
+    agentKey = issued.id;
+  } finally {
+    client.release();
+  }
   await t.pool.query("insert into agent_binding(app_id,enabled_roles,kit_digest,revision) values ($1,'{reader}','d',1)", [installation]);
   await t.pool.query("insert into agent_credential(app_id,name,credential) values ($1,'service','sealed-value')", [installation]);
   await t.pool.query(
@@ -586,12 +623,14 @@ it("upgrades a workspace with route-based access: nothing carries over, and its 
   expect(gone.rows).toEqual([{ binding: null, credential: null, agent_grant: null, retire: null }]);
   const columns = (await t.pool.query("select column_name from information_schema.columns where table_name='agent_request' order by 1")).rows;
   expect(columns.map((row) => row.column_name)).toEqual(
-    ["agent_id", "app_id", "app_key_id", "created_at", "expires_at", "id", "key_id", "result", "route", "status"],
+    ["agent_id", "app_id", "app_key_id", "created_at", "expires_at", "id", "key_id", "route", "status"],
   );
-  // The activity history stays; nothing stays pending and no earlier result stays readable.
-  expect((await t.pool.query("select route,status,result,app_key_id from agent_request order by status")).rows).toEqual([
-    { route: "list", status: "stale", result: null, app_key_id: null },
-    { route: "list", status: "succeeded", result: null, app_key_id: null },
+  // A workspace that already had Activity keeps it forever until the owner picks a limit.
+  expect(await limits(t.pool)).toEqual({ activityDays: null });
+  // The activity history stays; nothing stays pending, and the stored replies are gone with their column.
+  expect((await t.pool.query("select route,status,app_key_id from agent_request order by status")).rows).toEqual([
+    { route: "list", status: "stale", app_key_id: null },
+    { route: "list", status: "succeeded", app_key_id: null },
   ]);
   expect((await t.pool.query("select count(*)::int as n from agent_app_key")).rows).toEqual([{ n: 0 }]);
 

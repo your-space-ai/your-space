@@ -13,6 +13,7 @@ import {
   identity,
   invalid,
   object,
+  setLimits,
   transaction,
   uuid,
 } from "./store.ts";
@@ -79,6 +80,10 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     "/agents/dashboard",
     ownerRoute((c, id) => dashboard(c, id)),
   );
+  router.put(
+    "/agents/limits",
+    ownerRoute((c, _id, r) => setLimits(c, object(r.body))),
+  );
   router.get(
     "/agents/activity",
     ownerRoute((c, id, r) => activity(c, id, r.query.before === undefined ? undefined : uuid(r.query.before))),
@@ -118,7 +123,7 @@ export function agentRoutes(auth: Auth, db: Db, dataKey: string) {
     "/agent/requests/:id",
     route(async (r, res) => {
       const key = verifier(r);
-      res.json(await requestOutcome(db, key, uuid(r.params.id), dataKey));
+      res.json(await requestOutcome(db, key, uuid(r.params.id)));
     }, true),
   );
   router.post(

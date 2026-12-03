@@ -321,15 +321,25 @@ export const agentRequest = pgTable(
     appKeyId: uuid("app_key_id"),
     /** The method and path called, without the query. */
     route: text("route").notNull(),
-    result: text("result"),
     status: text("status").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [
     index("agent_denied_samples").on(t.agentId, t.createdAt.desc(), t.id.desc()).where(sql`${t.status} = 'denied'`),
+    // The sweep that deletes Activity past the owner's limit reads by age.
+    index("agent_request_created").on(t.createdAt),
   ],
 );
+/**
+ * How long the owner keeps what Your Space records about agents' calls (spec 018, decision 21). A
+ * workspace without a row uses the defaults.
+ */
+export const agentLimits = pgTable("agent_limits", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  /** Days Activity is kept. Null keeps it forever. */
+  activityDays: integer("activity_days"),
+});
 
 /** The owner's saved themes share one revision across edits and selection. An absent row uses the platform default. */
 export const workspaceAppearance = pgTable("workspace_appearance", {
