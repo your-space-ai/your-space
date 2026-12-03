@@ -300,6 +300,8 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
 - [ ] **Upgrade to a channel's newest build (016)** · *alpha.2*. `your-space upgrade --channel alpha|canary` moves an installation to the newest build of that channel, named in the channel's feed, by running that build's own CLI. `upgrade` keeps every backup. Decided 2026-11-25. Built in [PR #138](https://github.com/your-space-ai/your-space/pull/138), in review; to verify on a Linux install from alpha.1 once a canary with the flag is published. [Release channels spec](https://github.com/your-space-ai/your-space/blob/main/specs/016-release-channels/spec.md)
 
+- [ ] **Update an installed app in place (019)** · *To do*. An installed app follows the kit it was installed from. The owner sees that a newer kit exists, reads what it changes in plain words and agrees, and the app runs the new version with its data, settings, approved hosts, agents' access, address and published port kept. New access takes effect only with the owner's OK. A failed update goes back to the version that ran, with the app's data from a copy made before the update, unless the owner skipped the copy for that update. Specified 2026-12-02 and decided by the owner on 2026-12-03, and its build has not started. [Update an installed app journey](https://github.com/your-space-ai/your-space/blob/main/specs/019-app-updates/spec.md)
+
 - [ ] **006 · Maintain and move a workspace** · *Deferred journey*
   - **Workspace backup, restore and removal**
     - [ ] Back up any installation through the CLI: the Your Space server produces the backup and returns it through its API, wherever the server runs.
@@ -308,11 +310,11 @@ Each branch puts the work on `main` beside the checks and plans for that part of
     - [ ] Before updating Your Space, record versions and snapshot its data; if the update fails, roll back automatically. 003's `upgrade` does this from the CLI with a local database backup, rolling back only before the new server is ready, and leaving the owner to finish by hand when it can't stop the new server or check the database; 006 keeps the server-produced snapshot.
     - [ ] Uninstall Your Space and every app container it manages; keep data by default, and require explicit confirmation and offer a backup before deleting it.
   - **App updates, history and rollback**
-    - [ ] Show the owner when an installed app's kit has a newer commit, as an update the owner chooses to install, such as in the update notice of the [Apps screen (013)](https://github.com/your-space-ai/your-space/blob/main/specs/013-workspace-redesign/spec.md): Your Space reviews the newer kit and the Compose commit it pins, and changes nothing until the owner confirms. Nothing follows a kit's branch by itself. [Kits define apps](architecture/decisions.md#kits-define-apps)
+    - [ ] Show the owner when an installed app's kit has a newer commit, as an update the owner chooses to install, such as in the update notice of the [Apps screen (013)](https://github.com/your-space-ai/your-space/blob/main/specs/013-workspace-redesign/spec.md): Your Space reviews the newer kit and the Compose commit it pins, and changes nothing until the owner confirms. Nothing follows a kit's branch by itself. [Kits define apps](architecture/decisions.md#kits-define-apps) **Moved (2026-12-02):** to [update an installed app in place (019)](#backups-and-updates), above.
     - [ ] Include app installation, removal and update events in the broader workspace activity history.
     - [ ] Extend the [confirmed replacement path](#custom-apps-and-sources) to general updates. Preserve app identity, source revision and provenance, enforce the approved update policy, and prevent silent expansion of access. (2026-11-23: the confirmed replacement path left the product with managed repositories, deferred in the [creator workflow](#custom-apps-and-sources); updates build their own.)
     - [ ] Extend 011’s owner-confirmed compatible replacements to general upstream updates with reviewed data migrations. (2026-11-23: those replacements are deferred with managed repositories.)
-    - [ ] Back up app data and record image versions before each update; if the update fails, automatically roll back to the previous versions and restore the backup.
+    - [ ] Back up app data and record image versions before each update; if the update fails, automatically roll back to the previous versions and restore the backup. **Moved (2026-12-02):** journey 019 specifies it for an update the owner chooses, as a copy of the app's volumes that lasts only for that update.
 
 - [ ] **Automatic app updates** · *Later direction*
 
@@ -320,7 +322,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
   - [ ] Support automatic app updates under the owner's approved update policy.
 
-  Journey 011 covered owner-confirmed compatible replacements, deferred with managed repositories on 2026-11-23. Journey 006 adds owner-chosen and broader upstream updates.
+  Journey 011 covered owner-confirmed compatible replacements, deferred with managed repositories on 2026-11-23. Journey 006 adds owner-chosen and broader upstream updates. (2026-12-02: owner-chosen updates are journey 019.)
 
 - [ ] **App backup history and manual rollback** · *Later direction*
 
@@ -328,7 +330,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
   - [ ] Keep more than one app backup and let the owner roll back an update that succeeded.
 
-  Journey 006 restores the pre-update backup when an update fails.
+  Journey 006 restores the pre-update backup when an update fails. (2026-12-02: journey 019 specifies that for an app update.)
 
 ### Deployment options
 
