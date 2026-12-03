@@ -8,6 +8,7 @@ import type { Db } from "../db/client.ts";
 import { member } from "../db/auth-schema.ts";
 import { installation } from "../db/schema.ts";
 import { safeReturn, type Handoffs } from "./gate.ts";
+import { GoogleDrive, type SignInOutcome } from "./google-drive.ts";
 import { KnowledgeBases } from "./knowledge.ts";
 import { AppError, type AppsService } from "./service.ts";
 
@@ -42,12 +43,32 @@ function blockedPage(url: string): string {
 <p><a href="${href}" target="_blank" rel="noopener" data-ys-own-tab>Open in its own tab</a></p></body></html>`;
 }
 
+/** What each end of a sign-in says to the owner. The Knowledge page says the same for a web sign-in. */
+export const SIGN_IN_MESSAGE: Record<SignInOutcome, string> = {
+  connected: "Google Drive is connected.",
+  expired: "This sign-in has expired or was already used. Start it again from Your Space.",
+  denied: "Google Drive wasn't connected, because access wasn't allowed on Google's page.",
+  refused: "Google refused the sign-in. Check the client ID and secret, then start again from Your Space.",
+  no_drive: "Google Drive wasn't connected, because access to Drive wasn't ticked on Google's page.",
+  no_account: "Google signed you in, but Drive didn't answer. Check that the Google Drive API is enabled in your Google project, then sign in again.",
+  unreadable: "Your Space can't read the saved client secret. Save the client ID and secret again.",
+};
+
+/** The page the system browser shows after a sign-in started in the Mac app. It holds nothing from the sign-in. */
+function signInPage(outcome: SignInOutcome): string {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Google Drive</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem" data-google="${outcome}">
+<h1 style="font-size:1.25rem">${SIGN_IN_MESSAGE[outcome]}</h1>
+<p>You can close this window and go back to Your Space.</p></body></html>`;
+}
+
 type Handler = (req: Request, res: Response, owner: Owner) => Promise<void>;
 
 export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Handoffs): Router {
   const router = Router();
   const publicOrigin = new URL(apps.config.publicUrl).origin;
   const knowledge = new KnowledgeBases(apps);
+  const google = new GoogleDrive(db, apps.config, apps.config.google);
 
   const owner = (handler: Handler) => async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
@@ -178,6 +199,38 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   );
   router.patch("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.retitle(name(req), body(req).title, who.actorId))));
   router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, who.actorId))));
+
+  // The Google sign-in for synced knowledge bases (journey 014).
+  router.get("/google-drive", owner(async (_req, res) => void res.json(await google.status())));
+  router.put("/google-drive", owner(async (req, res, who) => void res.json(await google.saveClient(body(req), who.actorId))));
+  router.delete(
+    "/google-drive",
+    owner(async (_req, res, who) => {
+      await google.forget(who.actorId);
+      res.status(204).end();
+    }),
+  );
+  router.post("/google-drive/authorize", owner(async (req, res, who) => void res.json(await google.authorize(who, body(req).native === true))));
+  // Google sends the owner's browser back here. A web sign-in must come back in the session that
+  // started it, and answers with a redirect to the Knowledge page. A native sign-in, started in the
+  // Mac app, comes back in the system browser, which has no session, and answers with a short page.
+  router.get("/google-drive/callback", async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
+    try {
+      const query = req.query as Record<string, unknown>;
+      if (google.kindOf(query) === "native") return void res.type("html").send(signInPage(await google.finishSignIn(query, undefined)));
+      const who = await ownerFor(auth, db, req);
+      if (who === "forbidden") return void res.status(403).type("text").send("Only the owner can connect Google Drive.");
+      // A state that names no sign-in under way, in a browser with no session, is most likely a
+      // native sign-in opened a second time, so it gets the short page and not Your Space's sign-in.
+      if (who === "signed_out" && google.kindOf(query) === undefined) return void res.type("html").send(signInPage("expired"));
+      const outcome = who === "signed_out" ? "expired" : await google.finishSignIn(query, who.sessionId);
+      res.redirect(302, `${apps.config.publicUrl}/knowledge?google=${outcome}`);
+    } catch (error) {
+      next(error);
+    }
+  });
   router.get("/engine", owner(async (_req, res) => void res.json(await apps.engine())));
 
   // Opening an app: a one-time code takes the owner's signed-in session to the app's own origin,

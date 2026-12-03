@@ -162,6 +162,9 @@ function workspaceWindow(browser, origin, workspace = origin, enableLinks = true
     webPreferences: { ...preferences, session: browser, safeDialogs: true },
   });
   const contents = win.webContents;
+  // Your Space's pages read this word to know they run in the Mac app. A sign-in at another site,
+  // such as Google's for Drive, then opens in the system browser, because such sites refuse an app's window.
+  contents.setUserAgent(`${contents.getUserAgent()} YourSpaceDesktop`);
   const allowNavigation = event => {
     if (!webDestination(event.url) || (event.isMainFrame && ![origin, workspace].includes(new URL(event.url).origin))) event.preventDefault();
   };
