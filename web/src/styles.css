@@ -449,6 +449,16 @@ select {
   color: var(--fg);
 }
 
+.knowledge-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.knowledge-picker label.checkbox {
+  margin: 0.4rem 0;
+}
+
 label.checkbox {
   display: flex;
   flex-wrap: wrap;

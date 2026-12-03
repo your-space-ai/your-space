@@ -3,7 +3,7 @@
 // a fake that applies the label filters it is sent, as Docker does.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adapt, KNOWLEDGE_PREFIX, knowledgeLabels, knowledgeVolume, type AppSpec } from "../src/adapter.ts";
-import { anonymousVolumes, createKnowledge, deleteVolumes, INSTALLATION, isKnowledge, knowledgeInit, SpecError, validateKnowledgeName } from "../src/apps.ts";
+import { anonymousVolumes, createKnowledge, deleteVolumes, INSTALLATION, isKnowledge, knowledgeInit, SpecError, validateKnowledgeName, validateSpec } from "../src/apps.ts";
 import * as engineModule from "../src/engine.ts";
 import type { ContainerSummary } from "../src/engine.ts";
 
@@ -50,6 +50,99 @@ describe("an app's file", () => {
   });
 });
 
+
+const FILE: Json = {
+  services: {
+    web: { image: "busybox", volumes: [{ type: "volume", source: "data", target: "/data" }] },
+    worker: { image: "busybox" },
+    other: { image: "busybox" },
+  },
+  volumes: { data: {} },
+};
+const WEB = { service: "web", path: "/knowledge" };
+const WORKER = { service: "worker", path: "/data/knowledge" };
+const mountsOf = (adapted: Json | null, service: string) => (((adapted!.services as Record<string, Json>)[service]!.volumes as Json[] | undefined) ?? []).filter((v) => String(v.source).startsWith(KNOWLEDGE_PREFIX));
+
+describe("mounting knowledge bases", () => {
+  it("leaves the file as it was for an app given none", () => {
+    const plain = adapt(spec, FILE);
+    expect(adapt({ ...spec, knowledge: null }, FILE)).toEqual(plain);
+    // An app whose kit asks for knowledge and has none yet is checked this way in the review.
+    expect(adapt({ ...spec, knowledge: { mounts: [WEB, WORKER], bases: [] } }, FILE)).toEqual(plain);
+  });
+
+  it("mounts each one at <path>/<name> in every listed service and in no other, from Your Space's own volumes", () => {
+    const result = adapt({ ...spec, knowledge: { mounts: [WEB, WORKER], bases: ["course-notes", "recipes"] } }, FILE);
+    expect(result.refusals).toEqual([]);
+    const volume = (name: string) => knowledgeVolume("your-space", name);
+    expect(mountsOf(result.adapted, "web")).toEqual([
+      { type: "volume", source: volume("course-notes"), target: "/knowledge/course-notes", volume: { nocopy: true } },
+      { type: "volume", source: volume("recipes"), target: "/knowledge/recipes", volume: { nocopy: true } },
+    ]);
+    expect(mountsOf(result.adapted, "worker").map((m) => m.target)).toEqual(["/data/knowledge/course-notes", "/data/knowledge/recipes"]);
+    expect(mountsOf(result.adapted, "other")).toEqual([]);
+    // Compose uses the volumes as they are and never makes or removes them.
+    const volumes = result.adapted!.volumes as Record<string, Json>;
+    expect(volumes[volume("recipes")]).toEqual({ external: true, name: volume("recipes") });
+    expect(result.adaptations.filter((a) => a.detail.includes("knowledge bases")).map((a) => a.service)).toEqual(["web", "worker"]);
+  });
+
+  it("refuses a listed service the file doesn't have, and one of Your Space's own", () => {
+    for (const service of ["missing", "ys-egress", "ys-publish", "ys-dns"]) {
+      const result = adapt({ ...spec, knowledge: { mounts: [{ service, path: "/knowledge" }], bases: [] } }, FILE);
+      expect(result.adapted, service).toBeNull();
+      expect(result.refusals.map((r) => [r.service, r.setting]), service).toEqual([[service, "knowledge"]]);
+    }
+  });
+
+  it("refuses a file that mounts anything of its own at or inside a listed service's path", () => {
+    const own = (volumes: Json[], tmpfs?: unknown): Json => ({ services: { web: { image: "busybox", volumes, ...(tmpfs ? { tmpfs } : {}) }, worker: { image: "busybox" } }, volumes: { data: {} } });
+    const inside = [
+      own([{ type: "volume", source: "data", target: "/knowledge" }]),
+      own([{ type: "volume", source: "data", target: "/knowledge/notes/deep" }]),
+      own([], ["//knowledge"]),
+      own([], "/x/../knowledge/notes:size=1m"),
+    ];
+    for (const file of inside) expect(adapt({ ...spec, knowledge: { mounts: [WEB], bases: [] } }, file).adapted, JSON.stringify(file)).toBeNull();
+    // A mount beside the path, or in a service that isn't listed, is fine.
+    expect(adapt({ ...spec, knowledge: { mounts: [WEB], bases: [] } }, own([{ type: "volume", source: "data", target: "/knowledge-old" }])).adapted).not.toBeNull();
+    expect(adapt({ ...spec, knowledge: { mounts: [WORKER], bases: [] } }, own([{ type: "volume", source: "data", target: "/data/knowledge" }])).adapted).not.toBeNull();
+  });
+
+  it("refuses a knowledge base whose folder would be one of the files Docker mounts", () => {
+    const result = adapt({ ...spec, knowledge: { mounts: [{ service: "web", path: "/etc" }], bases: ["hosts", "notes"] } }, FILE);
+    expect(result.adapted).toBeNull();
+    expect(result.refusals.map((r) => r.reason).join(" ")).toContain("/etc/hosts");
+  });
+});
+
+describe("the app spec's knowledge", () => {
+  const base = { project: "ys-reader", app: "reader", compose: "services: {}", env: {}, pins: {} };
+  it("takes 1 to 20 services, each once with a normalised path, and distinct knowledge base names", () => {
+    expect(validateSpec({ ...base, knowledge: { mounts: [WEB, WORKER], bases: ["a", "b-2"] } }).knowledge).toEqual({ mounts: [WEB, WORKER], bases: ["a", "b-2"] });
+    expect(validateSpec({ ...base, knowledge: null }).knowledge).toBeNull();
+  });
+
+  it("refuses anything else", () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({ service: `s${i}`, path: "/knowledge" }));
+    const bad: unknown[] = [
+      { mounts: [], bases: [] },
+      { mounts: many, bases: [] },
+      { mounts: [WEB, WEB], bases: [] },
+      { mounts: [{ service: "web", path: "knowledge" }], bases: [] },
+      { mounts: [{ service: "web", path: "/" }], bases: [] },
+      { mounts: [{ service: "web", path: "/a/../b" }], bases: [] },
+      { mounts: [{ service: "web", path: "/proc/x" }], bases: [] },
+      { mounts: [{ service: "", path: "/knowledge" }], bases: [] },
+      { mounts: [WEB], bases: ["Notes"] },
+      { mounts: [WEB], bases: ["a", "a"] },
+      { mounts: [WEB], bases: "a" },
+      { path: "/knowledge", bases: [] },
+      "yes",
+    ];
+    for (const knowledge of bad) expect(() => validateSpec({ ...base, knowledge }), JSON.stringify(knowledge)).toThrow(SpecError);
+  });
+});
 
 describe("a knowledge base's name, as the server sends it", () => {
   it("is only a string, never a value that reads as one", () => {

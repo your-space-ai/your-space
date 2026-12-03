@@ -1,12 +1,16 @@
 ---
-title: "Keep files in a knowledge base"
+title: "Share files between apps"
 ---
 
-A knowledge base is a folder of files that Your Space keeps for you. It belongs to Your Space and
-not to any app, so removing an app, or deleting an app's data, never removes it.
+A knowledge base is a folder of files that Your Space keeps for you and that you can share with
+your apps. An app you share it with gets it as a folder of its own and reads and writes its files
+as ordinary files. Two apps that share a knowledge base see each other's files, so notes written in
+one app are there in the other.
 
-You can create knowledge bases now. Sharing one with your apps, and keeping one in sync with a
-folder in Google Drive, are planned and described in the
+A knowledge base belongs to Your Space and not to any app, so removing an app, or deleting an app's
+data, never removes it.
+
+Keeping a knowledge base in sync with a folder in Google Drive is planned and described in the
 [knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md).
 
 ## Create a knowledge base
@@ -20,6 +24,50 @@ folder in Google Drive, are planned and described in the
 
 The list on the page shows each knowledge base with its title and name.
 
+## Share knowledge bases with an app
+
+Only an app whose kit asks for knowledge can be given knowledge bases. When you install one, the
+review says the app can use the knowledge bases you share with it. Installing gives it none.
+
+1. Open the app's page from **Apps**.
+2. Under **Knowledge**, tick the knowledge bases the app may read and write.
+3. Choose **Save knowledge bases**. Your Space restarts the parts of the app that use the folders.
+   The app's data is kept.
+
+The info icon beside the section's first line says where the app gets the folders. To take a
+knowledge base away, untick it and save. The files stay in the knowledge base for your other apps.
+
+An app sees only the knowledge bases you gave it. Every app you give one can change and delete its
+files. Your Space sets no limits between apps yet, and one limit comes from the apps themselves. A
+file keeps the owner and permissions of the app that made it, so another app that runs as another
+user may not be able to change that file.
+
+If the app can't be restarted with the new folders, its page shows it as failed with the reason, and
+your choice stays saved. Choose **Start** on the page to try again.
+
+## For kit authors
+
+A kit asks for knowledge with one line. The app's interface service then gets each knowledge base
+the owner shares at `/knowledge/<name>`.
+
+```yaml
+knowledge: {}
+```
+
+A kit can name another path, or say which of the app's services get the folders and where, so a
+background worker can read them too.
+
+```yaml
+knowledge:
+  services:
+    web: /knowledge
+    worker: /data/knowledge
+```
+
+The app finds its knowledge bases by listing the path. The
+[kit format](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/contracts/kit-format.md)
+has the full rules.
+
 ## Where the files are
 
 Your Space keeps each knowledge base in a Docker volume of its own on the machine that runs your
@@ -29,7 +77,8 @@ the knowledge base is deleted, and nothing deletes one yet. The backup that
 which stay in their volume like your apps' data.
 
 What Your Space records in its database is the knowledge base's name and title, who created it and
-when. Its log records the name when one is created. Neither holds any file or file name.
+when, which apps you shared it with, and each time you shared it or took it away. Its log records
+the name when one is created. Neither holds any file or file name.
 
 ## If creating one fails
 
