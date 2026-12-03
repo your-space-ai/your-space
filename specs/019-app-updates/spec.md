@@ -9,7 +9,8 @@
 **Delivery notes**: Not built. This specification replaces a draft of 2026-11-27 that was never
 merged ([the earlier draft](#the-earlier-draft)). The owner accepted all eight recommendations on 2026-12-03: "the reccs for 1-8 i agree with all of
 them spec is stamped." Decisions 1, 6 and 8 were new, and the others carried an answer the owner
-gave on that draft.
+gave on that draft. Decisions 9 to 11 were added on 2026-12-03 from the review of the merged
+text. They are open, and each carries a recommendation for the owner.
 
 **Input**: An installed app can't change its kit or version. Your Space answers "Remove it first",
 so an update means removing the app and installing it again. A fix to a kit can't reach a running
@@ -42,7 +43,8 @@ journey [020](../020-approved-host-lookups/spec.md) (lookups and one-time servic
 ## Decisions
 
 The owner decided all eight on 2026-12-03, each as recommended. Each row gives the decision first,
-then the alternative that was considered and what it costs. The sections below hold the detail.
+then the alternative that was considered and what it costs. Rows 9 to 11 are open and give a
+recommendation in place of a decision. The sections below hold the detail.
 
 | # | Question | Decision | Alternative and its cost | State |
 | --- | --- | --- | --- | --- |
@@ -54,6 +56,9 @@ then the alternative that was considered and what it costs. The sections below h
 | 6 | How does new access get the owner's OK? | The review lists it under **Needs your OK**, and choosing **Update** is the OK for all of it. | A switch for each item, so the owner can take an update without its new host. It gives more control, more states to build and test, and an app that may break without a host its new version needs. | **Decided by the owner, 2026-12-03,** as recommended. See [section 5](#5-changes-that-need-the-owner-again). |
 | 7 | Can an update move an app to another kit or kit location? | No. An update follows the installed kit at its own location. Each platform read updates an app from the catalog entry it was installed from, and none was found that does otherwise. | Update from any link the owner gives. An update could then replace an app with a different one under the same name and data. | **Decided by the owner, 2026-12-03,** as recommended. |
 | 8 | Is there a command for it in the first version? | Yes, one command, built last. `your-space app update <app>` shows the review and applies it. It stops and points to the app's page when the update needs the owner's OK or a value. A command beside the dashboard is usual, and YunoHost updates apps from its command line. | No command in the first version, which is one pull request fewer. An agent that operates an installation must then use the browser. | **Decided by the owner, 2026-12-03,** as recommended. See [section 10](#10-from-the-command-line). |
+| 9 | What does a new update do when a copy from a failed rollback is still kept? | Recommended. The update first puts the kept copy back, as starting the app does, and keeps it as this update's copy. It takes no new copy, so there is still one. The app was Failed, so what is discarded is only what a version that never ran wrote. No precedent was found in the platforms read. | Refuse the update until the app runs again or the owner deletes the copy. It is simpler, and it blocks the newer kit that is usually the remedy. A second copy was also considered. It doubles the disk and leaves two copies to tell apart. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
+| 10 | After a restart of Your Space at step 4, how does Your Space know the new version was started? | Recommended. The job records that Compose's start returned. When the record is missing, Your Space runs the start again and then waits. `docker compose up` recreates only what differs from the file, so running it twice is safe, and this is the standard way to use it. | Compare the running containers' images and Compose hashes with the candidate. It is more code of our own, and it can't tell a kit-only change, which replaces no container, from a start that never ran. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
+| 11 | When is the copy deleted after a rollback? | Recommended. FR-012 follows section 8. The copy is deleted when the app is Running again or the owner deletes it, and the previous version's record is deleted once the data and the definition are back. FR-012 said the copy is gone after a finished rollback, which contradicted section 8. | Delete the copy when the rollback finishes, as FR-012 said. The test is simpler, and a previous version that damages the data put back leaves the owner with no copy. | **Open.** Needs the owner's decision. See [section 9](#9-what-is-stored-and-logged). |
 
 ## What Exists Today
 
@@ -317,7 +322,9 @@ again shortly. Today's bare "The app is unavailable." would read as a broken app
 can't be approved while the app updates. It keeps waiting, and its time limit keeps running.
 
 **A stopped app.** An update starts the app, so a stopped app is started first, by the owner. A
-failed or degraded app can be updated, since a kit's fix is often the reason for the update.
+failed or degraded app can be updated, since a kit's fix is often the reason for the update. When a
+copy from a failed rollback is still kept for that app, the update puts that copy back first and
+keeps it as its own copy (decision 9).
 
 **One change at a time.** An update is refused while another job runs for the app, and the regular
 check leaves an updating app alone, as it does for any job.
@@ -375,8 +382,10 @@ it reached. When Your Space starts, it looks at where the update stopped.
 
 - Before the start of step 4, nothing of the new version ran. Your Space restores the definition,
   starts the app again if the copy had stopped it, and reports that the update didn't happen.
-- From step 4 on, Your Space takes up the wait of step 5 where it is. An app that is Running has
-  been updated. A one-time service that is still running is left to finish. Only an app that fails
+- From step 4 on, Your Space first looks for the job's record that Compose's start returned. When
+  the record is missing, the new version may never have been started, so Your Space runs the start
+  again, which changes nothing that already matches the new file (decision 10). It then takes up
+  the wait of step 5 where it is. An app that is Running has been updated. A one-time service that is still running is left to finish. Only an app that fails
   the wait is rolled back.
 - A rollback is a step of its own in the job's record. When the restart came during a rollback,
   Your Space carries on with the rollback and never takes the previous version, running again, for
@@ -525,7 +534,9 @@ the command line was left for later.
   the update before anything changed.
 - **FR-012** What is stored and logged, and for how long, is as
   [section 9](#9-what-is-stored-and-logged) says. A test shows that the previous version's record
-  and the copy are gone after a successful update and after a finished rollback.
+  and the copy are gone after a successful update. After a rollback, a test shows that the record is
+  gone once the data and the definition are back, and that the copy is gone only once the app is
+  Running again or the owner deleted it (decision 11).
 - **FR-013** The review tells the owner, before they agree, how long the app is unavailable and
   what going back means for this update. The guide lists what can't be undone.
 - **FR-014** `your-space app update` behaves as [section 10](#10-from-the-command-line) says and
@@ -578,7 +589,8 @@ when a decision goes the other way.
 - **Includes.** The previous version's record. The rollback, also for an update that a restart
   interrupted. The `app.update_rolled_back` event. The review's sentence on what going back means.
 - **Verified by.** Tests for FR-010 and FR-012 with a version that exits on start, a migration that
-  fails, and a server restart before the start, during a migration and after the app is Running.
+  fails, and a server restart before the start, between the record of step 4 and Compose's start,
+  during a migration and after the app is Running.
 - **If a decision goes the other way.** With decision 4's other option, this pull request only
   shows the failure and restores nothing.
 
@@ -590,7 +602,8 @@ when a decision goes the other way.
   of finished one-time services, the deletion of the copy, and the guide's section on what can't be
   undone.
 - **Verified by.** Tests for FR-011 with a fixture migration that rewrites a file and then fails,
-  and with a copy that runs out of room.
+  and with a copy that runs out of room. A further test updates an app again while a copy
+  from a failed rollback is kept.
 - **If a decision goes the other way.** With decision 1's other option this pull request isn't
   built, and the review and the guide say plainly that data isn't put back.
 
