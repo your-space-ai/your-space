@@ -389,8 +389,10 @@ it reached. When Your Space starts, it looks at where the update stopped.
 - From step 4 on, Your Space first looks for the job's record that Compose's start returned, which
   also says whether the start failed (decision 10). A start recorded as failed is rolled back, as
   step 5 has it.
-- When the record is missing, the new version may never have been started, so Your Space runs the
-  start again. Compose leaves alone every container that already matches the new file. Your Space
+- When the record is missing, the new version may never have been started. Your Space first looks
+  for a one-time container of the new file that exited with an error, and rolls the update back
+  when it finds one, because section 7 says such an exit fails the update. Otherwise Your Space
+  runs the start again. Compose leaves alone every container that already matches the new file. Your Space
   looks at the app's containers as they are at that moment, and not at the note taken before the
   copy. It leaves out each one-time service of the new file whose container has finished with exit
   code 0 and the definition the file gives it, so a migration that finished while Your Space was
