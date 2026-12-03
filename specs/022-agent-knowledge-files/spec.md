@@ -469,11 +469,16 @@ folder limit. Showing hidden files read only, which still shows an agent tokens 
 
 - **A write is atomic.** The files container writes the new bytes to a temporary file in the same
   folder and renames it over the name, which is the standard way. An app never reads half a file.
-  The temporary file has a hidden name beginning `.ys-`, so no agent sees it. A sync that runs in
-  that instant can copy it to Drive and removes it at its next run.
+  The temporary file has a hidden name of one exact form, `.ys-write-`, then 32 random hexadecimal
+  characters, then `.tmp`, so no agent sees it. A sync that runs in that instant can copy it to
+  Drive and removes it at its next run.
 - **A temporary file left behind.** A files container that stops in the middle of a write leaves
-  its temporary file. When it starts, a files container deletes every file of that name form in
-  its knowledge base, and the next sync removes them from Drive.
+  its temporary file. When it starts, a files container deletes the ordinary files in its
+  knowledge base whose whole name has that exact form, and the next sync removes them from Drive.
+  It deletes nothing else, so an owner's own file that merely begins with `.ys-` is left alone.
+  The form is narrow enough that no file of the owner's is expected to have it. A folder of
+  temporary files at the top of the knowledge base would need no name rule, and it would show up
+  as a folder in the owner's Drive for good.
 - **Whose file.** A file an agent writes belongs to the files container's user, which is Your
   Space's, and is readable and writable by everyone, so every app with the knowledge base can edit
   it. This holds for a new file, a new folder and a replaced file alike. A replaced file is a new
@@ -672,8 +677,8 @@ This journey depends on nothing in #196, and works the same if #196 changes or i
   The files container handles one write to a file at a time.
 - **FR-008**: A write replaces a file atomically, creates the folders its path needs, and makes
   every file and folder it writes, new or replaced, readable and writable by everyone and owned by
-  the files container's user. A files container deletes its own leftover temporary files when it
-  starts.
+  the files container's user. A files container deletes, when it starts, the ordinary files whose
+  whole name has the exact form of its own temporary files, and no other file.
   There is no call to rename, move or copy a file, or to create, rename or delete a folder.
 - **FR-009**: A path follows the grammar of [section 6](#6-paths-links-and-hidden-files). The
   files container resolves every path beneath the knowledge base's folder and refuses, by a check
