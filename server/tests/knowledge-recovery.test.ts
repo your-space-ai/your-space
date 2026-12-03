@@ -129,6 +129,9 @@ describe("the regular check of the apps", () => {
     await check();
     expect(applies()).toBe(before + 1);
     expect(mounted()).toEqual(["course-notes"]);
+    // The containers match again, which a check confirms and which ends the wait between tries.
+    await check();
+    expect(applies()).toBe(before + 1);
     // A kit that lists a service the app's file doesn't start is not held against the app.
     const id = await appId();
     const [row] = await t.db.select({ kit: app.kit }).from(app).where(eq(app.id, id));
@@ -137,9 +140,15 @@ describe("the regular check of the apps", () => {
       .set({ kit: { ...row!.kit!, knowledge: { mounts: [...row!.kit!.knowledge!.mounts, { service: "profiled", path: "/knowledge" }] } } })
       .where(eq(app.id, id));
     await check();
-    const settledAt = applies();
     await check();
-    expect(applies()).toBe(settledAt);
+    expect(applies()).toBe(before + 1);
+    // A container that keeps restarting without the folder counts as missing it.
+    runtime.running.set("ys-notes", [
+      { name: "side", role: "app", state: "running" },
+      { name: "web", role: "app", state: "restarting" },
+    ]);
+    await check();
+    expect(applies()).toBe(before + 2);
   });
 
   it("leaves a stopped app as it is", async () => {

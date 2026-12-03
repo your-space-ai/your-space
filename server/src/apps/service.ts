@@ -965,7 +965,7 @@ export class AppsService {
    * - `extra` is set when any container of the app, running or stopped, in a listed service or not,
    *   mounts a knowledge base the app isn't given.
    * - `missing` is set for a running app when a service its kit lists and its file starts has no
-   *   container, or has a running container that lacks a knowledge base the app is given. The file's
+   *   container, or has a running or restarting container that lacks a knowledge base the app is given. The file's
    *   services are the ones the app has limits for, which the review's check listed.
    */
   private knowledgeDiffers(row: AppRow, services: ServiceState[], running: boolean, granted: string[]): { extra: boolean; missing: boolean } {
@@ -976,7 +976,8 @@ export class AppsService {
         if (!Object.hasOwn(row.limits, mount.service)) continue;
         const container = services.find((service) => service.name === mount.service);
         if (!container) missing = true;
-        else if (container.state === "running" && granted.some((name) => !(container.knowledge ?? []).includes(name))) missing = true;
+        // A container that keeps restarting counts too. It may need the folder to start at all.
+        else if ((container.state === "running" || container.state === "restarting") && granted.some((name) => !(container.knowledge ?? []).includes(name))) missing = true;
       }
     }
     return { extra, missing };
