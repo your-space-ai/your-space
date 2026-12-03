@@ -255,3 +255,58 @@ test("a change that couldn't be applied finishes once the runtime manager is bac
   await page.waitForTimeout(35_000);
   expect(await containerId(TWO)).toBe(id);
 });
+
+test("the owner renames a knowledge base, and deletes one after it is taken from its apps", async ({ page }) => {
+  test.setTimeout(480_000);
+  await signIn(page, "sam");
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/knowledge");
+
+  // Renaming changes the title everywhere Your Space shows it, and nothing in the apps.
+  const recipes = page.locator('[data-knowledge="recipes"]');
+  const webBefore = await containerId(TWO);
+  await recipes.getByRole("button", { name: "Rename" }).click();
+  await recipes.getByLabel("New title").fill("Family recipes");
+  await recipes.getByRole("button", { name: "Save title" }).click();
+  await expect(recipes.getByRole("strong")).toHaveText("Family recipes");
+  expect(await containerId(TWO)).toBe(webBefore);
+  expect(await inApp(TWO, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
+  await page.goto("/apps/notes-two");
+  await expect(page.getByRole("region", { name: "Knowledge", exact: true }).getByLabel("Family recipes")).toBeChecked();
+
+  // Deleting asks first, names the apps that use it, and needs its name typed.
+  await page.goto("/knowledge");
+  const notes = page.locator('[data-knowledge="course-notes"]');
+  await notes.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = notes.getByRole("alertdialog");
+  await expect(dialog).toContainText("can't be brought back");
+  await expect(dialog).toContainText("It is shared with Notes two");
+  const confirm = dialog.getByRole("button", { name: "Delete knowledge base" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("Type course-notes to confirm").fill("course-notes");
+
+  // While nothing can restart the app without the folder, nothing is deleted, and the page says why.
+  await compose(["stop", "runtime"]);
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 60_000 });
+  expect(await knowledgeVolume("course-notes")).not.toBe("");
+  expect(await inApp(TWO, "cat /knowledge/course-notes/week-1.md")).toBe("Week 1: cells");
+  await compose(["start", "runtime"]);
+  // The runtime manager's socket is back a moment after its container starts.
+  await expect.poll(async () => ((await (await page.request.get("/api/engine")).json()) as { reachable?: boolean }).reachable, { timeout: 60_000 }).toBe(true);
+
+  // With the runtime manager back, the knowledge base leaves its app and is deleted with its files.
+  await confirm.click();
+  await expect(notes).toHaveCount(0, { timeout: 180_000 });
+  expect(await knowledgeVolume("course-notes")).toBe("");
+  expect(await listed(TWO, "/knowledge")).toBe("recipes");
+  expect(await listed(TWO_WORKER, "/data/knowledge")).toBe("recipes");
+  expect(await inApp(TWO, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
+  const deleted = await sql(
+    "select a.kind || ' ' || k.name from event e join actor a on a.id = e.actor_id join event_knowledge_base k on k.event_id = e.id where e.type in ('knowledge.deleted', 'knowledge.retitled') order by e.created_at",
+  );
+  expect(deleted).toEqual(["human recipes", "human course-notes"]);
+  // The app's page no longer offers it.
+  await page.goto("/apps/notes-two");
+  await expect(page.getByRole("region", { name: "Knowledge", exact: true }).getByRole("checkbox")).toHaveCount(1);
+});

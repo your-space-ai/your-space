@@ -1,0 +1,207 @@
+// Journey 014: the owner renames a knowledge base, which changes nothing in any app, and deletes
+// one, which first takes it from every app that has it or whose containers still mount it.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { asc, eq } from "drizzle-orm";
+import { RuntimeError } from "../src/apps/runtime-client.ts";
+import { actor, app, appKnowledgeBase, event, eventKnowledgeBase, installJob, knowledgeBase } from "../src/db/schema.ts";
+import { createTestDatabase, type TestDatabase } from "./helpers/db.ts";
+import { createOwnerWithPassword, OWNER } from "./helpers/owner.ts";
+import { fakeGithub, FakeRuntime, kitLink, plainKit } from "./helpers/runtime.ts";
+import { cookieHeader, startServer, type TestServer } from "./helpers/server.ts";
+
+const COMPOSE = `services:
+  web:
+    image: traefik/whoami:latest
+`;
+
+let runtime: FakeRuntime;
+let t: TestDatabase;
+let server: TestServer;
+let cookie: string;
+let owner: string;
+
+beforeEach(async () => {
+  runtime = new FakeRuntime();
+  t = await createTestDatabase();
+  const fetch = fakeGithub({
+    "ys-fixtures/notes/compose.yaml": COMPOSE,
+    "ys-fixtures/vault/compose.yaml": COMPOSE,
+    ...plainKit("notes", "knowledge: {}\n"),
+    ...plainKit("vault", "knowledge: {}\n"),
+  });
+  server = await startServer(t.db, { apps: { runtime, fetch } });
+  await createOwnerWithPassword(t.db, OWNER, server.publicUrl);
+  const signedIn = await server.request("/api/auth/sign-in/username", { method: "POST", body: JSON.stringify({ username: OWNER.username, password: OWNER.password }) });
+  cookie = cookieHeader(signedIn);
+  owner = (await t.db.select({ id: actor.id }).from(actor).where(eq(actor.kind, "human")))[0]!.id;
+  expect((await send("/api/knowledge", { name: "course-notes", title: "Course notes" })).status).toBe(201);
+  expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(201);
+});
+
+afterEach(async () => {
+  await server?.close();
+  await t?.destroy();
+});
+
+const api = (path: string, init: RequestInit = {}) => server.request(path, { ...init, headers: { cookie, ...(init.headers as object) } });
+const send = (path: string, body: unknown, method = "POST") => api(path, { method, body: JSON.stringify(body) });
+
+async function settled(): Promise<void> {
+  for (let i = 0; i < 300; i++) {
+    const [job] = await t.db.select({ id: installJob.id }).from(installJob).where(eq(installJob.state, "running"));
+    if (!job) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+async function install(name: string, bases: string[]): Promise<string> {
+  const preview = (await (await send("/api/kits/preview", { kitUrl: kitLink(name) })).json()) as { previewId: string };
+  expect((await send("/api/apps", { previewId: preview.previewId, reuseData: true })).status).toBe(202);
+  await settled();
+  if (bases.length) {
+    expect((await send(`/api/apps/${name}/knowledge`, { bases }, "PUT")).status).toBe(202);
+    await settled();
+  }
+  return (await t.db.select({ id: app.id }).from(app).where(eq(app.name, name)))[0]!.id;
+}
+
+async function events(type: string) {
+  return t.db
+    .select({ actorId: event.actorId, subjectAppId: event.subjectAppId, knowledgeBase: eventKnowledgeBase.name })
+    .from(event)
+    .leftJoin(eventKnowledgeBase, eq(eventKnowledgeBase.eventId, event.id))
+    .where(eq(event.type, type))
+    .orderBy(asc(event.createdAt));
+}
+
+const names = async () => (await t.db.select({ name: knowledgeBase.name }).from(knowledgeBase).orderBy(asc(knowledgeBase.name))).map((base) => base.name);
+const mounted = (name: string) => runtime.running.get(`ys-${name}`)?.find((service) => service.name === "web")?.knowledge ?? [];
+const remove = (name: string, confirm: unknown = name) => send(`/api/knowledge/${name}`, { confirm }, "DELETE");
+
+describe("renaming a knowledge base", () => {
+  it("changes its title and nothing else, and records it against the owner", async () => {
+    await install("notes", ["course-notes"]);
+    const applies = runtime.calls.filter((c) => c.method === "apply").length;
+    const renamed = await send("/api/knowledge/course-notes", { title: "  Biology notes " }, "PATCH");
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({ name: "course-notes", title: "Biology notes" });
+    expect(await names()).toEqual(["course-notes", "recipes"]);
+    expect(mounted("notes")).toEqual(["course-notes"]);
+    expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(applies);
+    expect(await events("knowledge.retitled")).toEqual([{ actorId: owner, subjectAppId: null, knowledgeBase: "course-notes" }]);
+    // The same title again records nothing.
+    expect((await send("/api/knowledge/course-notes", { title: "Biology notes" }, "PATCH")).status).toBe(200);
+    expect((await events("knowledge.retitled")).length).toBe(1);
+  });
+
+  it("refuses a title that isn't 1 to 80 characters on one line, an unknown name, and anyone but the owner", async () => {
+    for (const title of ["", " ", "x".repeat(81), 7, undefined, "two\nlines"]) {
+      expect((await send("/api/knowledge/course-notes", { title }, "PATCH")).status, JSON.stringify(title)).toBe(400);
+    }
+    expect((await send("/api/knowledge/missing", { title: "x" }, "PATCH")).status).toBe(404);
+    expect((await send("/api/knowledge/Bad Name", { title: "x" }, "PATCH")).status).toBe(404);
+    expect((await server.request("/api/knowledge/course-notes", { method: "PATCH", body: JSON.stringify({ title: "x" }) })).status).toBe(401);
+    expect(await events("knowledge.retitled")).toEqual([]);
+  });
+});
+
+describe("deleting a knowledge base", () => {
+  it("needs its name typed, and is refused for anyone but the owner", async () => {
+    for (const confirm of [null, "", "recipe", 7]) expect((await remove("recipes", confirm)).status, JSON.stringify(confirm)).toBe(400);
+    expect((await server.request("/api/knowledge/recipes", { method: "DELETE", body: JSON.stringify({ confirm: "recipes" }) })).status).toBe(401);
+    expect((await remove("missing")).status).toBe(404);
+    expect(await names()).toEqual(["course-notes", "recipes"]);
+    expect(runtime.calls.filter((c) => c.method === "deleteKnowledge")).toEqual([]);
+  });
+
+  it("deletes one no app has, with its storage, and records it against the owner", async () => {
+    const deleted = await remove("recipes");
+    expect(deleted.status).toBe(200);
+    expect(await names()).toEqual(["course-notes"]);
+    expect([...runtime.knowledge]).toEqual(["course-notes"]);
+    // The record keeps the name after the knowledge base is gone.
+    expect(await events("knowledge.deleted")).toEqual([{ actorId: owner, subjectAppId: null, knowledgeBase: "recipes" }]);
+    // The name can be used again.
+    expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(201);
+  });
+
+  it("takes it from every running app first, which keeps their other knowledge bases", async () => {
+    const notes = await install("notes", ["course-notes", "recipes"]);
+    const vault = await install("vault", ["course-notes"]);
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(mounted("notes")).toEqual(["recipes"]);
+    expect(mounted("vault")).toEqual([]);
+    expect(await names()).toEqual(["recipes"]);
+    expect((await events("knowledge.revoked")).map((e) => [e.actorId, e.subjectAppId, e.knowledgeBase]).sort()).toEqual(
+      [
+        [owner, notes, "course-notes"],
+        [owner, vault, "course-notes"],
+      ].sort(),
+    );
+    expect(await t.db.select().from(appKnowledgeBase)).toHaveLength(1);
+  });
+
+  it("deletes nothing when an app can't let go of it, and that app keeps it", async () => {
+    await install("notes", ["course-notes"]);
+    runtime.failApply = "The engine stopped answering.";
+    const refused = await remove("course-notes");
+    expect(refused.status).toBe(409);
+    const answer = (await refused.json()) as { error: string; message: string };
+    expect(answer.error).toBe("in_use");
+    expect(answer.message).toContain("notes");
+    expect(answer.message).toContain("nothing was deleted");
+    expect(await names()).toEqual(["course-notes", "recipes"]);
+    expect(runtime.knowledge.has("course-notes")).toBe(true);
+    expect(mounted("notes")).toEqual(["course-notes"]);
+    expect(await t.db.select().from(appKnowledgeBase)).toHaveLength(1);
+    expect(await events("knowledge.deleted")).toEqual([]);
+    // Once the app can be applied, deleting again works.
+    runtime.failApply = undefined;
+    await settled();
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(await names()).toEqual(["recipes"]);
+  });
+
+  it("releases it from an app that isn't running without starting the app", async () => {
+    const notes = await install("notes", ["course-notes"]);
+    await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, notes));
+    runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "exited", exitCode: 0, knowledge: ["course-notes"] }]);
+    const applies = runtime.calls.filter((c) => c.method === "apply").length;
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(applies);
+    expect(runtime.calls.filter((c) => c.method === "down").length).toBe(1);
+    expect((await t.db.select({ desired: app.desired }).from(app).where(eq(app.id, notes)))[0]!.desired).toBe("stopped");
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
+  });
+
+  it("records it for an app that isn't running and only mounted it", async () => {
+    const notes = await install("notes", ["course-notes"]);
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, notes));
+    await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, notes));
+    runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "exited", exitCode: 0, knowledge: ["course-notes"] }]);
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
+  });
+
+  it("takes it from an app whose containers still mount it without a grant", async () => {
+    const notes = await install("notes", ["course-notes"]);
+    // The owner took it away and the apply never ran, so the containers still have the folder.
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, notes));
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(mounted("notes")).toEqual([]);
+    expect(await names()).toEqual(["recipes"]);
+  });
+
+  it("finishes when it is repeated after the storage was deleted and the record wasn't", async () => {
+    runtime.knowledge.delete("recipes");
+    expect((await remove("recipes")).status).toBe(200);
+    expect(await names()).toEqual(["course-notes"]);
+  });
+
+  it("keeps the record when the storage can't be deleted", async () => {
+    runtime.failKnowledge = new RuntimeError("The engine didn't answer.", 502, "engine_error");
+    expect((await remove("recipes")).status).toBe(503);
+    expect(await names()).toEqual(["course-notes", "recipes"]);
+    expect(await events("knowledge.deleted")).toEqual([]);
+  });
+});
