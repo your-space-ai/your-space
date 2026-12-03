@@ -94,7 +94,7 @@ decisions the specification had to make on the way.
 | 11 | What does the owner read on the screen? | Two questions in plain words, **What may this agent do with the files?** and **Which files?**, on the agent's settings in **Agents**. The full wording is in [section 11](#11-what-the-owner-sees). | The same controls on each knowledge base's page. Access would then be set in two places, since access to apps is set on the agent. | Waits for the owner. |
 | 12 | Where does access start, and what ends it? | An agent starts with no knowledge base. Access given starts at Read only. Deleting the knowledge base, disabling the agent or removing the access ends it. Changing a key ends nothing. | Give every agent every knowledge base read only. The owner's notes would be open to an agent the owner made for something else. | Waits for the owner. See [section 12](#12-access-and-what-ends-it). |
 | 13 | Does a write ask the owner first? | Not in this version. Read and write means without asking. The API is shaped so that the approval rules of #196 could apply to file writes later. | Build asking first now. A waiting write would mean keeping a file's content, up to 10 MiB, encrypted while it waits, and #196 isn't decided yet. | Waits for the owner. See [section 13](#13-asking-first-later). |
-| 14 | Who owns a file an agent writes? | Your Space, like a file the sync writes. It is readable and writable by every app that has the knowledge base. A replaced file keeps the owner and mode it had. | Write each file as a user for that agent. Apps running as other users couldn't then edit an agent's flashcards. | Waits for the owner. See [section 7](#7-what-an-agent-can-do-to-a-file). |
+| 14 | Who owns a file an agent writes? | Your Space, like a file the sync writes. It is readable and writable by every app that has the knowledge base. A file an agent replaces becomes Your Space's too, and loses the owner and mode an app gave it, as a file the sync replaces does in 014. | Keep a replaced file's owner and mode. It needs one more capability in the files container, or a write in place that an app can read half done. | Waits for the owner. See [section 7](#7-what-an-agent-can-do-to-a-file). |
 | 15 | Are there limits on how much an agent writes? | Only the 10 MiB for one file. There is no quota, so an agent with Read and write can fill the disk and, for a synced knowledge base, the Drive folder. The guide says so. | A quota for each agent and knowledge base. It is one more setting and one more counter, before any case has shown the need. | Waits for the owner. See [section 3](#3-text-binary-and-size). |
 | 16 | What when apps run on another engine? | Giving an agent a knowledge base is refused, as connecting a sync is in 014, because the files container and the server share a socket folder on one engine. | Reach the files container over the network. It would need a listening port and a credential for it. | Waits for the owner. See [section 1](#1-how-the-server-reaches-the-files). |
 
@@ -143,12 +143,35 @@ access for decision 1, and what a sync leaves in the folder.
   both sides leaves a second copy named like `n.md.conflict1`. rclone's working files stayed
   outside the synced folder.
 
+A second check ran the same day, on the `node:26-slim` image the runtime manager's image is built
+from. It asked whether the files container's rule on links can be kept by the kernel and not by a
+check before the call. The container had a read-only root, no network, no new privileges and only
+the capabilities `DAC_OVERRIDE` and `FOWNER`, as decision 1 sets it up. A script of about 30 lines
+used only Node.js's own `fs` module. It opened each part of a path with `O_NOFOLLOW`, through the
+entry in `/proc/self/fd` of the folder it had already opened, so the kernel resolves each part
+from an open folder and never from the top.
+
+- **Ordinary files work.** It read a file, and it read a file that another user had made readable
+  only by that user, inside a folder only that user could enter.
+- **Links are refused by the kernel.** A link to a file as the last part of a path was refused
+  with `ELOOP`. A link to a folder in the middle of a path, to another folder or to `/etc`, was
+  refused with `ENOTDIR`, for a read and for a write.
+- **A swap during a call loses.** The script opened a folder, then renamed that folder away and
+  put a link to another folder in its place, then finished its write. The file landed in the real
+  folder, and nothing was written through the link.
+- **A write by temporary file and rename works.** A new file was readable and writable by
+  everyone. A replaced file that had belonged to another user came out belonging to the
+  container's user, readable and writable by everyone. Giving it back to the other user was
+  refused with `EPERM`, because the container has no capability to change a file's owner.
+- **`..` is not the kernel's to refuse here.** A path part of `..` was followed, so the program
+  refuses `.` and `..` from the path's text, as [section 6](#6-paths-links-and-hidden-files) says.
+
 ### What was not checked
 
-No files container was built, so its size, its memory and its kernel-checked path resolution are
-estimates for the build to confirm. No run was made against Google Drive. The check of a write
-through a link used the remote control's upload and not a sync run, so it says nothing certain
-about 014's sync.
+No files container was built, so its size and its memory are estimates for the build to confirm.
+The second check proves the way of opening a path and not a finished program. No run was made
+against Google Drive. The check of a write through a link used the remote control's upload and not
+a sync run, so it says nothing certain about 014's sync.
 
 ## 1. How the Server Reaches the Files
 
@@ -236,7 +259,11 @@ paths from a caller who must be kept inside a folder.
   type, so nothing a file holds can make a browser run it from Your Space's address.
 - **A write.** The body is the file's bytes. The reply is `201 Created` for a new file and `204 No
   Content` for a replaced one, each with the new `ETag`.
-- **A failure.** Every failure is JSON with `error`, `message` and `blockedBy`, as in 018.
+- **A failure.** Every failure is JSON with `error` and `message`, as in 018. A refusal by Your
+  Space also carries `blockedBy: your-space`, and its message starts "Your Space blocked this
+  call." That covers `400`, `401`, `403`, `412`, `413` and `428`. A `404` for a path with nothing
+  at it and a `503` for a files container that can't be reached carry no `blockedBy`, because
+  nobody refused the call.
 - **No query.** An address with a query is refused, so nothing travels beside the path.
 - **Reads and writes.** `GET` is a read, and `PUT` and `DELETE` are writes, which is how 018 tells
   them apart.
@@ -340,8 +367,9 @@ for each conditional write.
 - An agent's write is an ordinary local change to rclone. The next sync, about a minute later,
   carries it to Drive.
 - When the same file also changed in Drive before that sync, rclone keeps both, as 014 sets it up.
-  The knowledge base's copy keeps its name, and Drive's copy appears beside it with `.conflict1` in
-  its name, such as `physics.md.conflict1`.
+  One copy keeps the name, and the other appears beside it with `.conflict1` added to its name,
+  such as `physics.md.conflict1`. Which copy keeps the name is rclone's and 014's to say, and this
+  journey doesn't depend on it.
 - To an agent a conflict copy is an ordinary file. It is listed, read and written like any other.
   Your Space doesn't mark it, merge it or hide it.
 - When a sync replaces a file an agent has read, the file's content changes, so the agent's next
@@ -401,9 +429,11 @@ to store. Excluded folders, which fail open when a folder is added.
 - **No escape.** The files container opens every path beneath the knowledge base's folder and
   refuses one that would leave it, whatever the server let through.
 - **No links.** A link is never listed. A call for a path that is a link, or that passes through a
-  link to a folder, is refused with "Your Space doesn't follow links." The files container checks
-  this with the kernel while it opens the path, so an app that swaps a folder for a link during a
-  call can't win. An agent can't make a link, because the API has no call for one.
+  link to a folder, is refused with "Your Space doesn't follow links." The files container opens
+  each part of a path from the folder it has already opened, without following a link, so the
+  kernel makes the check while the path is opened. An app that swaps a folder for a link during a
+  call can't win, which [What was checked](#what-was-checked) confirmed. An agent can't make a
+  link, because the API has no call for one.
 - **Hidden files and folders.** A name that starts with a dot is hidden. Hidden names are never
   listed, and a call for a path with a hidden segment is refused on the name alone. A notes app
   commonly keeps its settings and add-ons in a hidden folder inside the notes, and an add-on is
@@ -441,9 +471,16 @@ folder limit. Showing hidden files read only, which still shows an agent tokens 
   folder and renames it over the name, which is the standard way. An app never reads half a file.
   The temporary file has a hidden name beginning `.ys-`, so no agent sees it. A sync that runs in
   that instant can copy it to Drive and removes it at its next run.
-- **Whose file.** A new file and a new folder belong to Your Space's user and are readable and
-  writable by everyone, like a file the sync writes (014), so every app with the knowledge base can
-  edit it. A replaced file keeps the owner and mode it had.
+- **A temporary file left behind.** A files container that stops in the middle of a write leaves
+  its temporary file. When it starts, a files container deletes every file of that name form in
+  its knowledge base, and the next sync removes them from Drive.
+- **Whose file.** A file an agent writes belongs to the files container's user, which is Your
+  Space's, and is readable and writable by everyone, so every app with the knowledge base can edit
+  it. This holds for a new file, a new folder and a replaced file alike. A replaced file is a new
+  file under the old name, so it loses the owner and mode an app gave it. Journey 014 has the same
+  rule for a file the sync replaces, which becomes the sync's even where an app had made it
+  readable only by itself. Keeping the old owner would need the capability to change owners, or a
+  write in place that an app could read half done, and neither is worth it.
 - **No copy is kept.** Your Space keeps no earlier version of a file an agent replaced or deleted.
   For a synced knowledge base, Drive keeps a replaced file in its version history and a deleted
   file in its trash, by rclone's defaults (014). A local knowledge base has neither. The owner's
@@ -633,8 +670,10 @@ This journey depends on nothing in #196, and works the same if #196 changes or i
   carries `If-Match` with an `ETag`, or `If-None-Match: *`, and a `DELETE` carries `If-Match`. A
   write whose condition fails gets `412` and changes nothing. A write with no condition gets `428`.
   The files container handles one write to a file at a time.
-- **FR-008**: A write replaces a file atomically, creates the folders its path needs, and makes new
-  files and folders readable and writable by everyone. A replaced file keeps its owner and mode.
+- **FR-008**: A write replaces a file atomically, creates the folders its path needs, and makes
+  every file and folder it writes, new or replaced, readable and writable by everyone and owned by
+  the files container's user. A files container deletes its own leftover temporary files when it
+  starts.
   There is no call to rename, move or copy a file, or to create, rename or delete a folder.
 - **FR-009**: A path follows the grammar of [section 6](#6-paths-links-and-hidden-files). The
   files container resolves every path beneath the knowledge base's folder and refuses, by a check
@@ -731,7 +770,9 @@ Documents only, after the owner's run in person. It records the run under
 [Acceptance](#acceptance) and checks off the roadmap.
 
 Pull request 1 is the largest, because the files container, the access and the first read can't be
-shown without each other, and code lands with its first use.
+shown without each other, and code lands with its first use. Until pull request 2 the screen
+offers only the whole knowledge base and says so. That is the order of the stack and not the
+default of decision 5, and the journey isn't offered to owners as done before pull request 2.
 
 ## Sources
 
