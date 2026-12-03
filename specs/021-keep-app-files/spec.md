@@ -17,12 +17,25 @@ be straightforward enough if we build on top of dockers existing functionality f
 **Related**: journey [002](../002-install-an-app/spec.md), whose named volumes, kept data and
 removal this builds on, journey [014](../014-knowledge-bases/spec.md), which warns kit authors
 about files an app writes beside its mounted folders, the
-[kit format](../002-install-an-app/contracts/kit-format.md), and journey 019, updating an installed
-app in place, which is specified in
-[pull request #193](https://github.com/your-space-ai/your-space/pull/193) and not merged yet
-(see [section 9](#9-updates)).
+[kit format](../002-install-an-app/contracts/kit-format.md), and journey
+[019](../019-app-updates/spec.md), updating an installed app in place, whose decisions the owner
+accepted on 2026-12-03 (see [section 9](#9-updates)).
 
 **Number**: 021. Journey 020 left 019 free for kit updates, so this journey takes the next number.
+
+## In Plain Words
+
+Docker already keeps an app's files in two cases, and Your Space changes neither. Stopping and
+starting a container, or restarting it, loses nothing. A folder in a named volume also survives when
+the container is replaced by a new one, which is what a changed setting or an update does. What is
+lost today is a file the app saved outside every volume, and only when its container is replaced.
+
+This journey uses Docker's own named volumes and nothing custom. A kept folder is a named volume on
+that folder, exactly as if the app's Compose file had named it.
+
+Your Space adds two things on top. The owner can mark a folder as kept on the app's page, without
+editing the kit. The files already in that folder are carried into the new volume, because Docker
+fills a new volume from the app's image and not from what the running app saved.
 
 ## At a Glance
 
@@ -68,14 +81,39 @@ Docker, Compose or the surveyed platforms do the same ([prior art](#prior-art)).
 
 | # | Question | Recommendation | Alternative and cost | Standard? |
 | --- | --- | --- | --- | --- |
-| 1 | Who decides what is kept? | Both. The kit lists folders to keep, and they are kept with no question. The owner adds folders on the app's page. See [section 1](#1-who-decides). | Kit only is less to build, and an owner whose kit misses a folder must edit a kit. Owner only makes every owner find folders the kit's author already knows. | Yes. Packaged-app platforms let the packager declare, and deployment platforms let the operator add a mount. |
+| 1 | Who decides what is kept? | Both. The kit lists folders to keep, and they are kept with no question. The owner adds folders on the app's page. See [section 1](#1-who-decides). | Kit only is less to build, and an owner whose kit misses a folder must edit a kit. Owner only makes every owner find folders the kit's author already knows. Kit only is the simplest answer that works, and the recommendation goes past it for the owner's request ([possible cuts](#possible-cuts), cut 1). | Yes. Packaged-app platforms let the packager declare, and deployment platforms let the operator add a mount. |
 | 2 | What keeps a folder? | One Docker named volume for each kept folder, written into the app's Compose file by the adapter. See [section 2](#2-a-named-volume-for-each-kept-folder). | A folder of the machine mounted into the container is easier to back up by hand, and it breaks the rule that apps get no host folders. A saved image of the whole container keeps everything and freezes the app at that image. | Yes. Named volumes are Docker's own answer. |
-| 3 | How does the owner choose without knowing paths? | From a list of the folders the app has written to, which Docker reports. A path of a folder the container has can also be typed under Advanced. See [section 3](#3-choosing-a-folder). | A typed path only is what other platforms offer and needs the owner to know the image. | The typed path is standard. The list is ours and uses one Docker call. |
-| 4 | What happens to the files already there? | They are carried into the new volume. Your Space snapshots the stopped container and lets Docker fill the volume from the snapshot. See [section 4](#4-files-already-in-the-folder). | Keep from now on only, which needs no step of ours. The files the owner just asked to keep are then replaced by the image's at that restart. | No. The platforms read don't carry files over. Each call is Docker's own. |
+| 3 | How does the owner choose without knowing paths? | From a list of the folders the app has written to, which Docker reports. A path of a folder the container has can also be typed under Advanced. See [section 3](#3-choosing-a-folder). | A typed path only is what other platforms offer and needs the owner to know the image. It is the simplest answer that works (cut 2). | The typed path is standard. The list is ours and uses one Docker call. |
+| 4 | What happens to the files already there? | They are carried into the new volume. Your Space snapshots the stopped container and lets Docker fill the volume from the snapshot. See [section 4](#4-files-already-in-the-folder). | Keep from now on only, which needs no step of ours. The files the owner just asked to keep are then replaced by the image's at that restart. It is the simplest answer, and the recommendation is the most complicated part of this journey (cut 3). | No. The platforms read don't carry files over. Each call is Docker's own. |
 | 5 | Can a single file be kept? | No, in the first version. The owner keeps the folder that holds it. See [section 5](#5-single-files). | Mounting one file from a volume works on supported engines, and it broke an app that saves by replacing the file in a check here. | Folders only is what Docker's volumes offer. |
 | 6 | What about folders the image marks as data? | Leave them as Docker and Compose treat them, and show them. See [section 6](#6-folders-the-image-marks-as-data). | Turn them into named volumes on new installs, so that a reinstall gets them back. Apps installed earlier would need their files copied between volumes. | Leaving them is Compose's default. |
 | 7 | What may not be kept? | System folders, temporary folders, a folder already inside a mount, and Your Space's own services. A folder that came with the image is allowed with a warning. See [section 7](#7-what-can-be-kept). | Refusing every folder that came with the image is safer for updates and stops an owner whose app writes its settings next to its program. | Ours. Other platforms accept any path. |
-| 8 | What does stopping do to the files? | The folder is detached and its files stay until the owner deletes them. See [section 8](#8-stopping-removal-and-deletion). | Deleting at once is one state fewer and can't be undone. | Follows journey 002, where removal keeps data and deletion is separate. |
+| 8 | What does stopping do to the files? | The folder is detached and its files stay until the owner deletes them. See [section 8](#8-stopping-removal-and-deletion). | Deleting at once is one state fewer and can't be undone. Detaching without a list or a delete of its own is simpler than both (cut 4). | Follows journey 002, where removal keeps data and deletion is separate. |
+
+## Possible Cuts
+
+Chen asked on 2026-12-03 that this journey not over-complicate the situation. Each row is something
+the recommendations include beyond the least the use case needs, with what the owner would lose.
+Nothing is cut yet. The rows are ordered from the largest saving to the smallest.
+
+| # | Possible cut | What it saves | What the owner loses | Recommended? |
+| --- | --- | --- | --- | --- |
+| 1 | Only kits keep folders. The owner's page shows what is kept and nothing else. | Build steps 2 and 3, sections 3, 4 and 8, and the whole carry-over job. One pull request is left, plus acceptance. | Keeping a folder the kit missed without editing a kit, which is what the owner asked for. | No, unless the first version must be the smallest possible. It is the fallback if cut 3 is refused and the carry-over looks too heavy. |
+| 2 | No list of folders the app wrote to. The owner types a path. | The Docker changes call, the grouping into folders and the **Not kept** rows. | Choosing without knowing a path, and seeing what a restart would discard. The frozen-folder warning would need another way to tell that a folder came with the image. | No. The list is what makes this usable by someone who doesn't know the image. Cut the typed path instead (cut 6). |
+| 3 | No carry-over. A folder is kept from the next restart on and starts from the image's files. | The snapshot, the temporary container, and the failure and interruption rules of section 4. | The files in the folder at the moment of choosing **Keep**. The page would have to say "your current files in this folder will be replaced". | No. Without it, **Keep** destroys what it was asked to keep. It is the most complicated part, so it is the one to cut first if the build proves fragile. |
+| 4 | No **No longer in use** list and no delete of one folder. **Stop keeping** detaches the folder, and its files stay on disk until **Delete data**. | Build step 3 shrinks to one button. One state and one confirmation go. | Freeing one folder's space without deleting all of the app's data. | Yes. Journey 019 treats a volume an update drops the same way. |
+| 5 | No **Kept until you remove the app** group for folders the image marks as data. | Reading each image's declared folders and matching them to mounts. | Seeing that those folders survive restarts and are deleted at removal. The guide can say it once. | Yes. It shows a fact and offers no action. |
+| 6 | No typed path under Advanced, while the list stays. | One field, its validation, and the refusal of a path the container lacks. | Keeping a folder that came with the image before the app has written to it. | Yes. A folder the app hasn't written to has nothing of the owner's to lose yet. |
+| 7 | A folder a new kit adds is kept from the new version on, with no carry-over during the update. | The link between this journey's job and 019's update job. | Files the app had saved in that folder before the update. | No, if cut 3 is refused. The job exists then, and an update is where files are lost most often. |
+| 8 | No sizes. | One Docker call and its display. | Seeing how much space kept files use before deleting them. | No. It is one call, and it was part of the request. |
+
+With cuts 4, 5 and 6 the build plan is three pull requests. The first has kits keep folders, the
+second has the owner keep one and stop keeping it, and the third is the acceptance. Decision 8 then
+reads "the folder is detached and its files stay until the app's data is deleted".
+
+Section 4's failure and interruption rules came from the automated review of this specification.
+They say what the job must guarantee. If they read as too much for a specification, they can move to
+the technical plan of the second pull request, leaving one sentence here.
 
 ## What Exists Today
 
@@ -366,15 +404,13 @@ timer, because the engine measures every volume to answer.
 
 ## 9. Updates
 
-Journey 019 specifies updating an installed app in place, in
-[pull request #193](https://github.com/your-space-ai/your-space/pull/193). This section was written
-against that pull request at `chenstanilovsky/spec-update-installed-app` on 2026-12-02. The two
-journeys meet in these places.
+Journey [019](../019-app-updates/spec.md) specifies updating an installed app in place, and the
+owner accepted its eight recommendations on 2026-12-03. The two journeys meet in these places.
 
 - **An update keeps kept folders.** 019 says an update never deletes a volume, and Compose attaches
   each named volume to the new container. A kept folder is a named volume of the app, so this covers
   the kit's folders and the owner's with no rule of its own.
-- **019's copy covers kept folders.** 019 recommends copying the app's volumes before an update and
+- **019's copy covers kept folders.** 019 copies the app's volumes before an update and
   putting the copy back when the update fails. Kept folders are among those volumes. With the copy,
   a rollback returns a kept folder to its state before the update. When the owner skips the copy,
   the files stay as the new version left them.
