@@ -56,8 +56,8 @@ recommendation in place of a decision. The sections below hold the detail.
 | 6 | How does new access get the owner's OK? | The review lists it under **Needs your OK**, and choosing **Update** is the OK for all of it. | A switch for each item, so the owner can take an update without its new host. It gives more control, more states to build and test, and an app that may break without a host its new version needs. | **Decided by the owner, 2026-12-03,** as recommended. See [section 5](#5-changes-that-need-the-owner-again). |
 | 7 | Can an update move an app to another kit or kit location? | No. An update follows the installed kit at its own location. Each platform read updates an app from the catalog entry it was installed from, and none was found that does otherwise. | Update from any link the owner gives. An update could then replace an app with a different one under the same name and data. | **Decided by the owner, 2026-12-03,** as recommended. |
 | 8 | Is there a command for it in the first version? | Yes, one command, built last. `your-space app update <app>` shows the review and applies it. It stops and points to the app's page when the update needs the owner's OK or a value. A command beside the dashboard is usual, and YunoHost updates apps from its command line. | No command in the first version, which is one pull request fewer. An agent that operates an installation must then use the browser. | **Decided by the owner, 2026-12-03,** as recommended. See [section 10](#10-from-the-command-line). |
-| 9 | What does a new update do when a copy from a failed rollback is still kept? | Recommended. The update first puts the kept copy back, as starting the app does, and keeps it as this update's copy. It first finishes the earlier rollback, takes no new copy, and offers no switch to skip the copy, so there is still one. The app was Failed, so what is discarded is only what a version that never ran wrote. No precedent was found in the platforms read. | Refuse the update until the app runs again or the owner deletes the copy. It is simpler, and it blocks the newer kit that is usually the remedy. A second copy was also considered. It doubles the disk and leaves two copies to tell apart. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
-| 10 | After a restart of Your Space at step 4, how does Your Space know the new version was started? | Recommended. The job records that Compose's start returned. When the record is missing, Your Space runs the start again and then waits. `docker compose up` recreates only what differs from the file, so running it twice is safe, and this is the standard way to use it. | Compare the running containers' images and Compose hashes with the candidate. It is more code of our own, and it can't tell a kit-only change, which replaces no container, from a start that never ran. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
+| 9 | What does a new update do when a copy from a failed rollback is still kept? | Recommended. The update first puts the kept copy back, as starting the app does, and keeps it as this update's copy. It first finishes the earlier rollback, takes no new copy, and offers no switch to skip the copy, so there is still one. Putting the copy back discards whatever was written after the failed update, which can include changes a one-time service of the previous version made, and the review says so. No precedent was found in the platforms read. | Refuse the update until the app runs again or the owner deletes the copy. It is simpler, and it blocks the newer kit that is usually the remedy. A second copy was also considered. It doubles the disk and leaves two copies to tell apart. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
+| 10 | After a restart of Your Space at step 4, how does Your Space know the new version was started? | Recommended. The job records that Compose's start returned, and whether it failed. A recorded failure is rolled back. When the record is missing, Your Space runs the start again and then waits. `docker compose up` recreates only what differs from the file, so running it twice is safe, and this is the standard way to use it. | Compare the running containers' images and Compose hashes with the candidate. It is more code of our own, and it can't tell a kit-only change, which replaces no container, from a start that never ran. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
 | 11 | When is the copy deleted after a rollback? | Recommended. FR-012 follows section 8. The copy is deleted when the app is Running again or the owner deletes it, and the previous version's record is deleted once the data and the definition are back. FR-012 said the copy is gone after a finished rollback, which contradicted section 8. | Delete the copy when the rollback finishes, as FR-012 said. The test is simpler, and a previous version that damages the data put back leaves the owner with no copy. | **Open.** Needs the owner's decision. See [section 9](#9-what-is-stored-and-logged). |
 
 ## What Exists Today
@@ -326,7 +326,8 @@ failed or degraded app can be updated, since a kit's fix is often the reason for
 copy from a failed rollback is still kept for that app, the update first finishes that rollback, so
 the copy and the definition are both back and the earlier record is no longer needed. An update
 that can't finish it is refused, with the reason. The update then keeps that copy as its own copy
-(decision 9). The review says so and offers no switch to skip the copy, so a failure of this
+(decision 9). The review says so, says that anything written after the failed update is
+discarded, and offers no switch to skip the copy, so a failure of this
 update goes back with the copy, as section 8 describes.
 
 **One change at a time.** An update is refused while another job runs for the app, and the regular
@@ -385,14 +386,18 @@ it reached. When Your Space starts, it looks at where the update stopped.
 
 - Before the start of step 4, nothing of the new version ran. Your Space restores the definition,
   starts the app again if the copy had stopped it, and reports that the update didn't happen.
-- From step 4 on, Your Space first looks for the job's record that Compose's start returned. When
-  the record is missing, the new version may never have been started, so Your Space runs the start
-  again (decision 10). Compose leaves alone every container that already matches the new file.
-  Your Space leaves out each one-time service of the new file that has already finished with the
-  definition the file gives it, by the note of section 7, so a migration that finished while Your
-  Space was away doesn't run twice. It then takes up
-  the wait of step 5 where it is. An app that is Running has been updated. A one-time service that is still running is left to finish. Only an app that fails
-  the wait is rolled back.
+- From step 4 on, Your Space first looks for the job's record that Compose's start returned, which
+  also says whether the start failed (decision 10). A start recorded as failed is rolled back, as
+  step 5 has it.
+- When the record is missing, the new version may never have been started, so Your Space runs the
+  start again. Compose leaves alone every container that already matches the new file. Your Space
+  looks at the app's containers as they are at that moment, and not at the note taken before the
+  copy. It leaves out each one-time service of the new file whose container has finished with exit
+  code 0 and the definition the file gives it, so a migration that finished while Your Space was
+  away doesn't run twice.
+- Your Space then takes up the wait of step 5 where it is. An app that is Running has been
+  updated. A one-time service that is still running is left to finish. Only an app that fails the
+  wait is rolled back.
 - A rollback is a step of its own in the job's record. When the restart came during a rollback,
   Your Space carries on with the rollback and never takes the previous version, running again, for
   an update that worked.
