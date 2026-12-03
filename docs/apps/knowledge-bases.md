@@ -72,7 +72,8 @@ containers, which keeps its data, and the app starts without the folder next tim
 
 If an app can't let go of the knowledge base, nothing is deleted, that app keeps it, and the message
 names the app. Fix what stops the app from restarting, then delete again. If Your Space itself stops
-in the middle, the knowledge base and its files remain, and you delete it again.
+in the middle, the knowledge base is still listed and you delete it again. Its files may already be
+gone by then, because Your Space deletes the files just before it removes the entry.
 
 ## For kit authors
 

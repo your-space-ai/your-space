@@ -109,11 +109,15 @@ export class KnowledgeBases {
       if (busy.length) throw new AppError(409, "busy", `${busy.map((target) => target.title).join(", ")} ${busy.length === 1 ? "is" : "are"} busy with another change. Try again when it finishes.`);
       for (const target of involved) {
         const grant = grants.find((held) => held.appId === target.id);
-        if (grant) await this.db.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, target.id), eq(appKnowledgeBase.knowledgeBaseId, row.id)));
-        const failure = await this.apps.releaseKnowledge(target, name, actorId);
+        let removed = false;
+        const failure = await this.apps.releaseKnowledge(target, name, actorId, async (tx) => {
+          const gone = await tx.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, target.id), eq(appKnowledgeBase.knowledgeBaseId, row.id))).returning({ id: appKnowledgeBase.appId });
+          removed = gone.length > 0;
+        });
         if (failure) {
-          // The app keeps it, with the grant it had, so its page shows what its containers have.
-          if (grant) await this.db.insert(appKnowledgeBase).values(grant).onConflictDoNothing();
+          // The app keeps it, with the grant this deletion took, so its page shows what its containers
+          // have. A grant the owner had already taken away on the app's page is not brought back.
+          if (grant && removed) await this.db.insert(appKnowledgeBase).values(grant).onConflictDoNothing();
           throw new AppError(409, "in_use", `${target.title} couldn't let go of ${row.title}, so nothing was deleted and ${target.title} keeps it. ${failure}`);
         }
         // A running app's apply records what it took away. An app that wasn't running had no apply.

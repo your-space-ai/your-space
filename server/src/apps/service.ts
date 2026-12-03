@@ -874,9 +874,10 @@ export class AppsService {
    * A running app is applied again, which recreates the services that had the folder. An app that
    * isn't running has its stopped containers removed, which releases the volume without starting an
    * app the owner or a failure had stopped. Its data is kept, and it gets its grants when it next
-   * starts. Answers why it didn't work, or undefined when the app no longer mounts the knowledge base.
+   * starts. `removeGrant` takes the grant away while the app is held. Answers why it didn't work, or
+   * undefined when the app no longer mounts the knowledge base.
    */
-  async releaseKnowledge(row: AppRow, base: string, actorId: string): Promise<string | undefined> {
+  async releaseKnowledge(row: AppRow, base: string, actorId: string, removeGrant: (tx: Tx) => Promise<void>): Promise<string | undefined> {
     let services: ServiceState[];
     try {
       services = (await this.runtime.apps()).find((report) => report.app === row.name)?.services ?? [];
@@ -886,12 +887,21 @@ export class AppsService {
     const running = services.some((s) => s.role === "app" && (s.state === "running" || s.state === "restarting"));
     try {
       if (row.desired === "running" && running) {
-        const { jobId, done } = await this.startJob(row.id, "apply", actorId);
+        // The grant is removed in the transaction that records the job, once the job holds the app,
+        // so a change the owner saves on the app's page meanwhile is never undone by this one.
+        const { jobId, done } = await this.startJob(row.id, "apply", actorId, removeGrant);
         await done;
         const [job] = await this.db.select({ state: installJob.state, error: installJob.error }).from(installJob).where(eq(installJob.id, jobId));
         if (job?.state !== "succeeded") return job?.error ?? "It couldn't be restarted.";
-      } else if (services.some((s) => s.knowledge?.includes(base))) {
-        await this.runtime.down(`ys-${row.name}`);
+      } else {
+        if (this.busy.has(row.id)) return "It is busy with another change.";
+        this.busy.add(row.id);
+        try {
+          await this.db.transaction(removeGrant);
+          if (services.some((s) => s.knowledge?.includes(base))) await this.runtime.down(`ys-${row.name}`);
+        } finally {
+          this.busy.delete(row.id);
+        }
       }
     } catch (error) {
       return error instanceof AppError || error instanceof RuntimeError ? error.message : "It couldn't be restarted.";
