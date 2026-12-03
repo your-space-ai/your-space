@@ -43,7 +43,14 @@ file keeps the owner and permissions of the app that made it, so another app tha
 user may not be able to change that file.
 
 If the app can't be restarted with the new folders, its page shows it as failed with the reason, and
-your choice stays saved. Choose **Start** on the page to try again.
+your choice stays saved. Your Space then finishes the change by itself. About every 15 seconds it
+compares the folders the app's running parts have with the knowledge bases you gave it, and restarts
+those parts when they differ. If that fails, it tries again after a minute, then waits twice as long
+each time, up to an hour. The same happens when Your Space itself stops or restarts in the middle of
+a change. You can also choose **Start** on the app's page to try at once.
+
+An app that isn't running is left as it is, and gets the knowledge bases you gave it when it next
+starts.
 
 ## For kit authors
 
