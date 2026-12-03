@@ -3,7 +3,7 @@
 // app spec sent to the runtime manager.
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { operatorActorId, recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -141,6 +141,11 @@ const MISS_CODE: Record<SourceMiss, string> = { not_found: "not_found", not_visi
 const RECONNECT = "Create a new token and connect GitHub again, then try again.";
 /** Where the owner adds the image token: the GitHub page, or the server command. */
 const ADD_IMAGE_TOKEN = "on Your Space's GitHub page, or with docker compose exec server github image-token";
+
+/** Thrown inside a job's first step when a save changed nothing, so no job is recorded. */
+class NothingChanged extends Error {}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** The most knowledge bases an app can be given. The runtime manager has the same limit. */
 const MAX_KNOWLEDGE_BASES = 100;
@@ -873,6 +878,9 @@ export class AppsService {
       throw new AppError(400, "bad_knowledge", "Send the knowledge bases to give the app as a list of their names.");
     }
     const names = [...new Set(input as string[])];
+    // A name that isn't a knowledge base's name can't be one, and is refused before the database sees it.
+    const malformed = names.filter((base) => !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(base));
+    if (malformed.length) throw new AppError(400, "unknown_knowledge_base", "There is no knowledge base with such a name.");
     if (names.length > MAX_KNOWLEDGE_BASES) throw new AppError(400, "too_many_knowledge_bases", `An app can be given at most ${MAX_KNOWLEDGE_BASES} knowledge bases.`);
     const mounts = row.kit?.knowledge?.mounts;
     if (!mounts) throw new AppError(400, "no_knowledge", `${row.title}'s kit doesn't ask for knowledge, so it can't be given knowledge bases.`);
@@ -885,7 +893,10 @@ export class AppsService {
     const unknown = names.filter((base) => !wanted.some((found) => found.name === base));
     if (unknown.length) throw new AppError(400, "unknown_knowledge_base", `There is no knowledge base called ${unknown.join(", ")}.`);
 
-    const changed = await this.db.transaction(async (tx) => {
+    // The grants are saved while this request holds the app, as a job does, and in the transaction that
+    // records the job. An apply under way then never reads grants that change while it runs, and a
+    // save refused as busy has saved nothing.
+    const save = async (tx: Tx): Promise<boolean> => {
       const had = await tx.select({ id: appKnowledgeBase.knowledgeBaseId }).from(appKnowledgeBase).where(eq(appKnowledgeBase.appId, row.id));
       const added = wanted.filter((base) => !had.some((grant) => grant.id === base.id));
       const removedIds = had.filter((grant) => !wanted.some((base) => base.id === grant.id)).map((grant) => grant.id);
@@ -897,9 +908,26 @@ export class AppsService {
         for (const base of removed) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
       }
       return added.length + removed.length > 0;
-    });
-    if (!changed || row.desired !== "running") return { jobId: null };
-    return this.queue(row.id, "apply", actorId);
+    };
+    if (row.desired !== "running") {
+      if (this.busy.has(row.id)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
+      this.busy.add(row.id);
+      try {
+        await this.db.transaction(save);
+      } finally {
+        this.busy.delete(row.id);
+      }
+      return { jobId: null };
+    }
+    try {
+      const { jobId } = await this.startJob(row.id, "apply", actorId, async (tx) => {
+        if (!(await save(tx))) throw new NothingChanged();
+      });
+      return { jobId };
+    } catch (error) {
+      if (error instanceof NothingChanged) return { jobId: null };
+      throw error;
+    }
   }
 
   /**
@@ -966,12 +994,17 @@ export class AppsService {
    * Starts a job that applies the app; one job per app at a time. `by` is who the knowledge bases
    * the job takes from the app are recorded against, which is Your Space when it isn't given.
    */
-  async startJob(appId: string, kind: "install" | "apply" | "remove", by?: string): Promise<{ jobId: string; done: Promise<void> }> {
+  async startJob(appId: string, kind: "install" | "apply" | "remove", by?: string, first?: (tx: Tx) => Promise<void>): Promise<{ jobId: string; done: Promise<void> }> {
     if (this.busy.has(appId)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
     this.busy.add(appId);
     try {
-      const inserted = await this.db.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
-      const jobId = inserted[0]!.id;
+      // `first` saves a change in the transaction that records the job, once the app is the job's.
+      // Neither is kept when the other fails.
+      const jobId = await this.db.transaction(async (tx) => {
+        await first?.(tx);
+        const inserted = await tx.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
+        return inserted[0]!.id;
+      });
       return { jobId, done: this.runJob(jobId, appId, kind, by).finally(() => this.busy.delete(appId)) };
     } catch (error) {
       this.busy.delete(appId);
@@ -985,14 +1018,21 @@ export class AppsService {
       if (!row) throw new AppError(404, "not_found", "The app is gone.");
       if (kind === "remove") {
         await this.step(jobId, "Stopping and removing the app's containers. Its data is kept.");
+        // A removal also ends access to a knowledge base the app's containers still mount without a
+        // grant, as after a change that couldn't be applied.
+        const mountedBefore = await this.mountedKnowledge(row.name);
         await this.runtime.down(`ys-${row.name}`);
         // A removed app has no knowledge bases, so it starts with none if it is installed again. Each
         // one it had is recorded as taken away, in the same step as the removal.
         await this.db.transaction(async (tx) => {
           await tx.update(app).set({ state: "removed", desired: "removed", stateReason: null, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
           const taken = await tx.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, appId)).returning({ id: appKnowledgeBase.knowledgeBaseId });
-          if (taken.length === 0) return;
-          const bases = await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.id, taken.map((grant) => grant.id)));
+          const mounted = [...(mountedBefore ?? [])];
+          if (taken.length === 0 && mounted.length === 0) return;
+          const bases = await tx
+            .select({ id: knowledgeBase.id, name: knowledgeBase.name })
+            .from(knowledgeBase)
+            .where(or(inArray(knowledgeBase.id, taken.map((grant) => grant.id)), inArray(knowledgeBase.name, mounted)));
           const actorId = by ?? (await operatorActorId(tx));
           for (const base of bases) await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
         });
@@ -1022,8 +1062,9 @@ export class AppsService {
         });
         await Promise.all(pending);
         await this.db.update(app).set({ state: "starting", updatedAt: new Date() }).where(eq(app.id, appId));
-        await this.refreshState(row.name);
+        // The records are written before the state is read again, so a failure to read it loses none.
         if (row.kit?.knowledge) await this.settleKnowledge(appId, mountedBefore, by);
+        await this.refreshState(row.name);
       }
       await this.db.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, jobId));
     } catch (error) {

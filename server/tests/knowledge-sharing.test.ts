@@ -62,7 +62,8 @@ beforeEach(async () => {
   t = await createTestDatabase();
   const fetch = fakeGithub({
     "ys-fixtures/notes/compose.yaml": COMPOSE,
-    "ys-fixtures/vault/compose.yaml": COMPOSE,
+    // The vault kit lists two services, so its file has both.
+    "ys-fixtures/vault/compose.yaml": `${COMPOSE}  worker:\n    image: traefik/whoami:latest\n`,
     "ys-fixtures/plain/compose.yaml": COMPOSE,
     "ys-fixtures/etc/compose.yaml": COMPOSE,
     ...plainKit("notes", "knowledge: {}\n"),
@@ -207,6 +208,7 @@ describe("giving knowledge bases on the app's page", () => {
     const cases: [string, unknown, number, string][] = [
       ["plain", ["course-notes"], 400, "no_knowledge"],
       ["notes", ["missing"], 400, "unknown_knowledge_base"],
+      ["notes", ["no\u0000tes"], 400, "unknown_knowledge_base"],
       ["notes", "course-notes", 400, "bad_knowledge"],
       ["notes", [7], 400, "bad_knowledge"],
       // Its folder would be /etc/hosts, a file Docker mounts in every container.
@@ -280,7 +282,46 @@ describe("giving knowledge bases on the app's page", () => {
   });
 });
 
+describe("a change while the app is busy", () => {
+  it("is refused and saves nothing, so an apply under way never records what it didn't mount", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    // An apply is under way and holds the app.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered!: () => void;
+    const reached = new Promise<void>((resolve) => (entered = resolve));
+    const apply = runtime.apply.bind(runtime);
+    runtime.apply = async (spec, onEvent) => {
+      entered();
+      await held;
+      return apply(spec, onEvent);
+    };
+    const started = await send("/api/apps/notes/start", {});
+    await reached;
+    const refused = await send("/api/apps/notes/knowledge", { bases: ["course-notes"] }, "PUT");
+    expect(refused.status).toBe(409);
+    expect(await grantsOf("notes")).toEqual([]);
+    release();
+    runtime.apply = apply;
+    expect((await waitForJob(((await started.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    expect(await events("knowledge.granted")).toEqual([]);
+  });
+});
+
 describe("removing an app", () => {
+  it("records a knowledge base its containers still mounted without a grant", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    const id = await appId("notes");
+    // The owner took it away and the apply never ran, so the containers still have the folder.
+    await t.db.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, id));
+    const removed = await send("/api/apps/notes/remove", {});
+    expect((await waitForJob(((await removed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" }]);
+  });
+
   it("ends its grants, records each against the owner, and never deletes a knowledge base", async () => {
     await createBases("course-notes", "recipes");
     await install("notes");
