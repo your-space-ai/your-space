@@ -165,6 +165,23 @@ Established projects that reserve an address for an infrastructure container, su
 
 **Awaiting the owner's confirmation.** Three choices in that journey are recommendations and not yet decisions. They are that the responder runs in a container of its own from the unmodified CoreDNS image, that a refused lookup becomes an access request, and that an app installed earlier gets lookups at its next apply and not at an update of Your Space.
 
+### Pane permissions
+
+**Proposed (2026-12-04), not yet decided.** An app shown in a pane is framed with the two passkey permissions and nothing else, so it can't go fullscreen, start a video by itself or use the clipboard there, and neither can anything it embeds. The owner met this with an app that streams a desktop and an app that shows an embedded video player, and asked on 2026-12-04 for a specification that follows the web standard and adds no custom machinery.
+
+The [pane permissions journey](https://github.com/your-space-ai/your-space/blob/main/specs/023-pane-permissions/spec.md) recommends the following, and each point waits for the owner.
+
+- A kit lists what its app wants in a top-level `panePermissions` list. The names are the web platform's own, from a fixed list of five, which are `fullscreen`, `autoplay`, `encrypted-media`, `clipboard-write` and `clipboard-read`. Picture-in-picture is left out because a frame already has it by default. A kit that names anything else is refused at review.
+- The install review shows each permission in plain words, and confirming the install allows them, as it approves a kit's starter hosts. Nothing is granted that the review didn't show, and the owner can't add a permission the kit doesn't ask for.
+- The pane writes the allowed names into its frame's `allow` attribute for the app's own origin only, as it does for passkeys. Handing a permission on to embedded content is the app's job. Your Space sends no `Permissions-Policy` header, uses no wildcard and changes no page of the app.
+- A kit that asks for nothing gets exactly today's frame.
+- A kit update that adds a permission needs the owner's OK in the [update review of journey 019](https://github.com/your-space-ai/your-space/blob/main/specs/019-app-updates/spec.md). The owner can switch a permission off and on again on the app's page.
+- Camera, microphone, location, screen capture, payments and attached devices are not offered. A browser is expected to keep the person's answer to its own question for Your Space's address and not for the app, so Your Space would be the only guard for them.
+
+The reasoning is that the frame's `allow` attribute is the mechanism the platform already has for this, so the build is a kit field, a few lines in the review and a longer attribute. The alternatives are in the specification's decision table.
+
+If the owner accepts it, the proposal replaces one sentence of the 2026-11-29 passkey decision under [UI integration](#ui-integration), which says the kit's `pane` "stays the one thing a kit says about panes". The passkey permissions themselves stay as they are, for every app and with no kit field.
+
 ### Knowledge bases
 
 **Owner decisions, 2026-11-25.** Apps share files through knowledge bases: named volumes that belong
