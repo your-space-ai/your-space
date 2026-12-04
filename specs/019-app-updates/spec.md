@@ -144,8 +144,9 @@ image that changed.
   the repository's default branch for the same file, as the owner answered on 2026-11-27 ("Yes,
   follow main"). An app installed before this journey has only its pinned link, and follows the
   default branch too.
-- **The same app.** The new kit must name the same app as the installed one, or the update is
-  refused.
+- **The same app.** An update keeps the installed app's name. A new kit that gives a name must give
+  that name, or the update is refused. A kit that gives no name is not a mismatch, even when its
+  Compose file moved to another repository, from whose name an install would take the app's name.
 - **A moved tag is not an update** (decision 2). When the Compose file names a tag such as `1` or
   `latest` and the registry now gives a newer image for it, **Check for update** still says the app
   is up to date. The kit's author publishes a new version by committing the kit. The platforms
@@ -530,7 +531,9 @@ the command line was left for later.
   shows that it has no effect before.
 - **FR-005** Applying applies the exact candidate reviewed, and is refused when the app changed
   after the review or another job runs for it.
-- **FR-006** An update keeps everything of [section 4](#4-what-survives)'s table. A test covers
+- **FR-006** An update keeps everything of [section 4](#4-what-survives)'s table, and records the
+  new Compose file's repository, path and commit as the app's source, so a later reinstall that
+  reuses kept data is compared with that source. A test covers
   each row that exists when the test is written.
 - **FR-007** An update's job downloads before it stops anything, and signs in for private images
   as an install does.
