@@ -258,14 +258,14 @@ and that install's review asks as any install does.
   install. The owner can switch one off and on again. A switch never offers a permission the kit
   doesn't ask for.
 - Switching changes the frame's `allow` attribute. A browser fixes a frame's permissions when the
-  frame loads, so the pane reloads once in the browser where the owner flipped the switch. A pane
-  open in another browser follows the next time it loads.
+  frame loads, so the app's panes in the tab where the owner flipped the switch reload once. A pane
+  open anywhere else follows the next time it loads.
 - **A pane that is already open elsewhere.** The switch can't reach a pane that is open in another
-  browser or on another device, because Your Space has no channel into a loaded frame and this
+  tab, another browser or another device, because Your Space has no channel into a loaded frame and this
   journey adds none. Such a pane keeps the permission until it is reloaded or closed. This matters
   for `clipboard-read` and `clipboard-write`, where the app in that pane can still use the clipboard
   of that device while the owner uses it there. The page says "A pane of this app that is open in
-  another browser keeps this until you reload or close it." The limit is accepted and not closed.
+  another tab or browser keeps this until you reload or close it." The limit is accepted and not closed.
 - Switching a permission off can stop part of the app from working. The page says "The app may not
   work fully without this."
 - In a Chromium browser the owner can also answer the browser's own clipboard question with no, or
@@ -329,7 +329,7 @@ and this section is amended.
 - Changing an app's own pages or frames so that embedded content gets a permission.
 - A permission for one embedded site and not for the app.
 - A warning in the pane when the browser doesn't support a permission.
-- Taking a permission away from a pane that is already open in another browser, before that pane
+- Taking a permission away from a pane that is already open in another tab or browser, before that pane
   reloads ([section 7](#7-taking-a-permission-away)).
 - A switch for picture-in-picture, which a frame has by default.
 - Making protected video play in the Mac app, when the acceptance finds that it doesn't.
