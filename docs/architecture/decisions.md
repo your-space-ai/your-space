@@ -171,7 +171,7 @@ Established projects that reserve an address for an infrastructure container, su
 
 The [pane permissions journey](https://github.com/your-space-ai/your-space/blob/main/specs/023-pane-permissions/spec.md) recommends the following, and each point waits for the owner.
 
-- A kit lists what its app wants in a top-level `panePermissions` list. The names are the web platform's own, from a fixed list of six, which are `fullscreen`, `autoplay`, `encrypted-media`, `picture-in-picture`, `clipboard-write` and `clipboard-read`. A kit that names anything else is refused at review.
+- A kit lists what its app wants in a top-level `panePermissions` list. The names are the web platform's own, from a fixed list of five, which are `fullscreen`, `autoplay`, `encrypted-media`, `clipboard-write` and `clipboard-read`. Picture-in-picture is left out because a frame already has it by default. A kit that names anything else is refused at review.
 - The install review shows each permission in plain words, and confirming the install allows them, as it approves a kit's starter hosts. Nothing is granted that the review didn't show, and the owner can't add a permission the kit doesn't ask for.
 - The pane writes the allowed names into its frame's `allow` attribute for the app's own origin only, as it does for passkeys. Handing a permission on to embedded content is the app's job. Your Space sends no `Permissions-Policy` header, uses no wildcard and changes no page of the app.
 - A kit that asks for nothing gets exactly today's frame.
