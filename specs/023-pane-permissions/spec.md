@@ -66,8 +66,8 @@ A kit that asks for nothing gets exactly what an app gets today.
 - **In the pane.** Nothing new. The app's own fullscreen button, player or paste now works. The
   browser may still ask its own question, as [section 3](#3-what-the-owner-approves) describes.
 - **In a browser that doesn't know a permission.** The app behaves as it does today for that
-  permission, and **Open in its own tab** still works. The app's page says which browsers are known
-  to support each line ([section 9](#9-browser-differences)).
+  permission, and **Open in its own tab** still works. The app's page says so in one sentence, and
+  the guide lists what each browser supports ([section 9](#9-browser-differences)).
 
 ## Decisions
 
@@ -78,13 +78,13 @@ web platform or common practice already does it this way. The sections below hol
 | --- | --- | --- | --- | --- |
 | 1 | How does a kit ask? | A top-level list, `panePermissions`, of permission names from the fixed list. The names are the web platform's own. See [section 1](#1-how-a-kit-asks). | `pane` could become a map that holds the list, which groups the two and gives one field two shapes. The kit could carry the raw text of an `allow` attribute, which would let it name origins and wildcards that Your Space must then parse and refuse. | Yes. The names are those of the Permissions Policy registry, and a list of names is how browser extensions and mobile apps declare permissions. |
 | 2 | Which permissions can be asked for? | Six. They are `fullscreen`, `autoplay`, `encrypted-media`, `picture-in-picture`, `clipboard-write` and `clipboard-read`. A kit that names anything else is refused at review. See [section 2](#2-which-permissions-can-be-asked-for), where each has a row of its own to accept or refuse. | Leave `clipboard-read` out of the first version. It is the one permission of the six that reaches something private. An app that streams a desktop could then not paste from the owner's machine into the remote one. | Yes. An allowlist of features is what the `allow` attribute is, and embedding sites hand over a short fixed set. |
-| 3 | What does the owner approve, and is anything granted without asking? | The review shows every permission the kit asks for, and confirming the install allows them all. Nothing is granted that the review didn't show. The owner writes nothing by hand. See [section 3](#3-what-the-owner-approves). | A switch for each permission in the review gives more control and more to read, and an app may break without one it needs. Giving fullscreen to every app with no kit field would be simpler for kit authors and would change what every installed app can do today. | Yes. Journey 002 approves a kit's starter hosts the same way, and mobile and extension installs list permissions before the install. |
-| 4 | What does a kit that asks for nothing get? | Exactly today's frame, with the two passkey permissions and nothing else. See [section 4](#4-the-default). | None considered. | Yes. A frame gets nothing by default. |
+| 3 | What does the owner approve, and is anything granted without asking? | The review shows every permission the kit asks for, and confirming the install allows them all. Nothing is granted that the review didn't show. The owner writes nothing by hand. See [section 3](#3-what-the-owner-approves). | A switch for each permission in the review gives more control and more to read, and an app may break without one it needs. | Yes. Journey 002 approves a kit's starter hosts the same way, and mobile and extension installs list permissions before the install. |
+| 4 | What does a kit that asks for nothing get? | Exactly today's frame, with the two passkey permissions and nothing else. See [section 4](#4-the-default). | Give fullscreen to every app with no kit field, as passkeys are given. It is simpler for kit authors, and it changes what every installed app can do without its owner being asked. | Yes. A frame gets nothing by default. |
 | 5 | Who gets the permission, and what about content the app embeds? | The pane hands each permission to the app's own origin and to no other. Handing it on to a frame inside the app is the app's job, in the app's own markup. Your Space changes no page of the app. See [section 5](#5-embedded-content). | Hand each permission to every origin (`*`), so embedded players work with no change to the app. Any page the app's frame navigates to would then hold the permission too. | Yes. A named origin is how the passkey permissions are handed over today, and delegation frame by frame is the platform's rule. |
 | 6 | What happens when a kit update asks for more? | A new permission is listed under **Needs your OK** in journey 019's update review, and **Update** allows it. A permission the new kit drops is removed with no question. See [section 6](#6-updates). | Give a new permission at once when the update is applied without listing it. It breaks journey 019's rule that an update never widens what an app can do without the owner's OK. | Yes. It is journey 019's decision 6, unchanged. |
 | 7 | Can the owner take a permission away later? | Yes, with a switch for each one on the app's page, and the owner can switch it back on. See [section 7](#7-taking-a-permission-away). | No switch. The owner removes the app or edits its kit. It is less to build, and the constitution asks that access can be taken away by itself. | Yes. Browsers and phones offer the same switch per site or app. |
 | 8 | What is recorded? | The kit's list, which the stored kit already holds, the names the owner switched off, and one event per switch. Nothing records use. See [section 8](#8-what-is-recorded). | Record each use of a permission. Your Space can't see uses, because the browser enforces the permission, so this would need a script in the app. | Yes. |
-| 9 | What about a browser that doesn't know a permission? | The pane writes the same attribute for every browser and doesn't detect the browser. For fullscreen it also sets the older `allowfullscreen` attribute, which Safari reads. The app's page says which browsers support each line. See [section 9](#9-browser-differences). | Leave `allowfullscreen` out. Safari then gets no fullscreen in a pane. With it, Safari gives fullscreen to any page inside the app's frame and not only to the app's origin. | Yes. Embed codes for video players carry both attributes for this reason. |
+| 9 | What about a browser that doesn't know a permission? | The pane writes the same attribute for every browser and doesn't detect the browser. For fullscreen it also sets the older `allowfullscreen` attribute, which Safari reads. The guide lists what each browser supports. See [section 9](#9-browser-differences). | Leave `allowfullscreen` out. Safari then gets no fullscreen in a pane. With it, Safari gives fullscreen to any page inside the app's frame and not only to the app's origin. | Yes. Embed codes for video players carry both attributes for this reason. |
 
 ## What Exists Today
 
@@ -142,7 +142,7 @@ Space hands the permission over.
 | `fullscreen` | "Fill your whole screen." | Video, remote desktops, games and slides. | The app reaches no data through it. A fullscreen page can imitate other windows, which is the one risk. | The app must wait for a click or a key press. The browser says how to leave, and Esc leaves. |
 | `autoplay` | "Start video or sound by itself." | Video and music players. | The app reaches no data through it. The worst case is sound the owner didn't expect. | The browser applies its own autoplay rule to Your Space's page, and the app gets no more than that page would. |
 | `encrypted-media` | "Play protected video, such as films from a streaming service." | Players for paid video. | The app only plays video through it. The browser's playback module may give the video service an identifier for this browser, by the browser's own rules. | Some browsers ask before the module is first used. |
-| `picture-in-picture` | "Show a video in a small window that floats over your other windows." | Video players. | The app reaches no data through it. Browsers that support it already allow it in a frame by default, so the line changes nothing there. It is offered so that a kit can list what its player's embed code lists. | The app must wait for a click. |
+| `picture-in-picture` | "Show a video in a small window that floats over your other windows." | Video players. | The app reaches no data through it. The [Picture-in-Picture specification](https://w3c.github.io/picture-in-picture/) allows it in every frame by default, so the line is expected to change nothing. It is offered so that a kit can list what its player's embed code lists. | The app must wait for a click. |
 | `clipboard-write` | "Put text or pictures on your clipboard, so you can paste them elsewhere." | Remote desktops, editors and apps with a copy button. | The app reads nothing through it. It could replace what the owner copied, such as an address, with something else. | The app can write only while the owner is using it. |
 | `clipboard-read` | "See what you last copied, text and pictures, while you are using the app. That can include a password you copied." | Remote desktops and editors. It is unusual for any other app. | It is the one sensitive permission of the six, and the review marks it so. It is offered because pasting into a remote desktop can't work without it, and because the owner allows it for one app, sees it in plain words first and can switch it off. | The browser asks its own question the first time ([section 3](#3-what-the-owner-approves)), and the app can read only while it has the focus. |
 
@@ -155,15 +155,18 @@ outside the six.
 | `geolocation` | Where the owner is. | The reason below the table. |
 | `payment`, `identity-credentials-get`, `otp-credentials` | Money, and sign-in other than passkeys. | The reason below the table. |
 | `usb`, `serial`, `hid`, `bluetooth`, `midi` | Devices attached to the owner's machine. | The reason below the table. |
-| Every other name of the registry, such as the motion sensors, `screen-wake-lock`, `gamepad`, `keyboard-lock` and `web-share`. | Little that is private. | No app has needed one yet. One can be added to the list by amending this specification. |
+| Every other name of the registry, such as the motion sensors, `screen-wake-lock`, `gamepad` and `web-share`. | Little that is private. | No app has needed one yet. One can be added to the list by amending this specification. |
 
-The first four rows share one reason. For a permission that a browser asks the person about, the
-web platform keeps the person's answer for the page at the top, which is Your Space, and not for the
-frame that asked. The W3C Permissions specification calls this
-[permission delegation](https://www.w3.org/TR/permissions/). The browser's question would name Your
-Space's address. Once the owner said yes for one app, the browser would stay silent for every other
-app that Your Space later handed the same permission. Your Space would then be the only guard
-between an app and the owner's camera.
+The first four rows share one reason. The W3C Permissions specification says that most powerful
+features "grant permission to the top-level origin and delegate access to the requesting document
+via Permissions Policy", which it calls
+[permission delegation](https://www.w3.org/TR/permissions/). The page at the top is Your Space. So
+the browser's question is expected to name Your Space's address and not the app, and the answer is
+expected to be kept for that address. Once the owner said yes for one app, the browser would then
+stay silent for every other app that Your Space later handed the same permission, and Your Space
+would be the only guard between an app and the owner's camera. What each browser really shows and
+keeps is not confirmed, and the forbidden list doesn't wait for that, because the cautious reading
+is the safe one.
 
 A later version needs four things before it offers one of them. It needs a real app that needs
 it. It needs an approval for each app that is harder to give by accident than a line in a review. It
@@ -187,11 +190,12 @@ The same rule applies to `clipboard-read`, which is offered. Section 3 says what
   line carries the mark **Sensitive** and the sentence "Allow this only for an app you would trust
   with what you copy."
 - **The browser's own question.** For `clipboard-read`, a browser built on Chromium asks the person
-  once. By the rule in section 2 its question names Your Space and not the app, and its answer
-  covers every app the owner allowed the permission. Your Space's approval for each app is therefore
-  the real guard, which is why the line is marked and can be switched off. The guide says what the
-  browser's question looks like. The Mac app shows no question of its own and follows Your Space's
-  approval alone.
+  once. By the rule in section 2 its question is expected to name Your Space and not the app, and
+  its answer is expected to cover every app the owner allowed the permission. Your Space's approval
+  for each app is therefore treated as the real guard, which is why the line is marked and can be
+  switched off. [Build step 2](#2-the-mac-app-and-acceptance) records what the question says and
+  what a yes covers, and the guide then says so. The Mac app is expected to show no question of its
+  own and to follow Your Space's approval alone.
 
 ## 4. The Default
 
@@ -281,7 +285,7 @@ check, and [build step 2](#2-the-mac-app-and-acceptance) records what each brows
 | --- | --- | --- | --- | --- |
 | `fullscreen` | Expected to work. | Expected to work. | Expected to work through `allowfullscreen` only. | Refused today. Works after build step 2. |
 | `autoplay` | Expected to work where Your Space's page itself could start sound. | Expected to follow Firefox's own autoplay setting for Your Space's address. | Not expected to work. The owner clicks play. | To be checked. |
-| `encrypted-media` | Expected to work. | Expected to work. Firefox asks before it first plays protected video. | Unknown. | Not offered. The Mac app's engine ships without a module for protected video. |
+| `encrypted-media` | Expected to work. | Expected to work. Firefox asks before it first plays protected video. | Unknown. | Not expected to work, because the Mac app's engine is not known to ship a module for protected video. To be checked. |
 | `picture-in-picture` | Expected to work today without the permission. | Expected to work in recent versions. | Unknown. | To be checked. |
 | `clipboard-write` | Expected to work. | Unknown. Firefox doesn't list the name and applies its own clipboard rule. | Unknown, as for Firefox. | Refused today. Works after build step 2. |
 | `clipboard-read` | Expected to work after the browser's own question. | Unknown. Firefox is expected to show its own paste confirmation instead. | Unknown, as for Firefox. | Refused today. Works after build step 2, with no question from the engine. |
@@ -311,7 +315,7 @@ and this section is amended.
 - Changing an app's own pages or frames so that embedded content gets a permission.
 - A permission for one embedded site and not for the app.
 - A warning in the pane when the browser doesn't support a permission.
-- Protected video in the Mac app.
+- Making protected video play in the Mac app, when the acceptance finds that it doesn't.
 - What an app can do in its own tab, which stays the browser's matter.
 
 ## Requirements
@@ -378,9 +382,14 @@ merges by itself and leaves `main` working.
 - **Includes.** The change to `secureSession` for FR-010 and its test. On the owner's installation,
   an app that streams a desktop goes fullscreen and copies and pastes in both directions, and an
   app that shows an embedded video player starts by itself and goes fullscreen, each in its pane.
-  The run is repeated in a Chromium browser, Firefox, Safari and the Mac app, and the table of
-  [section 9](#9-browser-differences) is replaced with what was seen. The apps are described by
-  their kind and not named, and none of their files is committed.
+  Both must pass in a Chromium browser for the journey to count as Implemented, and the fullscreen
+  and clipboard cases must pass in the Mac app unless section 9's fallback applied. The run is
+  repeated in Firefox and Safari, where the results are recorded and none is required. The table of
+  [section 9](#9-browser-differences) is replaced with what was seen, with what the browser's
+  clipboard question says and what a yes to it covers. The video case also needs the app's own
+  frame around the player to hand the permissions on. When it doesn't, the record says so, the case
+  is shown with a fixture app of our own instead, and the fix belongs to the app. The apps are
+  described by their kind and not named, and none of their files is committed.
 - **Verified by.** The desktop test, and the recorded steps and results.
 
 **Journey 019.** The update rules of [section 6](#6-updates) are built with whichever lands second,
@@ -395,6 +404,8 @@ this journey's first pull request or journey 019's review.
   standard's [`allow` attribute](https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-allow).
 - The W3C [Permissions](https://www.w3.org/TR/permissions/) specification, for permission
   delegation.
+- The W3C [Picture-in-Picture](https://w3c.github.io/picture-in-picture/) specification, for its
+  default in a frame.
 - MDN's [`allow` attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#allow)
   and [Permissions-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy)
   pages and their compatibility data, read on 2026-12-04.
