@@ -78,8 +78,9 @@ It names both versions and asks first; `--yes` answers for you. Then it:
 Afterwards Your Space runs the new version, even if it was stopped before.
 
 Apps that aren't published keep running through an upgrade. Soon after it starts, the new version
-replaces the Caddy of each app you publish on a port with its own version's, which closes that
-app's port briefly and leaves the app itself running. Two upgrades restart
+replaces the Caddy of each running app you publish on a port with its own version's, which closes
+that app's port briefly and leaves the app itself running. A stopped app gets the new Caddy when
+you start it. Two upgrades restart
 a published app's own containers too, once, with its data kept. One is the first upgrade to a
 version that lets apps look up their approved hosts, and the other is an upgrade to a version that
 changes how Your Space runs the app's services.

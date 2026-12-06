@@ -122,7 +122,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 <details>
 <summary>Verified runtime isolation, storage and monitoring (002)</summary>
 
-- [x] Run each app's containers through a runtime manager, the only part of Your Space that holds the engine connection, on any Docker-compatible engine shared with Your Space; apps keep running through Your Space restarts and updates, and come back when it starts. An update replaces the Caddy of each published app, and restarts a published app when the new version changes how its services run (corrected 2026-12-06, [upgrade guide](operate/index.md#update-your-space)). (2026-11-17, [PR #25](https://github.com/your-space-ai/your-space/pull/25))
+- [x] Run each app's containers through a runtime manager, the only part of Your Space that holds the engine connection, on any Docker-compatible engine shared with Your Space; apps keep running through Your Space restarts and updates, and come back when it starts. An update replaces the Caddy of each published app that is running, and restarts such an app when the new version changes how its services run (corrected 2026-12-06, [upgrade guide](operate/index.md#update-your-space)). (2026-11-17, [PR #25](https://github.com/your-space-ai/your-space/pull/25))
 - [x] Run an app-declared database service alongside the app when needed. (2026-11-17, [PR #25](https://github.com/your-space-ai/your-space/pull/25))
 - [x] Provide app-specific durable storage that survives restarts and remains after uninstall. (2026-11-17, [PR #30](https://github.com/your-space-ai/your-space/pull/30))
 - [x] Let the owner explicitly delete retained app data from the administration UI. (2026-11-17, [PR #30](https://github.com/your-space-ai/your-space/pull/30))

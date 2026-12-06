@@ -988,8 +988,11 @@ export class AppsService {
       // the Caddy and any other container whose definition this version of Your Space writes
       // differently. That is usually none, and the app's services then keep running.
       // A renewal that succeeded isn't repeated while this server runs, even if the Caddy still shows
-      // as outdated, so the Caddy is never recreated in a loop. One that failed is tried again (`renew`).
-      if (row.desired === "running" && running && row.publish && services.some((s) => s.role === "publish" && s.outdated) && this.renewalDue(row.id)) {
+      // as outdated, so the Caddy is never recreated in a loop. One that failed is tried again
+      // (`renew`), also when no Caddy shows as outdated any more. A start that failed part way can
+      // have removed the old Caddy and left a new one that isn't running.
+      const outdated = services.some((s) => s.role === "publish" && s.outdated);
+      if (row.desired === "running" && running && row.publish && (outdated || this.renewalFailed(row.id)) && this.renewalDue(row.id)) {
         await this.renew(row);
         continue;
       }
@@ -1012,6 +1015,12 @@ export class AppsService {
       }
       if (running) await this.collectDenials(row.id, row.name);
     }
+  }
+
+  /** Whether the app's last renewal failed, so the next one is still owed. */
+  private renewalFailed(appId: string): boolean {
+    const renewal = this.renewals.get(appId);
+    return renewal !== undefined && renewal.failures > 0 && renewal.next !== Infinity;
   }
 
   private renewalDue(appId: string): boolean {
@@ -1044,7 +1053,8 @@ export class AppsService {
       } catch {
         // Counted as a failure, so the renewal is tried again.
       }
-      if (!succeeded) {
+      if (succeeded) this.renewals.set(row.id, { failures: 0, next: Infinity });
+      else {
         const wait = Math.min(RENEWAL_RETRY_MS * 2 ** failures, RENEWAL_RETRY_MAX_MS);
         this.renewals.set(row.id, { failures: failures + 1, next: Date.now() + wait });
         log("warn", "apps.renewal_failed", { app: row.name, retryInSeconds: wait / 1000 });
