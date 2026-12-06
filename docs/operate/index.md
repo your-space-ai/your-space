@@ -77,6 +77,21 @@ It names both versions and asks first; `--yes` answers for you. Then it:
 
 Afterwards Your Space runs the new version, even if it was stopped before.
 
+Apps that aren't published keep running through an upgrade. Soon after it starts, the new version
+replaces the Caddy of each running app you publish on a port with its own version's, which closes
+that app's port briefly and leaves the app itself running. A stopped app gets the new Caddy when
+you start it. Two upgrades restart
+a published app's own containers too, once, with its data kept. One is the first upgrade to a
+version that lets apps look up their approved hosts, and the other is an upgrade to a version that
+changes how Your Space runs the app's services.
+
+If replacing an app's Caddy fails, the app keeps the Caddy it had, or its port stays closed until
+the next try. Your Space tries again by itself after 1 minute, then after 2, 4 and 8 minutes, and so
+on up to once an hour, until it works, so you don't restart anything. After each failed try the
+app's page shows **Failed** with the reason for up to 15 seconds, and then the app's real state
+again. Your Space tries again only while the app itself is running. If a failed try stopped the
+app, its page keeps showing **Failed**, and you start it with **Start**.
+
 If the new version's server doesn't become ready, `upgrade` puts the previous version back: its
 files and `.env`, and the database from the backup if the new version had already changed it. Then
 it starts the previous version and says what went wrong. Restoring the backup discards none of your

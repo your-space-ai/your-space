@@ -12,6 +12,7 @@ vi.mock("../src/engine.ts", async (importOriginal) => ({
   engineJson: vi.fn(),
   engineInfo: vi.fn(),
   inspectImage: vi.fn(),
+  pullImage: vi.fn(),
   docker: vi.fn(),
   listContainers: vi.fn(),
   connectNetwork: vi.fn(),
@@ -352,6 +353,22 @@ describe("the range of an app's lookup network", () => {
     expect(subnets).toEqual(["10.201.0.0/24", "10.201.1.0/24", "10.201.2.0/24"]);
   });
 
+  it("removes a replacement container that a failed start left unstarted, before it starts the app, and nothing else", async () => {
+    const container = (name: string, state: string): ContainerSummary => ({ Id: `${name}-id`, Names: [`/${name}`], State: state, Status: state, Labels: { "com.docker.compose.project": "ys-tasks" } });
+    vi.mocked(engineModule.listContainers).mockImplementation(async (labels) =>
+      labels.includes("com.docker.compose.project=ys-tasks")
+        ? [container("ys-tasks-ys-publish-1", "exited"), container("0123456789ab_ys-tasks-ys-publish-1", "created"), container("ys-tasks-s0-1", "created"), container("ba9876543210_ys-tasks-s0-1", "running")]
+        : [],
+    );
+    const calls: string[] = [];
+    vi.mocked(engineModule.engine).mockImplementation(async (method, path) => {
+      if (method === "DELETE") calls.push(`${method} ${path} before ${subnets.length} start`);
+      return { status: 200, body: "{}" };
+    });
+    await apply(spec, () => {});
+    expect(calls).toEqual(["DELETE /containers/0123456789ab_ys-tasks-ys-publish-1-id before 0 start"]);
+  });
+
   it("stops the apply before anything starts when the pool has no free range, or isn't a range", async () => {
     process.env.YS_LOOKUP_POOL = "10.77.5.0/24";
     networks = [{ Name: "taken", IPAM: { Config: [{ Subnet: "10.77.0.0/16" }] } }];
@@ -365,6 +382,99 @@ describe("the range of an app's lookup network", () => {
     services = 128;
     await expect(apply(spec, () => {})).rejects.toThrow("This app has 128 services, and the address range Your Space gives an app's lookups holds 127.");
     expect(subnets).toEqual([]);
+  });
+});
+
+describe("the ranges of several apps applied at once", () => {
+  type Network = { Name: string; Id: string; Labels: Record<string, string>; IPAM: { Config: { Subnet: string }[] } };
+  const projects = Array.from({ length: 8 }, (_, i) => `ys-app${i}`);
+  const specOf = (project: string) => ({ project, app: project.slice(3), installation: INSTALLATION, compose: "services: {}", env: {}, interface: null });
+  const labelsOf = (project: string) => ({ "com.docker.compose.project": project, "com.docker.compose.network": "lookup", "ai.your-space.installation": INSTALLATION });
+  const rangeOf = (project: string) => networks.find((n) => n.Labels["com.docker.compose.project"] === project)?.IPAM.Config[0]!.Subnet;
+  let networks: Network[];
+  let refusals: string[];
+  let failStart: string | undefined;
+
+  beforeEach(() => {
+    networks = [];
+    refusals = [];
+    failStart = undefined;
+    delete process.env.YS_LOOKUP_POOL;
+    vi.mocked(engineModule.engineInfo).mockResolvedValue({ reachable: true, arch: "arm64", connection: "unix:///var/run/docker.sock" });
+    vi.mocked(engineModule.inspectImage).mockImplementation(async (ref) => ({ ref, registry: "docker.io", digest: "sha256:abc", platforms: [], runsHere: true }));
+    vi.mocked(engineModule.engine).mockResolvedValue({ status: 200, body: "{}" });
+    vi.mocked(engineModule.listContainers).mockResolvedValue([]);
+    vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
+      if (path === "/networks") return [...networks] as never;
+      throw new Error(`unexpected ${path}`);
+    });
+    // The fake engine keeps its networks as Docker does. Its `up` creates the app's lookup network
+    // unless it exists, and refuses a range another network holds.
+    vi.mocked(engineModule.docker).mockImplementation(async (args): Promise<CliResult> => {
+      const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+      const project = args[args.indexOf("-p") + 1]!;
+      if (args.includes("--variables")) return ok("{}");
+      if (args.includes("--format")) return ok(JSON.stringify({ name: project, services: { web: { image: "busybox:1.37" } } }));
+      if (args.includes("up")) {
+        const file = JSON.parse(readFileSync(args[args.indexOf("-f") + 1]!, "utf8")) as { networks: { lookup: { name: string; ipam: { config: { subnet: string }[] } } } };
+        const { name, ipam } = file.networks.lookup;
+        const subnet = ipam.config[0]!.subnet;
+        // Compose takes a moment between reading the file and creating the network.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (project === failStart) return { code: 1, stdout: "", stderr: "the image has no such command" };
+        if (networks.some((n) => n.Name === name)) return ok("");
+        if (networks.some((n) => n.IPAM.Config.some((c) => c.Subnet === subnet))) {
+          refusals.push(`${project} ${subnet}`);
+          return { code: 1, stdout: "", stderr: `failed to create network ${name}: Error response from daemon: invalid pool request: Pool overlaps with other one on this address space` };
+        }
+        networks.push({ Name: name, Id: `id-${name}`, Labels: labelsOf(project), IPAM: { Config: [{ Subnet: subnet }] } });
+        return ok("");
+      }
+      throw new Error(`unexpected docker ${args.join(" ")}`);
+    });
+  });
+
+  it("are all different, and Docker refuses none, as when an update renews every published app together", async () => {
+    const results = await Promise.allSettled(projects.map((project) => apply(specOf(project), () => {})));
+    expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+    // No apply reached Docker with a range another app had, because each got its own on the first try.
+    expect(refusals).toEqual([]);
+    expect(projects.map(rangeOf).sort()).toEqual(Array.from({ length: 8 }, (_, i) => `10.201.${i}.0/24`));
+  });
+
+  it("stay as they are for apps that have one, while the apps that have none take the next free ones", async () => {
+    // An installation that already runs eight apps, with a ninth and a tenth that have no range yet.
+    networks = projects.map((project, i) => ({ Name: `${project}_lookup_10.201.${i}.0-24`, Id: `net-${i}`, Labels: labelsOf(project), IPAM: { Config: [{ Subnet: `10.201.${i}.0/24` }] } }));
+    const before = projects.map(rangeOf);
+    const removed = vi.fn();
+    vi.mocked(engineModule.engine).mockImplementation(async (method) => {
+      if (method === "DELETE") removed();
+      return { status: 200, body: "{}" };
+    });
+    await Promise.all([...projects, "ys-ninth", "ys-tenth"].map((project) => apply(specOf(project), () => {})));
+    expect(projects.map(rangeOf)).toEqual(before);
+    expect([rangeOf("ys-ninth"), rangeOf("ys-tenth")].sort()).toEqual(["10.201.8.0/24", "10.201.9.0/24"]);
+    expect(refusals).toEqual([]);
+    expect(removed).not.toHaveBeenCalled();
+    expect(networks).toHaveLength(10);
+  });
+
+  it("are free again when the start they were chosen for fails", async () => {
+    failStart = "ys-app0";
+    await expect(apply(specOf("ys-app0"), () => {})).rejects.toThrow("Starting the app failed");
+    failStart = undefined;
+    await apply(specOf("ys-app1"), () => {});
+    expect(rangeOf("ys-app1")).toBe("10.201.0.0/24");
+  });
+
+  it("are free again when the apply stops before the start, as when an image can't be downloaded", async () => {
+    // The engine has none of the app's images, and the download of the first one fails.
+    vi.mocked(engineModule.engine).mockImplementation(async (method, path) => (method === "GET" && path.startsWith("/images/") ? { status: 404, body: "{}" } : { status: 200, body: "{}" }));
+    vi.mocked(engineModule.pullImage).mockRejectedValue(new Error("the registry can't be reached"));
+    await expect(apply(specOf("ys-app0"), () => {})).rejects.toThrow("the registry can't be reached");
+    vi.mocked(engineModule.engine).mockResolvedValue({ status: 200, body: "{}" });
+    await apply(specOf("ys-app1"), () => {});
+    expect(rangeOf("ys-app1")).toBe("10.201.0.0/24");
   });
 });
 

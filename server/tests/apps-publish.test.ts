@@ -430,4 +430,53 @@ describe("publishing an app", () => {
     await waitForIdle();
     expect(applies()).toBe(before + 1);
   });
+
+  it("tries a renewal that failed again from the regular check, after longer and longer waits, until it works", async () => {
+    const applies = () => runtime.calls.filter((c) => c.method === "apply").length;
+    const mark = (outdated: boolean) => runtime.running.set("ys-nopane", runtime.running.get("ys-nopane")!.map((s) => (s.role === "publish" ? { ...s, outdated } : s)));
+    const outdated = () => mark(true);
+    const [{ id }] = await t.db.select({ id: app.id }).from(app).where(eq(app.name, "nopane"));
+    const renewals = (server.apps as unknown as { renewals: Map<string, { next: number }> }).renewals;
+    const state = async () => ((await (await api("/api/apps/nopane")).json()) as { state: string }).state;
+    /** A regular check some time later, and the renewal it may have started, to its end. */
+    const checkAfter = async (ms: number) => {
+      clock += ms;
+      await server.apps!.reconcile();
+      await waitForIdle();
+      // The renewal records its result just after its job ends, and the clock moves only then.
+      await vi.waitFor(() => expect(renewals.get(id!)?.next === Infinity && runtime.failApply !== undefined).toBe(false));
+    };
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      outdated();
+      runtime.failApply = "Pool overlaps with other one on this address space";
+      const before = applies();
+      await checkAfter(0);
+      expect(applies()).toBe(before + 1);
+      // The app still runs on the Caddy it had, and the next check says so again.
+      expect(await state()).toBe("failed");
+      await checkAfter(15_000);
+      expect(await state()).toBe("running");
+      expect(applies()).toBe(before + 1);
+      // One minute after the first failure it is tried again, then two minutes after the second. The
+      // failed start left a Caddy that doesn't show as outdated, and the renewal is still owed.
+      mark(false);
+      await checkAfter(45_000);
+      expect(applies()).toBe(before + 2);
+      await checkAfter(60_000);
+      expect(applies()).toBe(before + 2);
+      runtime.failApply = undefined;
+      await checkAfter(60_000);
+      expect(applies()).toBe(before + 3);
+      expect(await state()).toBe("running");
+      // A renewal that worked isn't repeated, even if the Caddy still shows as outdated.
+      outdated();
+      await checkAfter(24 * 60 * 60_000);
+      expect(applies()).toBe(before + 3);
+    } finally {
+      runtime.failApply = undefined;
+      now.mockRestore();
+    }
+  });
 });
