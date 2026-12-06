@@ -1257,7 +1257,10 @@ its own to the app as it needs them.
   the app sees. A proxy that connects from a public address isn't trusted either: the app then sees
   the proxy's address and `http`.
 - When Your Space is updated, and for an app the forwarder published, the server recreates the
-  app's `ys-publish` once, and only that container. The port check, the start-time error and the
+  app's `ys-publish` once, and only that container. (Corrected 2026-12-06. It does so by applying
+  the app again, so the app's own containers are recreated too whenever the new version writes
+  their definitions differently, as the first version with approved host lookups did. A renewal
+  that fails is tried again by the regular check, after waits that grow from 1 minute to 1 hour.) The port check, the start-time error and the
   owner's choice of port stay as they were.
 
 **Decision update (2026-11-20):** Your Space is the owner's own dashboard, so a published app opens
