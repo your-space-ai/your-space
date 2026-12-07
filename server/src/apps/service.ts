@@ -247,7 +247,7 @@ export function plainInHttps(publicUrl: string, link: string): boolean {
 /**
  * Whether Your Space shows the app at its link in its pane: the app has a link, its kit lets it run in
  * a pane, and Your Space's page can frame the link. The one rule for both the app's Caddy, which lets
- * only Your Space frame it then, and the pane.
+ * only Your Space and the app's own pages frame it then, and the pane.
  */
 export function inPane(publicUrl: string, row: { publish: Publish | null; pane: boolean }): boolean {
   const link = row.publish?.link ?? null;

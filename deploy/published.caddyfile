@@ -26,14 +26,22 @@
 	}
 }
 
-# Shown inside Your Space: only Your Space's origin can frame the app, by the rule Your Space's own
-# Caddy applies at an app's built-in address. The app's X-Frame-Options goes, and its policy's
-# frame-ancestors, or a policy of its own when it has none, names only Your Space's origin. The rest
-# of the app's policy, its cookies and its other headers stay as the app sent them.
+# Shown inside Your Space: only Your Space's origin and the app's own pages can frame the app, by the
+# rule Your Space's own Caddy applies at an app's built-in address. The app's X-Frame-Options goes,
+# and its policy's frame-ancestors, or a policy of its own when it has none, names only 'self' and
+# Your Space's origin. The rest of the app's policy, its cookies and its other headers stay as the
+# app sent them.
+#
+# 'self' is the origin of the framed page as the browser has it, which here is the address the owner
+# reaches the app at, so it needs no setting. A browser checks every page above a framed page, so a
+# page of the app that another page of the app frames inside the pane needs both names: the app's
+# page matches 'self' and Your Space's page matches YS_ORIGIN. 'self' lets no other site in, and a
+# page of the app that another site frames still refuses. Pages of one origin can already read and
+# script each other, so a frame between them gives the app nothing new.
 (frame_on) {
 	header_down -X-Frame-Options
-	header_down Content-Security-Policy "frame-ancestors[^;]*" "frame-ancestors {$YS_ORIGIN}"
-	header_down +Content-Security-Policy "frame-ancestors {$YS_ORIGIN}"
+	header_down Content-Security-Policy "frame-ancestors[^;]*" "frame-ancestors 'self' {$YS_ORIGIN}"
+	header_down +Content-Security-Policy "frame-ancestors 'self' {$YS_ORIGIN}"
 }
 
 # Not shown inside Your Space: the app's framing headers pass through unchanged.

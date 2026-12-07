@@ -26,7 +26,7 @@ export interface AppSpec {
   interface?: { service: string; port: number } | null;
   limits?: Record<string, { memory?: number; cpus?: number }>;
   egress?: string[];
-  /** `frame`: the app's Caddy lets only Your Space's origin frame it (decision 2026-11-20). */
+  /** `frame`: the app's Caddy lets only Your Space's origin and the app's own pages frame it (decisions 2026-11-20, 2026-12-07). */
   publish?: { port: number; bind: string; frame: boolean } | null;
   /**
    * A check gives each setting the file requires and `env` has no value for a placeholder, so the

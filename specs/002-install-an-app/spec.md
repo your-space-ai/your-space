@@ -288,7 +288,7 @@ use it; then try to reach its address while signed out of Your Space.
 7. **Given** an app that sends a header forbidding framing, **When** it opens in a pane, **Then** it
    shows, and no other site can frame it.
 8. **Given** an app published on a port with a link (2026-11-20), **When** the owner opens it, **Then**
-   it shows at its link in its pane, framed only by Your Space even when it sends a header forbidding
+   it shows at its link in its pane, framed only by Your Space and by its own pages even when it sends a header forbidding
    framing. When its kit says it can't run in a pane, or its link is plain HTTP inside an HTTPS Your
    Space, its headers reach the browser unchanged and it opens at its link in its own tab.
    (2026-11-23: the "Show inside Your Space" switch, whose off state did the same, is gone.)
@@ -526,7 +526,7 @@ Level 1 matters most once there are members (journey 004); level 2 is for develo
   with passkeys runs in one; see the decision record's "UI Integration".)
 - **FR-017**: Your Space must not require apps to change their code, their requests or their sign-in
   to open in a pane. The proxy may change only what every app needs the same way: it replaces an
-  app's framing headers so that only Your Space can frame it, and applies FR-014a. It doesn't change
+  app's framing headers so that only Your Space and the app itself can frame it, and applies FR-014a. It doesn't change
   an app's own cookies otherwise; an app that can't run in a pane opens in its own tab, and its
   installation kit can say so. (2026-11-20: a published app's own Caddy replaces its framing headers
   the same way, and only them, while "Show inside Your Space" is on, as it is by default; see the
@@ -728,7 +728,7 @@ request after agreement.
    whether Your Space can create Tailscale Services itself. See research R2. (2026-11-19: on
    Tailscale, the owner publishes an app on a port and creates its Tailscale Service.)
 6. **Q6, panes and cookies (decided 2026-11-14)**: the proxy replaces framing headers so only Your
-   Space can frame an app, keeps Your Space's cookies away from apps and apps' cookies away from
+   Space, and since 2026-12-07 the app itself, can frame an app, keeps Your Space's cookies away from apps and apps' cookies away from
    Your Space and each other (FR-014, FR-014a, FR-017), and leaves apps' own cookies alone. Tested
    with the finance app in Chromium, Firefox and WebKit; rewriting apps' cookies to `SameSite=None;
    Partitioned` was tested and rejected (it splits the pane's session from the app's own tab and

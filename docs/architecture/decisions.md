@@ -1134,7 +1134,7 @@ secret and naming the app and the session. The gate checks that the session stil
 signing out of Your Space closes every app. Caddy removes the pass from requests to the app (Your
 Space's own cookies are host-only, so browsers don't send them to an app's host), removes any
 `Domain` attribute from cookies the app sets, and replaces the app's framing headers so only Your
-Space can frame it, then proxies to the upstream the gate names on the app's network. It changes
+Space, and since 2026-12-07 the app itself, can frame it, then proxies to the upstream the gate names on the app's network. It changes
 nothing else: an app's own cookies and sign-in are left alone.
 Rewriting apps' cookies to `SameSite=None; Partitioned` was tested and rejected, because it splits
 the pane's session from the app's own tab and weakens the app's CSRF protection. Caddy's built-ins
@@ -1271,7 +1271,8 @@ framed; some send `X-Frame-Options: DENY`. Each published app therefore has a se
   rule Your Space's own Caddy applies at an app's built-in address: it removes `X-Frame-Options`, and sets the `frame-ancestors` of the app's
   `Content-Security-Policy`, or of a policy of its own when the app sends none, to Your Space's
   origin alone, as Your Space's Caddy has it (`YS_ORIGIN`). Not `'self'`, and not `*`: no other
-  site, and not the app itself, can frame it. Everything else passes through unchanged: the rest of
+  site, and not the app itself, can frame it (superseded 2026-12-07: the rule also names `'self'`,
+  so the app can frame its own pages, as below). Everything else passes through unchanged: the rest of
   the app's policy, its cookies, its other headers and its bodies.
 - Off, `ys-publish` passes the app's responses on untouched, and the pane offers the app at its link,
   in its own tab, as before. So it does for an app without a link, which the pane shows at its
@@ -1296,10 +1297,37 @@ framed; some send `X-Frame-Options: DENY`. Each published app therefore has a se
 Rationale: this is the trade-off the 2026-11-14 decision already makes for every app at its built-in
 address, now made per published app and in the owner's hands. An app's protection against being
 framed guards against clickjacking: another site showing the app invisibly and steering the owner's
-clicks. Only Your Space's origin can frame the app, so the risk left is a compromised Your Space page,
+clicks. Only Your Space's origin can frame the app (2026-12-07: and the app's own pages), so the risk left is a compromised Your Space page,
 which can already control the app through the owner's session. An app the owner doesn't want shown
 inside Your Space keeps its own rules with the setting off. This supersedes, for published apps, the
 2026-11-19 and earlier 2026-11-20 statements that a published app opens at its link in its own tab.
+
+**Decision update (2026-12-07):** An app can frame its own pages. The framing rule sets
+`frame-ancestors` to `'self'` and Your Space's origin, where it named Your Space's origin alone. The
+rule applies as before: to every app at its built-in address, and in a published app's `ys-publish`
+while the pane shows the app at its link. A published app the pane doesn't show at its link keeps
+its own framing headers. A browser checks every page above a framed page against `frame-ancestors`,
+so the rule without `'self'` refused a page of the app that another page of the same app framed,
+inside the pane and in the app's own tab alike. An app that loads parts of itself in frames of its
+own address, such as its plugins, didn't work in any browser. This supersedes "not the app itself"
+in the 2026-11-20 entry above.
+
+Rationale: `'self'` is the origin of the framed page as the browser has it, so it is right at a
+built-in address, a link, a proxy or a tunnel without a setting. It names no other host, and because
+every ancestor must match, a page of the app that another site frames still refuses to show a page
+of the app inside it. An app under the rule now has what `X-Frame-Options: SAMEORIGIN` gives, the
+common default of web frameworks, and Your Space besides, with one accepted difference. For an app
+at an `http` address, a browser also matches `'self'` against the same host over `https` on its
+default port, which is another origin. That page is on the app's own host, which the owner runs, and
+a browser refuses an `http` frame inside an `https` page except on this machine's own addresses.
+Pages of one origin can already read and script each other, so a frame between them gives the app
+nothing it didn't have, and that includes a frame of its own sign-in page. The one change for an
+app that refuses every frame, with `X-Frame-Options: DENY` or `frame-ancestors 'none'`, is that its
+own pages can now frame each other; Your Space already replaced that refusal to show the app in its
+pane. An app that serves pages it doesn't trust from its own origin, such as uploaded HTML, could
+already script the app from them. Where such an app keeps those pages from scripting it with a
+sandbox, a browser may still count them as the app's own, and they can then frame the app, which a
+refusal of every frame prevented. Your Space's own pages keep `frame-ancestors 'self'` alone.
 
 Embedding and routing are separate decisions from how an app interprets authenticated identity and roles.
 Frontend controls may reflect granted access, but hiding a control is not authorization enforcement.

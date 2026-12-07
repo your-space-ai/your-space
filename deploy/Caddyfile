@@ -3,7 +3,7 @@
 #   YS_SITE           Your Space's own site: http://space.localhost, https://<YS_DOMAIN>, or http://:8080
 #   YS_APPS_SITE      the apps' site: http://*.space.localhost or https://*.<YS_DOMAIN>
 #   YS_APPS_TLS       on_demand for your own domain, so each installed app gets its own certificate
-#   YS_ORIGIN         Your Space's origin, the only page allowed to frame an app
+#   YS_ORIGIN         Your Space's origin, the only one allowed to frame an app besides the app's own
 #   YS_REDIRECT_SITES addresses that redirect to Your Space, such as http://localhost
 #   YS_REDIRECT_URL   where they redirect: sign-in works at one address only
 # Behind your own proxy, YS_PROXY_URL names Your Space's address, and every other name on port 8080
@@ -70,7 +70,9 @@
 
 # An app's address. The gate lets a request through only with the owner's pass and names where the
 # app's interface is; the app never sees Your Space's cookies or the pass, its cookies stay on its
-# own host, and only Your Space can frame it (FR-014, FR-014a, FR-017).
+# own host, and only Your Space and the app's own pages can frame it (FR-014, FR-014a, FR-017).
+# 'self' in frame-ancestors is the app's own origin, so an app can load its own pages in frames, and
+# no other site can frame it; deploy/published.caddyfile gives the reasoning.
 (apps) {
 	# Only the gate names the upstream.
 	request_header -X-YS-Upstream
@@ -91,8 +93,8 @@
 			header_up Cookie "^(__Host-)?ys-pass=[^;]*;?\s*" ""
 			header_up Cookie ";\s*(__Host-)?ys-pass=[^;]*" ""
 			header_down -X-Frame-Options
-			header_down Content-Security-Policy "frame-ancestors[^;]*" "frame-ancestors {$YS_ORIGIN}"
-			header_down +Content-Security-Policy "frame-ancestors {$YS_ORIGIN}"
+			header_down Content-Security-Policy "frame-ancestors[^;]*" "frame-ancestors 'self' {$YS_ORIGIN}"
+			header_down +Content-Security-Policy "frame-ancestors 'self' {$YS_ORIGIN}"
 			header_down Set-Cookie "(?i);\s*domain=[^;]*" ""
 		}
 	}

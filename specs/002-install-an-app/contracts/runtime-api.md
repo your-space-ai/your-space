@@ -27,9 +27,9 @@ machine, proxies to the interface, and passes the app's responses on unchanged; 
 services publish nothing. Checking or applying a published app while Your Space's Caddy isn't
 running is refused; an apply waits up to two minutes for it first. With `frame: true` (decision
 2026-11-20), which the server sends only for an app that its pane shows at its link, the Caddy lets
-only Your Space's origin frame the app: it gets `YS_FRAME=on` and
+only Your Space's origin and the app's own pages frame the app: it gets `YS_FRAME=on` and
 `YS_ORIGIN`, the origin Your Space's own Caddy has, removes the app's `X-Frame-Options`, and sets its
-policy's `frame-ancestors`, or a policy of its own, to that origin; it is labelled
+policy's `frame-ancestors`, or a policy of its own, to `'self'` and that origin; it is labelled
 `ai.your-space.frame-origin` with the origin. Without `frame`, or with `false`, it gets
 `YS_FRAME=off` and changes nothing. `frame: true` while Your Space's Caddy has no origin is refused.
 

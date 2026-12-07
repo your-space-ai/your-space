@@ -158,10 +158,9 @@ test("the app opens in a pane on its own origin, only for the signed-in owner", 
   expect(echoed).toContain("Host: whoami.space.localhost");
   expect(echoed).not.toMatch(/ys-pass|session_token/);
 
-  // Only Your Space may frame the app.
+  // Only Your Space and the app's own pages may frame the app.
   const direct = await page.request.get("http://whoami.space.localhost/");
-  expect(direct.headers()["content-security-policy"]).toContain("frame-ancestors http://space.localhost:*");
-  expect(direct.headers()["content-security-policy"]).not.toContain("'self'");
+  expect(direct.headers()["content-security-policy"]).toBe("frame-ancestors 'self' http://space.localhost:*");
   expect(direct.headers()["x-frame-options"]).toBeUndefined();
   // And only Your Space may frame its own pages, so an app's page can't show them to steer the owner.
   for (const path of ["/", "/apps", "/api/apps"]) {
@@ -444,7 +443,7 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   await expect(pane.getByRole("link", { name: "Open in its own tab" })).toHaveAttribute("href", "http://127.0.0.1:18781");
 
   // An app that refuses to be framed shows in its pane too: its Caddy lets only Your Space's origin
-  // frame it, and leaves the rest of the app's policy alone.
+  // and the app's own pages frame it, and leaves the rest of the app's policy alone.
   const installed = await serverCommand("install-app", [NOFRAME, "--publish", "--port", "18783", "--link", "http://127.0.0.1:18783"]);
   expect(installed.code, installed.stderr).toBe(0);
   const headersOf = async (): Promise<(name: string) => string[]> => {
@@ -458,9 +457,12 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   };
   const values = await headersOf();
   expect(values("x-frame-options")).toEqual([]);
-  expect(values("content-security-policy")).toEqual(["default-src 'self'; frame-ancestors http://space.localhost:*", "frame-ancestors http://space.localhost:*"]);
+  expect(values("content-security-policy")).toEqual(["default-src 'self'; frame-ancestors 'self' http://space.localhost:*", "frame-ancestors 'self' http://space.localhost:*"]);
   await page.goto("/open/noframe");
   await expect(page.frameLocator('[data-testid="app-pane"]').getByRole("heading", { name: "Refuses to be framed" })).toBeVisible({ timeout: 30_000 });
+  // The app frames a page of its own inside the pane. That page's ancestors are the app's page and
+  // Your Space's, and the browser shows it only when its policy allows both.
+  await expect(page.frameLocator('[data-testid="app-pane"]').frameLocator("iframe").getByRole("heading", { name: "Framed by its own app" })).toBeVisible({ timeout: 30_000 });
 
   // No switch takes it out of the pane: "Show inside Your Space" left with the alpha scope (decision
   // 2026-11-23), and Your Space frames a published app wherever it can.
