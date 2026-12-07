@@ -334,7 +334,8 @@ function Pane({ app, onClose }: { app: AppSummary; onClose?: () => void }) {
   // at the address the pane opened it at, as switching apps and back does.
   const [loads, setLoads] = useState(0);
   // At its link, the app is outside the gate: its own sign-in and cookies decide, and its origin is the
-  // link. Its Caddy lets only Your Space frame it while the pane shows it there.
+  // link. Its Caddy lets only Your Space and the app's own pages frame it while the pane shows it
+  // there.
   const link = app.publish?.link ?? null;
   const rel = link ? "noreferrer" : "noopener";
   const atLink = link !== null && app.publish!.inPane;
