@@ -285,8 +285,8 @@ const CADDY_WAIT_MS = 120_000;
 
 /**
  * Your Space's own Caddy: its image's ID, which a published app's Caddy runs too, and its origin, the
- * only one besides the app's own that a published app's Caddy lets frame the app. Waits up to `waitMs` for the container, as when
- * Your Space and its apps start together.
+ * only one besides the app's own that a published app's Caddy lets frame the app. Waits up to `waitMs`
+ * for the container, as when Your Space and its apps start together.
  */
 export async function ownCaddy(waitMs = 0): Promise<OwnCaddy | undefined> {
   const until = Date.now() + waitMs;
