@@ -1313,13 +1313,16 @@ supersedes "not the app itself" in the 2026-11-20 entry above.
 Rationale: `'self'` is the origin of the framed page as the browser has it, so it is right at a
 built-in address, a link, a proxy or a tunnel without a setting. It names no other site, and because
 every ancestor must match, a page of the app that another site frames still refuses to show a page
-of the app inside it. Pages of one origin can already read and script each other, so a frame
-between them gives the app nothing it didn't have, and that includes a frame of its own sign-in
-page. The one change for an app that refuses every frame, with `X-Frame-Options: DENY` or
-`frame-ancestors 'none'`, is that its own pages can now frame each other; Your Space already
-replaced that refusal to show the app in its pane. An app that serves pages it doesn't trust from
-its own origin, such as uploaded HTML, could already script the app from them. Your Space's own
-pages keep `frame-ancestors 'self'` alone.
+of the app inside it. Every app now has what `X-Frame-Options: SAMEORIGIN` gives, the common
+default of web frameworks, and Your Space besides. Pages of one origin can already read and script
+each other, so a frame between them gives the app nothing it didn't have, and that includes a frame
+of its own sign-in page. The one change for an app that refuses every frame, with
+`X-Frame-Options: DENY` or `frame-ancestors 'none'`, is that its own pages can now frame each other;
+Your Space already replaced that refusal to show the app in its pane. An app that serves pages it
+doesn't trust from its own origin, such as uploaded HTML, could already script the app from them.
+Where such an app keeps those pages from scripting it with a sandbox, a browser may still count
+them as the app's own, and they can then frame the app, which a refusal of every frame prevented.
+Your Space's own pages keep `frame-ancestors 'self'` alone.
 
 Embedding and routing are separate decisions from how an app interprets authenticated identity and roles.
 Frontend controls may reflect granted access, but hiding a control is not authorization enforcement.
