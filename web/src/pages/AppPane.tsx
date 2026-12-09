@@ -338,15 +338,15 @@ function Pane({ app, onClose }: { app: AppSummary; onClose?: () => void }) {
   const link = app.publish?.link ?? null;
   const rel = link ? "noreferrer" : "noopener";
   const atLink = link !== null && app.publish!.inPane;
-  // At its link, the pane frames the app only once its Caddy lets Your Space frame it, and at an
-  // address that carries that Caddy's ID. A page the browser cached before, such as the app's refusal
-  // to be framed while a change was applied, has another address, so it is never shown here.
+  // At its link, the pane frames the app only once its Caddy lets Your Space frame it, so the browser
+  // doesn't cache the app's refusal to be framed while a change is applied. The address is the app's
+  // plain link, because a page may build the addresses of its requests from its own full address.
   const src = !app.pane
     ? null
     : link === null
       ? `${app.origin}/`
       : atLink && app.framing
-        ? `${link}/?ys-pane=${app.framing}`
+        ? `${link}/`
         : null;
   // An app that signs in with passkeys can ask for one and create one in its pane. Browsers keep
   // WebAuthn from a frame on another origin unless the page that frames it hands it over, and Your
