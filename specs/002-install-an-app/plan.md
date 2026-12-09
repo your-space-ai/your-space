@@ -223,7 +223,7 @@ client takes `inPane` from the server: without it, it opens the link in its own 
 frames the link only once the runtime manager reports the app's `ys-publish` running with Your
 Space's origin on its label (`framing`, the container's short ID), so the browser doesn't cache the
 app's refusal to be framed while the change is applied. Until then the pane says the app shows there
-once its published port is ready. The pane frames the plain link (2026-12-08): until then it framed
+once its published port is ready. The pane frames the plain link. Before 2026-12-08 it framed
 `<link>/?ys-pane=<ID>`, which broke an app whose pages build addresses from their own full address.
 
 ### Limits and resources (FR-021, FR-021a)

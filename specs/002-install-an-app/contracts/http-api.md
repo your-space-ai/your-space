@@ -63,8 +63,8 @@ an older client sends is ignored.)
 `framing`, for an app with `inPane`, is the short ID of the app's Caddy while it runs and lets Your
 Space's origin frame the app, as the runtime manager reports it, and null until then: while a change
 is applied, or while the runtime manager can't be reached. The web client frames the link only then,
-at the plain link, so it never loads the app's refusal to be framed while a change is applied.
-(2026-12-08: until then it framed `<link>/?ys-pane=<framing>`. An app's page sees its own address,
+at the plain link, so the browser doesn't cache the app's refusal to be framed while a change is
+applied. (Before 2026-12-08 it framed `<link>/?ys-pane=<framing>`. An app's page sees its own address,
 and a page that builds addresses from it sent its requests to the wrong place.)
 
 ## Commands
