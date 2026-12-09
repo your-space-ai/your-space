@@ -1,0 +1,25 @@
+# An app whose page builds a request's address from the page's full address, for the browser tests.
+# The request reaches the app's answer only while the page's address is the app's plain address: with
+# anything after the path, the request names the front page again and the page says so.
+services:
+  web:
+    image: busybox:1.37
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /www/api
+        echo signed-in > /www/api/session
+        cat > /www/index.html <<'END'
+        <h1>Checking</h1>
+        <script>
+          fetch(location.href + "api/session")
+            .then((answer) => answer.text())
+            .then((text) => {
+              document.querySelector("h1").textContent = text.trim() === "signed-in" ? "Signed in" : "Wrong credentials";
+            });
+        </script>
+        END
+        exec httpd -f -p 8080 -h /www
+    ports:
+      - "8080:8080"
