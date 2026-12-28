@@ -144,6 +144,8 @@ describe("publishing an app", () => {
       ...plainKit("third"),
       "ys-fixtures/fourth/compose.yaml": COMPOSE,
       ...plainKit("fourth"),
+      "ys-fixtures/frame-retry/compose.yaml": COMPOSE,
+      ...plainKit("frame-retry"),
       "ys-fixtures/nopane/compose.yaml": COMPOSE,
       "ys-fixtures/catalog/apps/ys-fixtures/nopane.yaml": NOPANE_KIT,
     });
@@ -179,6 +181,11 @@ describe("publishing an app", () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     throw new Error("A job didn't finish.");
+  }
+
+  function nextRenewal(id: string): number | undefined {
+    const { renewals } = server.apps as unknown as { renewals: Map<string, { next: number }> };
+    return renewals.get(id)?.next;
   }
 
   async function install(link: string, publish?: unknown): Promise<Response> {
@@ -355,6 +362,37 @@ describe("publishing an app", () => {
     expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(before + 1);
   });
 
+  it("records framing after a failed renewal succeeds on retry, so a server restart skips the apply", async () => {
+    const installed = await install(kitLink("frame-retry"), { port: 8107, link: "https://frame-retry.example.com" });
+    expect((await waitForJob(((await installed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    const [row] = await t.db.update(app).set({ frame: false }).where(eq(app.name, "frame-retry")).returning({ id: app.id });
+    const saved = () => t.db.select({ frame: app.frame, state: app.state }).from(app).where(eq(app.id, row!.id));
+    const applies = () => runtime.calls.filter((c) => c.method === "apply" && c.spec?.project === "ys-frame-retry").length;
+    const first = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(first);
+    try {
+      runtime.failApply = "The renewal failed";
+      await server.apps!.reconcile();
+      await vi.waitFor(() => expect(nextRenewal(row!.id)).toBe(first + 60_000));
+      expect(await saved()).toEqual([{ frame: false, state: "failed" }]);
+      expect(applies()).toBe(2);
+
+      runtime.failApply = undefined;
+      now.mockReturnValue(first + 60_000);
+      await server.apps!.reconcile();
+      await vi.waitFor(async () => expect(await saved()).toEqual([{ frame: true, state: "running" }]));
+      expect(applies()).toBe(3);
+
+      const restarted = new AppsService(t.db, runtime, { publicUrl: server.publicUrl, dataKey: TEST_DATA_KEY });
+      await restarted.reconcile();
+      await waitForIdle();
+      expect(applies()).toBe(3);
+    } finally {
+      runtime.failApply = undefined;
+      now.mockRestore();
+    }
+  });
+
   it("keeps the framing rules of an app whose kit says it can't run in a pane", async () => {
     const installed = await install(kitLink("nopane"), { port: 8106, link: "https://nopane.example.com" });
     expect((await waitForJob(((await installed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
@@ -436,7 +474,6 @@ describe("publishing an app", () => {
     const mark = (outdated: boolean) => runtime.running.set("ys-nopane", runtime.running.get("ys-nopane")!.map((s) => (s.role === "publish" ? { ...s, outdated } : s)));
     const outdated = () => mark(true);
     const [{ id }] = await t.db.select({ id: app.id }).from(app).where(eq(app.name, "nopane"));
-    const renewals = (server.apps as unknown as { renewals: Map<string, { next: number }> }).renewals;
     const state = async () => ((await (await api("/api/apps/nopane")).json()) as { state: string }).state;
     /** A regular check some time later, and the renewal it may have started, to its end. */
     const checkAfter = async (ms: number) => {
@@ -444,7 +481,7 @@ describe("publishing an app", () => {
       await server.apps!.reconcile();
       await waitForIdle();
       // The renewal records its result just after its job ends, and the clock moves only then.
-      await vi.waitFor(() => expect(renewals.get(id!)?.next === Infinity && runtime.failApply !== undefined).toBe(false));
+      await vi.waitFor(() => expect(nextRenewal(id!) === Infinity && runtime.failApply !== undefined).toBe(false));
     };
     let clock = Date.now();
     const now = vi.spyOn(Date, "now").mockImplementation(() => clock);

@@ -231,9 +231,8 @@ export function defaultPort(services: CheckAnswer["services"], iface: { service:
 }
 
 /**
- * Publishing as the API takes it: where the app is published. Your Space shows a published app inside
- * its pane wherever it can (inPane); the owner's switch for it left with the alpha scope (decision
- * 2026-11-23), and the app's stored `frame` is no longer read.
+ * The API takes the owner's choice of where to publish the app. `inPane` decides whether the pane
+ * can show it. The stored `frame` flag tracks the migration of apps that used the old framing switch.
  */
 export type PublishChoices = Publish;
 
@@ -992,16 +991,10 @@ export class AppsService {
       // (`renew`), also when no Caddy shows as outdated any more. A start that failed part way can
       // have removed the old Caddy and left a new one that isn't running.
       const outdated = services.some((s) => s.role === "publish" && s.outdated);
-      if (row.desired === "running" && running && row.publish && (outdated || this.renewalFailed(row.id)) && this.renewalDue(row.id)) {
-        await this.renew(row);
-        continue;
-      }
-      // An app whose owner had turned "Show inside Your Space" off shows in its pane now (decision
-      // 2026-11-23, Alpha scope). Once applied, its Caddy lets Your Space frame it. `frame` is set
-      // only once that apply succeeded, and a failed one is tried again like any renewal (`renew`).
-      if (row.desired === "running" && running && !row.frame && inPane(this.config.publicUrl, row) && this.renewalDue(row.id)) {
-        const renewal = await this.renew(row);
-        void renewal.done.then((succeeded) => (succeeded ? this.db.update(app).set({ frame: true }).where(eq(app.id, row.id)) : undefined)).catch(() => undefined);
+      // An app whose owner had turned "Show inside Your Space" off needs one apply to enable framing.
+      const needsFrame = !row.frame && inPane(this.config.publicUrl, row);
+      if (row.desired === "running" && running && row.publish && (outdated || needsFrame || this.renewalFailed(row.id)) && this.renewalDue(row.id)) {
+        await this.renew(row, needsFrame);
         continue;
       }
       const { state, reason } = row.desired === "stopped" && !running ? { state: "stopped" as const, reason: null } : stateFromServices(services);
@@ -1028,40 +1021,35 @@ export class AppsService {
   }
 
   /**
-   * Applies a running app again so that its Caddy is renewed. It returns once the job has started,
-   * with `done`, which tells whether the renewal worked.
+   * The server applies a running app again to renew its Caddy. This method returns once the job has started
+   * so reconciliation can check other apps while the apply runs.
    *
-   * A renewal that fails is started again by the regular check, with no restart of Your Space. The
-   * wait is 1 minute after the first failure and doubles after each further one, up to 1 hour, and
-   * the tries don't end, because a renewal that Docker refuses changes nothing about the app. The
-   * waits are spread out because each failed try shows the app as failed, with the reason, until the
-   * next check sees it running, and because the reason for the failure may need the owner.
+   * The regular check retries after 1 minute and doubles the wait on each failure up to 1 hour.
+   * A failed attempt shows the app as failed until the next check reads its running state.
    */
-  private async renew(row: AppRow): Promise<{ done: Promise<boolean> }> {
+  private async renew(row: AppRow, needsFrame: boolean): Promise<void> {
     const failures = this.renewals.get(row.id)?.failures ?? 0;
     this.renewals.set(row.id, { failures, next: Infinity });
     log("info", "apps.renewing_proxy", { app: row.name });
     const started = await this.startJob(row.id, "apply").catch(() => undefined);
-    const done = (async () => {
-      let succeeded = false;
+    void (async () => {
       try {
         if (started) {
           await started.done;
           const [job] = await this.db.select({ state: installJob.state }).from(installJob).where(eq(installJob.id, started.jobId));
-          succeeded = job?.state === "succeeded";
+          if (job?.state === "succeeded") {
+            if (needsFrame) await this.db.update(app).set({ frame: true }).where(eq(app.id, row.id));
+            this.renewals.set(row.id, { failures: 0, next: Infinity });
+            return;
+          }
         }
       } catch {
-        // Counted as a failure, so the renewal is tried again.
+        // The next check retries a renewal whose result could not be recorded.
       }
-      if (succeeded) this.renewals.set(row.id, { failures: 0, next: Infinity });
-      else {
-        const wait = Math.min(RENEWAL_RETRY_MS * 2 ** failures, RENEWAL_RETRY_MAX_MS);
-        this.renewals.set(row.id, { failures: failures + 1, next: Date.now() + wait });
-        log("warn", "apps.renewal_failed", { app: row.name, retryInSeconds: wait / 1000 });
-      }
-      return succeeded;
+      const wait = Math.min(RENEWAL_RETRY_MS * 2 ** failures, RENEWAL_RETRY_MAX_MS);
+      this.renewals.set(row.id, { failures: failures + 1, next: Date.now() + wait });
+      log("warn", "apps.renewal_failed", { app: row.name, retryInSeconds: wait / 1000 });
     })();
-    return { done };
   }
 
   private async collectDenials(appId: string, name: string): Promise<void> {
