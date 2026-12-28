@@ -1042,8 +1042,7 @@ export class AppsService {
 
   /**
    * Whether an app's containers have the knowledge bases the owner gave it (journey 014, "Finishing
-   * after a restart"). The containers' mounts are the record of an interrupted change, so nothing is
-   * saved for it.
+   * after a restart"). The runtime reports the mounts on each container.
    *
    * - `extra` is set when any container of the app, running or stopped, in a listed service or not,
    *   mounts a knowledge base the app isn't given.
@@ -1067,22 +1066,28 @@ export class AppsService {
   }
 
   /**
-   * Applies an app again when its containers' knowledge bases differ from its grants, or removes it
-   * when the owner had asked to remove it and its containers still mount one. Answers whether the
-   * check is done with this app for now.
+   * The regular check finishes interrupted changes to knowledge mounts and their activity history.
+   * It also finishes an owner-requested removal that still has grants or mounts to release.
    *
    * A stopped app is left as it is. It gets its grants when it next starts. A try that leaves the
    * difference in place is repeated later, after a minute, then twice as long each time, up to an hour.
    */
   private async finishKnowledge(row: AppRow, services: ServiceState[], running: boolean): Promise<boolean> {
     const mounts = services.some((service) => service.knowledge?.length);
-    if (!row.kit?.knowledge && !mounts) return false;
+    if (!row.kit?.knowledge && !mounts && row.desired !== "removed") return false;
     const interrupted = row.stateReason === INTERRUPTED || row.stateReason === UNVERIFIED;
-    const removing = row.desired === "removed" && (mounts || interrupted);
     const granted = (await this.grants(row.id)).map((base) => base.name);
+    // A failed apply can detach the folder before the server records who lost access.
+    let pendingAudit = false;
+    if (row.state === "failed" && row.desired !== "stopped") {
+      const history = await this.lastKnowledgeAccess(row.id);
+      pendingAudit = granted.some((name) => history.get(name)?.type !== "knowledge.granted") ||
+        [...history.values()].some((base) => base.type === "knowledge.granted" && !granted.includes(base.name));
+    }
+    const removing = row.desired === "removed" && (mounts || interrupted || pendingAudit || granted.length > 0);
     const differs = this.knowledgeDiffers(row, services, running, granted);
     // An app that isn't running keeps the folders its stopped containers have until it next starts.
-    const act = removing || (row.desired === "running" && (interrupted || (running && (differs.extra || differs.missing))));
+    const act = removing || (row.desired === "running" && (interrupted || pendingAudit || (running && (differs.extra || differs.missing))));
     if (!act) {
       this.finishing.delete(row.id);
       return false;
@@ -1092,12 +1097,15 @@ export class AppsService {
     const waiting = this.finishing.get(row.id);
     if (waiting && Date.now() < waiting.at) return false;
     try {
-      await this.startJob(row.id, removing ? "remove" : "apply", undefined, async (tx) => {
+      const { done } = await this.startJob(row.id, removing ? "remove" : "apply", undefined, async (tx) => {
         const [current] = await tx.select({ desired: app.desired, state: app.state, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update");
         if (!current || current.state === "removed" || current.desired !== row.desired || current.updatedAt.getTime() !== row.updatedAt.getTime()) throw new NothingChanged();
       });
       const wait = waiting?.wait ?? FINISH_RETRY_MS;
-      this.finishing.set(row.id, { at: Date.now() + wait, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) });
+      const attempt = { at: Infinity, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) };
+      this.finishing.set(row.id, attempt);
+      const finished = () => { attempt.at = Date.now() + wait; };
+      void done.then(finished, finished);
       log("info", removing ? "knowledge.finishing_removal" : "knowledge.finishing_change", { app: row.name });
     } catch (error) {
       if (!(error instanceof NothingChanged || (error instanceof AppError && error.code === "busy"))) throw error;
@@ -1236,6 +1244,7 @@ export class AppsService {
             if (access.get(base.name)?.type !== "knowledge.revoked") await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
           }
         });
+        this.finishing.delete(appId);
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
         const spec = await this.specFor(row);
@@ -1275,6 +1284,7 @@ export class AppsService {
         await this.refreshState(row.name, services);
       }
       await this.db.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, jobId));
+      this.finishing.delete(appId);
     } catch (error) {
       let message = error instanceof AppError || error instanceof RuntimeError ? error.message : "Something went wrong on the server.";
       if (!(error instanceof AppError || error instanceof RuntimeError)) log("error", "app.job_failed", errorFields(error));
