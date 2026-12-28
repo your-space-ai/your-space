@@ -1,7 +1,7 @@
 // Removing an app (FR-023) against a fake engine: the proxy's reconnection never keeps the app's network
 // alive, and the app's anonymous volumes go with it while its named volumes stay.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { anonymousVolumes, connectProxyToAll, down } from "../src/apps.ts";
+import { anonymousVolumes, connectProxyToAll, deleteVolumes, down } from "../src/apps.ts";
 import * as engineModule from "../src/engine.ts";
 import type { CliResult, ContainerSummary } from "../src/engine.ts";
 
@@ -160,4 +160,44 @@ describe("removing an app's volumes", () => {
     expect(anonymousVolumes([mounts({ Type: "volume", Name: ANON }, { Type: "volume", Name: "ys-tasks_pgdata" }), mounts({ Type: "volume", Name: ANON })], anonymous)).toEqual([ANON]);
     expect(anonymousVolumes([mounts({ Type: "bind", Name: OTHER_ANON }, { Type: "tmpfs" }), { ...mounts(), Mounts: undefined }], anonymous)).toEqual([]);
   });
+});
+
+it("keeps every named volume when another container holds the second one", async () => {
+  vi.mocked(engineModule.listContainers).mockResolvedValue([]);
+  vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
+    const { pathname, searchParams } = new URL(path, "http://engine");
+    if (pathname === "/volumes") return { Volumes: [{ Name: "ys-tasks_data" }, { Name: "ys-tasks_repos" }] } as never;
+    expect(pathname).toBe("/containers/json");
+    expect(searchParams.get("all")).toBe("1");
+    expect(JSON.parse(searchParams.get("filters")!)).toEqual({ volume: ["ys-tasks_data", "ys-tasks_repos"] });
+    return [{ Id: "retained-reader", State: "exited" }] as never;
+  });
+  await expect(deleteVolumes("ys-tasks")).rejects.toThrow("still uses");
+  expect(events).toEqual([]);
+});
+
+it.each([409, null])("reports partial deletion without exposing the engine response (%s)", async (status) => {
+  vi.mocked(engineModule.listContainers).mockResolvedValue([]);
+  vi.mocked(engineModule.engineJson).mockResolvedValueOnce({ Volumes: [{ Name: "first" }, { Name: "second" }] }).mockResolvedValueOnce([]);
+  const sensitive = "/synthetic/private/folder";
+  const remove = vi.mocked(engineModule.engine)
+    .mockResolvedValueOnce({ status: 204, body: "" })
+    .mockImplementationOnce(async () => {
+      if (status === null) throw new Error(sensitive);
+      return { status, body: sensitive };
+    });
+  const warning = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const first = deleteVolumes("ys-tasks");
+    const retry = deleteVolumes("ys-tasks");
+    expect(retry).toBe(first);
+    await expect(first).rejects.toThrow("could not finish deleting");
+    expect(remove.mock.calls.slice(-2).map(([method, path]) => [method, path])).toEqual([["DELETE", "/volumes/first"], ["DELETE", "/volumes/second"]]);
+    expect(warning).toHaveBeenCalledTimes(1);
+    const [message] = warning.mock.calls[0]!;
+    expect(JSON.parse(String(message))).toMatchObject({ event: "app.volume_deletion_failed", project: "ys-tasks", completed: 1, total: 2, engineStatus: status });
+    expect(message).not.toContain(sensitive);
+  } finally {
+    warning.mockRestore();
+  }
 });

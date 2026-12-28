@@ -151,7 +151,7 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   router.delete(
     "/apps/:name/data",
     owner(async (req, res, who) => {
-      await apps.deleteData(name(req), String(body(req).confirm ?? ""), who.actorId);
+      await apps.deleteData(name(req), String(body(req).confirm ?? ""), who.actorId, body(req).removal);
       res.status(204).end();
     }),
   );

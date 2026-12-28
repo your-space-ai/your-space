@@ -575,6 +575,13 @@ test("removing an app keeps its data, which a reinstall reuses or the owner dele
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("This can't be undone");
   await dialog.getByLabel("Type probe to confirm").fill("probe");
+  const holder = await docker(["create", "--network", "none", "-v", "ys-probe_data:/retained:ro", "busybox:1.37", "true"], false);
+  try {
+    await dialog.getByRole("button", { name: "Delete data" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("still uses one of the app's volumes");
+  } finally {
+    await docker(["rm", holder.stdout.trim()], false);
+  }
   await dialog.getByRole("button", { name: "Delete data" }).click();
   await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
   expect((await docker(["volume", "ls", "-q", "--filter", "name=ys-probe_data"])).stdout.trim()).toBe("");

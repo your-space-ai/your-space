@@ -1,10 +1,11 @@
 // Journey 002 on the server: installing, managing and reaching apps, with a fake runtime and a
 // stand-in for GitHub. The runtime manager's own rules are tested in runtime/tests.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createGate, Handoffs, readCookie, safeReturn, signPass, verifyPass } from "../src/apps/gate.ts";
 import { fetchSource, parseLink, SourceError } from "../src/apps/github.ts";
 import { composeOf, KitError, kitIdentity, NotAKitError, parseKit, parseMemory } from "../src/apps/kits.ts";
+import { RuntimeError } from "../src/apps/runtime-client.ts";
 import { appNameFromHost, stateFromServices, underOwnName } from "../src/apps/service.ts";
 import { buildSettings, decrypt, encrypt, kitEnv, resolveTemplates, undefinedVariables, withEnv, withFileDefaults } from "../src/apps/settings.ts";
 import { session } from "../src/db/auth-schema.ts";
@@ -589,6 +590,8 @@ describe("apps API", () => {
     expect((await post("/api/apps/whoami/remove", {})).status).toBe(202);
     await settled();
     expect(runtime.calls.at(-1)).toEqual({ method: "down", project: "ys-whoami" });
+    // An app kept across the upgrade has no removal job ID on its row yet.
+    await t.db.update(app).set({ removalId: null }).where(eq(app.name, "whoami"));
     let list = await (await api("/api/apps")).json() as any;
     expect(list.apps).toEqual([]);
     expect(list.retained).toEqual([expect.objectContaining({ name: "whoami" })]);
@@ -598,6 +601,8 @@ describe("apps API", () => {
     const review = await (await post("/api/kits/preview", { kitUrl: LINK })).json() as any;
     expect(review.retained).toBe(true);
     expect((await post("/api/apps", { previewId: review.previewId })).status).toBe(409);
+    const staleReview = await (await post("/api/kits/preview", { kitUrl: LINK })).json() as { previewId: string };
+    const firstRemoval = list.retained[0].removal;
     const reused = await post("/api/apps", { previewId: review.previewId, reuseData: true });
     expect(reused.status).toBe(202);
     await settled();
@@ -607,7 +612,35 @@ describe("apps API", () => {
     await post("/api/apps/whoami/remove", {});
     await settled();
     expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "nope" }) })).status).toBe(400);
-    expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami" }) })).status).toBe(204);
+    expect((await post("/api/apps", { previewId: staleReview.previewId, reuseData: true })).status).toBe(409);
+    expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami", removal: firstRemoval }) })).status).toBe(409);
+    const { removal } = await (await api("/api/apps/whoami")).json() as { removal: string };
+    const confirmDeletion = () => api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami", removal }) });
+    const beforeDelete = await (await post("/api/kits/preview", { kitUrl: LINK })).json() as { previewId: string };
+    const held = new RuntimeError("A container still holds the volume.", 409, "volumes_in_use");
+    const deleting = vi.spyOn(runtime, "deleteVolumes")
+      .mockRejectedValueOnce(held)
+      .mockImplementationOnce(async () => {
+        // The runtime can be slow. The removal stays fenced across connections without locking the row.
+        const unlocked = await t.pool.query("select deletion_pending from app where name = 'whoami' for update nowait");
+        expect(unlocked.rows).toEqual([{ deletion_pending: true }]);
+        expect((await confirmDeletion()).status).toBe(409);
+        expect((await post("/api/apps", { previewId: beforeDelete.previewId, reuseData: true })).status).toBe(409);
+        throw new RuntimeError("The response was lost.", 503, "runtime_unavailable");
+      })
+      .mockRejectedValueOnce(held);
+    try {
+      expect((await confirmDeletion()).status).toBe(409);
+      expect((await post("/api/kits/preview", { kitUrl: LINK })).status).toBe(200);
+      expect((await confirmDeletion()).status).toBe(503);
+      expect((await confirmDeletion()).status).toBe(409);
+      const pending = await (await api("/api/apps")).json() as { retained: { deletionPending: boolean }[] };
+      expect(pending.retained[0]?.deletionPending).toBe(true);
+      expect(await (await post("/api/kits/preview", { kitUrl: LINK })).json()).toMatchObject({ error: "deletion_pending" });
+      expect((await confirmDeletion()).status).toBe(204);
+    } finally {
+      deleting.mockRestore();
+    }
     expect(runtime.calls.at(-1)).toEqual({ method: "deleteVolumes", project: "ys-whoami" });
     list = await (await api("/api/apps")).json() as any;
     expect(list.retained).toEqual([]);
@@ -659,7 +692,8 @@ describe("apps API", () => {
       expect(runtime.calls.filter((c) => c.method === "apply").at(-1)!.spec!.compose).toBe(WHOAMI);
       await post(`/api/apps/${name}/remove`, {});
       await settled();
-      await api(`/api/apps/${name}/data`, { method: "DELETE", body: JSON.stringify({ confirm: name }) });
+      const { removal } = await (await api(`/api/apps/${name}`)).json() as { removal: string };
+      expect((await api(`/api/apps/${name}/data`, { method: "DELETE", body: JSON.stringify({ confirm: name, removal }) })).status).toBe(204);
     }
   });
 

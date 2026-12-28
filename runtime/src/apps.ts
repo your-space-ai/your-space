@@ -42,6 +42,7 @@ import {
   type ContainerSummary,
   type ImageCheck,
 } from "./engine.ts";
+import { log } from "./log.ts";
 import { inPool, lookupLayout, LookupPoolError, lookupPool, mergeDenials, parseLookupDenials, pickRange } from "./lookup.ts";
 
 export const INSTALLATION = process.env.YS_INSTALLATION || "your-space";
@@ -671,13 +672,38 @@ async function appVolumes(project: string): Promise<string[]> {
   return (list.Volumes ?? []).map((v) => v.Name);
 }
 
+const volumeDeletions = new Map<string, Promise<void>>();
 
-export async function deleteVolumes(project: string): Promise<void> {
+export function deleteVolumes(project: string): Promise<void> {
+  // A client can lose the socket while the engine is still deleting. A retry waits for that same operation.
+  const active = volumeDeletions.get(project);
+  if (active) return active;
+  const deleting = eraseVolumes(project).finally(() => volumeDeletions.delete(project));
+  volumeDeletions.set(project, deleting);
+  return deleting;
+}
+
+async function eraseVolumes(project: string): Promise<void> {
   const running = await listContainers([INSTALLATION_LABEL, `com.docker.compose.project=${project}`]);
-  if (running.length > 0) throw new EngineError("The app still has containers; remove it first.", 409);
-  for (const name of await appVolumes(project)) {
-    const answer = await engine("DELETE", `/volumes/${encodeURIComponent(name)}`);
-    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting ${name} failed: ${answer.body.trim()}`);
+  if (running.length > 0) throw new EngineError("The app still has containers; remove it first.", 409, "volumes_in_use");
+  const names = await appVolumes(project);
+  if (names.length) {
+    // A stopped or unrelated container can still hold a volume after the app itself was removed.
+    const filters = encodeURIComponent(JSON.stringify({ volume: names }));
+    const holders = await engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`);
+    if (holders.length) throw new EngineError("A container still uses one of the app's volumes. The data was kept.", 409, "volumes_in_use");
+  }
+  for (const [completed, name] of names.entries()) {
+    let status: number | undefined;
+    try {
+      const answer = await engine("DELETE", `/volumes/${encodeURIComponent(name)}`);
+      status = answer.status;
+      if (status < 400 || status === 404) continue;
+    } catch {
+      // A lost engine response leaves the outcome of the current volume unknown.
+    }
+    log("warn", "app.volume_deletion_failed", { project, completed, total: names.length, engineStatus: status ?? null });
+    throw new EngineError("The engine could not finish deleting the app’s volumes. Review its kept data before retrying.");
   }
 }
 

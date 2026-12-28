@@ -46,7 +46,7 @@ export function AppDetail({ name }: { name: string }) {
       {removed ? (
         <section className="card">
           <p>This app was removed. Its data is kept until you delete it.</p>
-          <DeleteData name={d.name} />
+          {d.removal && <DeleteData key={d.removal} name={d.name} removal={d.removal} />}
         </section>
       ) : (
         <>
@@ -625,13 +625,13 @@ function Remove({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { job
 }
 
 /** Deleting a removed app's kept data, after typing its name (US9 scenario 3). */
-export function DeleteData({ name }: { name: string }) {
+export function DeleteData({ name, removal }: { name: string; removal: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const del = useMutation({
-    mutationFn: () => api<void>("DELETE", `/api/apps/${name}/data`, { confirm: typed }),
+    mutationFn: () => api<void>("DELETE", `/api/apps/${name}/data`, { confirm: typed, removal }),
     onSuccess: async () => {
       setOpen(false);
       setTyped("");

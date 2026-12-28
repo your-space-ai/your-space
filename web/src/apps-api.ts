@@ -123,6 +123,8 @@ export interface AppSummary {
 }
 
 export interface RetainedApp {
+  removal: string;
+  deletionPending: boolean;
   name: string;
   title: string;
   repo: string;
@@ -210,6 +212,7 @@ export interface ServiceState {
 }
 
 export interface AppDetail {
+  removal: string | null;
   id: string;
   name: string;
   title: string;

@@ -75,8 +75,9 @@ function AppTable({ list }: { list: AppList }) {
               <li key={app.name} data-retained={app.name}>
                 <div>
                   <strong>{app.title}</strong> <span className="muted small">from {app.repo || "this machine"}</span>
+                  {app.deletionPending ? <p>Deletion is pending. Finish deleting this data before reinstalling the app.</p> : null}
                 </div>
-                <DeleteData name={app.name} />
+                <DeleteData key={app.removal} name={app.name} removal={app.removal} />
               </li>
             ))}
           </ul>
