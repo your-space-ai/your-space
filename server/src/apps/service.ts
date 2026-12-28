@@ -145,7 +145,17 @@ const ADD_IMAGE_TOKEN = "on Your Space's GitHub page, or with docker compose exe
 /** Thrown inside a job's first step when a save changed nothing, so no job is recorded. */
 class NothingChanged extends Error {}
 
+const UNVERIFIED = "Your Space could not confirm the knowledge folders after the change. It will check again.";
+const INTERRUPTED = "The change was interrupted by a restart of Your Space.";
+
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * How long an app whose knowledge bases still differ waits before the regular check applies it again.
+ * The first wait is a minute, and each one after is twice as long, up to an hour.
+ */
+const FINISH_RETRY_MS = 60_000;
+const FINISH_RETRY_MAX_MS = 60 * 60_000;
 
 /** The most knowledge bases an app can be given. The runtime manager has the same limit. */
 const MAX_KNOWLEDGE_BASES = 100;
@@ -379,6 +389,12 @@ export class AppsService {
   private readonly busy = new Set<string>();
   /** Apps whose outdated Caddy this server process has renewed, or tried to: once each. */
   private readonly renewed = new Set<string>();
+  /**
+   * Apps the regular check applied again, or removed, because their containers' knowledge bases
+   * differed from what the owner gave them (journey 014). Each holds when the next try may start and
+   * how long the one after that waits. It is kept in memory only, so a restart of Your Space tries at once.
+   */
+  private readonly finishing = new Map<string, { at: number; wait: number }>();
 
   constructor(db: Db, runtime: Runtime, config: AppsConfig) {
     this.db = db;
@@ -854,6 +870,11 @@ export class AppsService {
     };
   }
 
+  /** Whether a job of the app is under way. */
+  isBusy(appId: string): boolean {
+    return this.busy.has(appId);
+  }
+
   /** The knowledge bases the owner gave the app, ordered by name. */
   async grants(appId: string): Promise<{ id: string; name: string; title: string }[]> {
     return this.db
@@ -936,6 +957,79 @@ export class AppsService {
       if (error instanceof NothingChanged) return { jobId: null };
       throw error;
     }
+  }
+
+  /**
+   * Whether an app's containers have the knowledge bases the owner gave it (journey 014, "Finishing
+   * after a restart"). The runtime reports the mounts on each container.
+   *
+   * - `extra` is set when any container of the app, running or stopped, in a listed service or not,
+   *   mounts a knowledge base the app isn't given.
+   * - `missing` is set for a running app when a service its kit lists and its file starts has no
+   *   container, or has a running or restarting container that lacks a knowledge base the app is given. The file's
+   *   services are the ones the app has limits for, which the review's check listed.
+   */
+  private knowledgeDiffers(row: AppRow, services: ServiceState[], running: boolean, granted: string[]): { extra: boolean; missing: boolean } {
+    const extra = services.some((service) => (service.knowledge ?? []).some((name) => !granted.includes(name)));
+    let missing = false;
+    if (running && row.desired === "running" && granted.length > 0) {
+      for (const mount of row.kit?.knowledge?.mounts ?? []) {
+        if (!Object.hasOwn(row.limits, mount.service)) continue;
+        const containers = services.filter((service) => service.name === mount.service);
+        if (!containers.length || containers.some((container) =>
+          (container.state === "running" || container.state === "restarting") && granted.some((name) => !container.knowledge?.includes(name))
+        )) missing = true;
+      }
+    }
+    return { extra, missing };
+  }
+
+  /**
+   * The regular check finishes interrupted changes to knowledge mounts and their activity history.
+   * It also finishes an owner-requested removal that still has grants or mounts to release.
+   *
+   * A stopped app is left as it is. It gets its grants when it next starts. A try that leaves the
+   * difference in place is repeated later, after a minute, then twice as long each time, up to an hour.
+   */
+  private async finishKnowledge(row: AppRow, services: ServiceState[], running: boolean): Promise<boolean> {
+    const mounts = services.some((service) => service.knowledge?.length);
+    if (!row.kit?.knowledge && !mounts && row.desired !== "removed") return false;
+    const interrupted = row.stateReason === INTERRUPTED || row.stateReason === UNVERIFIED;
+    const granted = (await this.grants(row.id)).map((base) => base.name);
+    // A failed apply can detach the folder before the server records who lost access.
+    let pendingAudit = false;
+    if (row.state === "failed" && row.desired !== "stopped") {
+      const history = await this.lastKnowledgeAccess(row.id);
+      pendingAudit = granted.some((name) => history.get(name)?.type !== "knowledge.granted") ||
+        [...history.values()].some((base) => base.type === "knowledge.granted" && !granted.includes(base.name));
+    }
+    const removing = row.desired === "removed" && (mounts || interrupted || pendingAudit || granted.length > 0);
+    const differs = this.knowledgeDiffers(row, services, running, granted);
+    // An app that isn't running keeps the folders its stopped containers have until it next starts.
+    const act = removing || (row.desired === "running" && (interrupted || pendingAudit || (running && (differs.extra || differs.missing))));
+    if (!act) {
+      this.finishing.delete(row.id);
+      return false;
+    }
+    // Between two tries the rest of the check goes on for this app, so its state and its access
+    // requests stay current.
+    const waiting = this.finishing.get(row.id);
+    if (waiting && Date.now() < waiting.at) return false;
+    try {
+      const { done } = await this.startJob(row.id, removing ? "remove" : "apply", undefined, async (tx) => {
+        const [current] = await tx.select({ desired: app.desired, state: app.state, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update");
+        if (!current || current.state === "removed" || current.desired !== row.desired || current.updatedAt.getTime() !== row.updatedAt.getTime()) throw new NothingChanged();
+      });
+      const wait = waiting?.wait ?? FINISH_RETRY_MS;
+      const attempt = { at: Infinity, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) };
+      this.finishing.set(row.id, attempt);
+      const finished = () => { attempt.at = Date.now() + wait; };
+      void done.then(finished, finished);
+      log("info", removing ? "knowledge.finishing_removal" : "knowledge.finishing_change", { app: row.name });
+    } catch (error) {
+      if (!(error instanceof NothingChanged || (error instanceof AppError && error.code === "busy"))) throw error;
+    }
+    return true;
   }
 
   /** The last audited transition survives a runtime failure after Compose already detached a folder. */
@@ -1067,6 +1161,7 @@ export class AppsService {
             if (access.get(base.name)?.type !== "knowledge.revoked") await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
           }
         });
+        this.finishing.delete(appId);
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
         const spec = await this.specFor(row);
@@ -1094,11 +1189,19 @@ export class AppsService {
         });
         await Promise.all(pending);
         await this.db.update(app).set({ state: "starting", updatedAt: new Date() }).where(eq(app.id, appId));
-        // The records are written before the state is read again, so a failure to read it loses none.
-        if (row.kit?.knowledge) await this.settleKnowledge(appId, mountedBefore, by);
-        await this.refreshState(row.name);
+        const services = (await this.runtime.apps().catch((error) => {
+          if (row.kit?.knowledge) throw new AppError(503, "knowledge_unverified", UNVERIFIED);
+          throw error;
+        })).find((report) => report.app === row.name)?.services ?? [];
+        if (row.kit?.knowledge) {
+          const differs = this.knowledgeDiffers(row, services, true, spec.knowledge?.bases ?? []);
+          if (differs.extra || differs.missing) throw new AppError(409, "knowledge_unverified", UNVERIFIED);
+          await this.settleKnowledge(appId, mountedBefore, by);
+        }
+        await this.refreshState(row.name, services);
       }
       await this.db.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, jobId));
+      this.finishing.delete(appId);
     } catch (error) {
       let message = error instanceof AppError || error instanceof RuntimeError ? error.message : "Something went wrong on the server.";
       if (!(error instanceof AppError || error instanceof RuntimeError)) log("error", "app.job_failed", errorFields(error));
@@ -1148,18 +1251,18 @@ export class AppsService {
       .update(installJob)
       .set({ state: "failed", error: "Interrupted by a restart of Your Space. Start the app again.", finishedAt: new Date() })
       .where(eq(installJob.state, "running"))
-      .returning({ appId: installJob.appId });
-    for (const { appId } of interrupted) {
+      .returning({ appId: installJob.appId, kind: installJob.kind });
+    for (const { appId, kind } of interrupted) {
       await this.db
         .update(app)
-        .set({ state: "failed", stateReason: "The change was interrupted by a restart of Your Space.", updatedAt: new Date() })
-        .where(and(eq(app.id, appId), inArray(app.state, ["installing", "starting"])));
+        .set({ state: "failed", stateReason: INTERRUPTED, updatedAt: new Date() })
+        .where(and(eq(app.id, appId), or(inArray(app.state, ["installing", "starting"]), and(sql`${app.kit}->'knowledge' is not null`, ne(app.state, "removed"), sql`${kind} in ('apply', 'remove')`))));
     }
   }
 
-  private async refreshState(name: string): Promise<void> {
-    const report = (await this.runtime.apps()).find((a) => a.app === name);
-    const { state, reason } = stateFromServices(report?.services ?? []);
+  private async refreshState(name: string, reported?: ServiceState[]): Promise<void> {
+    const services = reported ?? (await this.runtime.apps()).find((a) => a.app === name)?.services ?? [];
+    const { state, reason } = stateFromServices(services);
     await this.db.update(app).set({ state, stateReason: reason, updatedAt: new Date() }).where(and(eq(app.name, name), ne(app.state, "removed")));
   }
 
@@ -1184,6 +1287,9 @@ export class AppsService {
         await this.startJob(row.id, "apply").catch(() => undefined);
         continue;
       }
+      // The app's containers mount a knowledge base it isn't given, or lack one it is given, as after
+      // a restart of Your Space during the apply that made the change. The check finishes the change.
+      if (await this.finishKnowledge(row, services, running)) continue;
       // A published app's Caddy follows Your Space's own after an update, and replaces the port
       // forwarder an earlier Your Space ran. Only it is recreated; the app's services keep running.
       // Once per app while this server runs, so a start that fails isn't repeated.

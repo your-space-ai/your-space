@@ -2,7 +2,7 @@
 // apps on each app's page. Your Space keeps the files in volumes of its own, and the apps given a
 // knowledge base read and write the same files.
 import { expect, test, type Page } from "@playwright/test";
-import { createOwner, docker, resetStack, sql } from "./helpers/stack.ts";
+import { compose, createOwner, docker, resetStack, sql } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -198,4 +198,60 @@ test("apps given a knowledge base share its files, in every service their kit li
   await waitForJob(page);
   expect(await knowledgeVolume("recipes")).not.toBe("");
   expect(await inApp(TWO, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
+});
+
+/** What an app's container lists at a path, or "" while the container is being recreated. */
+async function listed(container: string, path: string): Promise<string> {
+  try {
+    return (await inApp(container, `ls ${path}`)).split("\n").join(" ");
+  } catch {
+    return "";
+  }
+}
+
+/** Changes the app's knowledge bases on its page while the runtime manager is stopped, so the apply fails. */
+async function changeWithoutRuntime(page: Page, app: string, title: string, on: boolean): Promise<void> {
+  await compose(["stop", "runtime"]);
+  await page.goto(`/apps/${app}`);
+  const knowledge = page.getByRole("region", { name: "Knowledge", exact: true });
+  await knowledge.getByLabel(title).setChecked(on);
+  await knowledge.getByRole("button", { name: "Save knowledge bases" }).click();
+  await expect(page.locator("section.job")).toHaveAttribute("data-job-state", "failed", { timeout: 120_000 });
+}
+
+test("a change that couldn't be applied finishes once the runtime manager is back", async ({ page }) => {
+  test.setTimeout(480_000);
+  await signIn(page, "sam");
+  await expect(page).toHaveURL(/\/$/);
+
+  // Taking a knowledge base away is saved, and the app keeps the folder while nothing can apply it.
+  await changeWithoutRuntime(page, "notes-two", "Recipes", false);
+  await compose(["start", "runtime"]);
+  // The regular check runs about every 15 seconds, and applies the app again with only its grants.
+  await expect.poll(() => listed(TWO, "/knowledge"), { timeout: 180_000 }).toBe("course-notes");
+  await expect.poll(() => listed(TWO_WORKER, "/data/knowledge"), { timeout: 60_000 }).toBe("course-notes");
+  // Your Space finished it, so the record is against Your Space and not the owner.
+  const revoked = () =>
+    sql(
+      "select a.kind from event e join actor a on a.id = e.actor_id join app p on p.id = e.subject_app_id join event_knowledge_base k on k.event_id = e.id where e.type = 'knowledge.revoked' and p.name = 'notes-two' and k.name = 'recipes'",
+    );
+  await expect.poll(revoked, { timeout: 60_000 }).toEqual(["operator"]);
+
+  // Giving one is finished the same way, and recorded once, against the owner who gave it.
+  await changeWithoutRuntime(page, "notes-two", "Recipes", true);
+  await compose(["start", "runtime"]);
+  await expect.poll(() => listed(TWO, "/knowledge"), { timeout: 180_000 }).toBe("course-notes recipes");
+  await expect.poll(() => listed(TWO_WORKER, "/data/knowledge"), { timeout: 60_000 }).toBe("course-notes recipes");
+  const granted = () =>
+    sql(
+      "select a.kind from event e join actor a on a.id = e.actor_id join app p on p.id = e.subject_app_id join event_knowledge_base k on k.event_id = e.id where e.type = 'knowledge.granted' and p.name = 'notes-two' and k.name = 'recipes' order by e.created_at",
+    );
+  await expect.poll(granted, { timeout: 60_000 }).toEqual(["human", "human"]);
+  // The files written before are still there.
+  expect(await inApp(TWO, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
+
+  // Once the containers match, the check leaves the app alone.
+  const id = await containerId(TWO);
+  await page.waitForTimeout(35_000);
+  expect(await containerId(TWO)).toBe(id);
 });
