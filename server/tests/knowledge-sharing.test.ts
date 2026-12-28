@@ -52,6 +52,7 @@ describe("a kit's knowledge", () => {
 });
 
 let runtime: FakeRuntime;
+let fetchKit: ReturnType<typeof fakeGithub>;
 let t: TestDatabase;
 let server: TestServer;
 let cookie: string;
@@ -60,7 +61,7 @@ let owner: string;
 beforeEach(async () => {
   runtime = new FakeRuntime();
   t = await createTestDatabase();
-  const fetch = fakeGithub({
+  fetchKit = fakeGithub({
     "ys-fixtures/notes/compose.yaml": COMPOSE,
     // The vault kit lists two services, so its file has both.
     "ys-fixtures/vault/compose.yaml": `${COMPOSE}  worker:\n    image: traefik/whoami:latest\n`,
@@ -71,7 +72,7 @@ beforeEach(async () => {
     ...plainKit("plain"),
     ...plainKit("etc", "knowledge: { path: /etc }\n"),
   });
-  server = await startServer(t.db, { apps: { runtime, fetch } });
+  server = await startServer(t.db, { apps: { runtime, fetch: fetchKit } });
   await createOwnerWithPassword(t.db, OWNER, server.publicUrl);
   const signedIn = await server.request("/api/auth/sign-in/username", { method: "POST", body: JSON.stringify({ username: OWNER.username, password: OWNER.password }) });
   cookie = cookieHeader(signedIn);
@@ -363,9 +364,8 @@ describe("removing an app", () => {
     });
     const revoke = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
     expect((await waitForJob(((await revoke.json()) as { jobId: string }).jobId)).state).toBe("failed");
-    const config = server.apps!.config;
     await server.close();
-    server = await startServer(t.db, { apps: { runtime, fetch: config.fetch } });
+    server = await startServer(t.db, { apps: { runtime, fetch: fetchKit } });
     await give("notes", ["course-notes"]);
     const history = await t.db.select({ type: event.type, actorId: event.actorId }).from(event)
       .where(eq(event.subjectAppId, await appId("notes"))).orderBy(asc(event.createdAt));
