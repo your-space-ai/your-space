@@ -161,6 +161,35 @@ describe("connecting a knowledge base to a Drive folder", () => {
     expect(JSON.stringify(await (await api("/api/knowledge")).json())).not.toContain("refresh");
   });
 
+  it.each([true, false])("cleans up a partially started worker only when its mount is verified (verified=%s)", async (verified) => {
+    await signedIn();
+    const ensure = runtime.ensureSyncWorker.bind(runtime);
+    runtime.ensureSyncWorker = async (name, generation) => {
+      await ensure(name, generation);
+      if (!verified) runtime.workerMounts.set(name, crypto.randomUUID());
+      throw new RuntimeError("The worker start did not complete.", 503, "engine_error");
+    };
+    const response = await connect("recipes");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ message: "The worker start did not complete." });
+    expect(await status("recipes")).toBeNull();
+    expect(runtime.synced).toEqual(verified ? [] : ["recipes"]);
+    expect(await events("knowledge.connected")).toEqual([]);
+    await tick();
+    expect(rclone("recipes").calls).toEqual([]);
+    expect(runtime.knowledge.has("recipes")).toBe(true);
+  });
+
+  it("preserves the database error if rollback cannot reach the worker", async () => {
+    await signedIn();
+    await t.pool.query("create function reject_connect() returns trigger language plpgsql as $$ begin raise exception 'fixture-rejected-connection'; end $$");
+    await t.pool.query("create trigger reject_connect before insert on knowledge_sync for each row execute function reject_connect()");
+    runtime.removeSyncState = async () => { throw new RuntimeError("Cleanup unavailable", 503, "unavailable"); };
+    await expect(server.apps!.sync!.connect("recipes", FOLDER, owner)).rejects.toMatchObject({ cause: { message: "fixture-rejected-connection" } });
+    expect(await status("recipes")).toBeNull();
+    expect(await events("knowledge.connected")).toEqual([]);
+  });
+
   it("isn't kept when no sync container can run, as with apps on another engine", async () => {
     await signedIn();
     runtime.failSync = new RuntimeError("Knowledge bases sync only when apps run on the engine Your Space's server runs on.", 503, "engine_error");
@@ -329,6 +358,24 @@ describe("the runs of a synced knowledge base", () => {
     await tick();
     expect(rc.of("config/create")).toHaveLength(2);
     expect(rc.of("sync/bisync")).toHaveLength(2);
+  });
+
+  it("keeps one manual request through a worker outage and starts it on recovery", async () => {
+    const rc = rclone("course-notes");
+    rc.job = { finished: true, success: true, error: "" };
+    await tick();
+    const before = rc.jobs;
+    rc.down = true;
+    await server.apps!.sync!.request("course-notes", false, owner);
+    await tick();
+    expect((await t.db.select().from(knowledgeSync))[0]).toMatchObject({ requested: true, result: "failed" });
+    expect(rc.of("sync/bisync")).toHaveLength(before);
+    rc.down = false;
+    await tick();
+    expect((await t.db.select().from(knowledgeSync))[0]).toMatchObject({ requested: false, jobId: before + 1 });
+    await tick();
+    expect(rc.of("sync/bisync")).toHaveLength(before + 1);
+    expect(await events("knowledge.sync_requested")).toEqual(["owner course-notes"]);
   });
 
   it("start the sync container again when it isn't there", async () => {

@@ -139,7 +139,10 @@ available, start a fresh sign-in from the Knowledge page. The previous callback 
 
 If a worker's mounted folder or its volume generation differs from the recorded base, that base
 cannot sync or disconnect until the operator verifies the original storage. Other bases can still
-connect and disconnect. Older volumes without a verifiable generation stay in place.
+connect and disconnect. If connecting failed after startup, Your Space removes the verified worker
+and its working files once it confirms there is no saved connection. If that check or cleanup is
+unavailable, the worker can stay idle until the runtime returns. A pending **Sync now** survives a
+worker outage and runs after recovery. Older volumes without a verifiable generation stay in place.
 
 - **This sign-in has expired or was already used.** A sign-in must be finished within ten minutes,
   in the browser that started it, and works once. Start it again from **Knowledge**. A sign-in

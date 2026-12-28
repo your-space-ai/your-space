@@ -165,14 +165,20 @@ export class KnowledgeSync {
     if (names.includes(name)) throw new AppError(409, "already_connected", `${base.title} already syncs with a Drive folder. Disconnect it first.`);
     this.stale.add(name);
     if (names.length >= 100) throw new AppError(409, "limit", "At most 100 knowledge bases can sync.");
-    await this.ensureContainers(base);
     try {
+      await this.ensureContainers(base);
       await this.db.transaction(async (tx) => {
         await tx.insert(knowledgeSync).values({ knowledgeBaseId: base.id, folderId, connectedBy: actorId });
         await recordEvent(tx, "knowledge.connected", actorId, null, null, { id: base.id, name });
       });
     } catch (error) {
-      await this.apps.runtime.removeSyncState(name, base.id);
+      try {
+        // A lost commit response can leave a valid connection. Its worker must stay.
+        const [connected] = await this.db.select({ id: knowledgeSync.knowledgeBaseId }).from(knowledgeSync).where(eq(knowledgeSync.knowledgeBaseId, base.id));
+        if (!connected) await this.apps.runtime.removeSyncState(name, base.id);
+      } catch (cleanupError) {
+        log("warn", "knowledge.sync_cleanup_unverified", { name, ...errorFields(cleanupError) });
+      }
       throw error;
     }
     log("info", "knowledge.connected", { name });
@@ -298,6 +304,7 @@ export class KnowledgeSync {
   /** Follows a knowledge base's run under way, or starts its next one when it is due. Runs of one knowledge base never overlap. */
   private async step(row: Row): Promise<void> {
     const rc = this.rcFor(row.name);
+    let dispatched = false;
     try {
       const due = row.requested || !row.lastRunAt || Date.now() - row.lastRunAt.getTime() >= this.intervalMs;
       if (row.jobId === null && !due) return;
@@ -334,6 +341,7 @@ export class KnowledgeSync {
         }
       }
       const path1 = await this.remote(row);
+      dispatched = true;
       const started = await rc.call<{ jobid: number }>("sync/bisync", {
         path1,
         path2: `:local,links:/knowledge/${row.name}`,
@@ -346,7 +354,8 @@ export class KnowledgeSync {
       await this.save(row, { jobId: started.jobid, requested: false, lastRunAt: new Date() });
     } catch (error) {
       if (!(error instanceof RcError || error instanceof AppError || error instanceof RuntimeError)) throw error;
-      await this.save(row, { requested: false, lastRunAt: new Date(), result: "failed", message: error.message.slice(0, 1000) });
+      const unavailable = (error instanceof RcError || error instanceof RuntimeError) && (error.status === 503 || error.status === 504);
+      await this.save(row, { requested: row.requested && unavailable && !dispatched, lastRunAt: new Date(), result: "failed", message: error.message.slice(0, 1000) });
       if (error instanceof RcError && error.status === 503) throw error;
     }
   }
