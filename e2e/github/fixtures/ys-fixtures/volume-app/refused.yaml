@@ -1,0 +1,12 @@
+services:
+  reader:
+    image: busybox:1.37
+    volumes:
+      - type: volume
+        source: repositories
+        target: /mirror
+        read_only: true
+        volume: { subpath: public }
+      - /srv/example/from-kit:/unsupported
+volumes:
+  repositories:

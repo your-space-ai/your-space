@@ -1,6 +1,6 @@
 # Feature Specification: Choose a Host Folder for an App Volume
 
-**Status**: To do
+**Status**: In progress
 
 **Delivery stage**: Implementation in progress. The first slice shows declared volumes and their access in install review.
 

@@ -15,6 +15,9 @@ services:
     profiles: ["maintenance"]
     volumes:
       - /srv/example/maintenance:/backup
+      - repositories:/archive:ro
+      - maintenance-cache:/cache
 volumes:
   data:
   repositories:
+  maintenance-cache:

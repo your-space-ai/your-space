@@ -31,7 +31,11 @@ Errors use journey 001's shape `{ "error": "<code>", "message": "…" }`.
 
 The review's `volumes` array lists each declared named volume used by an included service once.
 Each entry has a `name` and `consumers`. Each consumer gives its `service`, container `target`,
-`readOnly` flag and the `subpath` within the volume when one was specified.
+`readOnly` flag and the `subpath` within the volume when one was specified. An unsuccessful review
+can include the inventory alongside its refusals. Only a successful review permits installation.
+The dashboard and human-readable operator command currently describe default placement. When
+024 adds folder selection, the owner or operator must see the selected source and its uses before
+granting that access.
 
 ## Gate listener (port 3001, reached only by Caddy)
 

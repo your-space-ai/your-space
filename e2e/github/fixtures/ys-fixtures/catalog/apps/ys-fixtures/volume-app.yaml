@@ -1,2 +1,2 @@
 kit: 1
-source: {repo: ys-fixtures/volume-app, path: compose.yaml, commit: 3d497fb6cd2d0d18499ab9d4c610e2cba22b566b}
+source: {repo: ys-fixtures/volume-app, path: compose.yaml, commit: d9768c85ca931d4d671c7f13988db6cf63636720}
