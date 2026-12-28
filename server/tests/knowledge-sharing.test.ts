@@ -352,6 +352,28 @@ describe("removing an app", () => {
     expect(runtime.calls.some((call) => call.method === "down")).toBe(false);
   });
 
+  it.each([true, false])("records only actual access transitions when a failed revoke is followed by a regrant (detached=%s)", async (detached) => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    const apply = runtime.apply.bind(runtime);
+    vi.spyOn(runtime, "apply").mockImplementationOnce(async (...args) => {
+      if (detached) await apply(...args);
+      throw new Error("Synthetic apply failure");
+    });
+    const revoke = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
+    expect((await waitForJob(((await revoke.json()) as { jobId: string }).jobId)).state).toBe("failed");
+    const config = server.apps!.config;
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: config.fetch } });
+    await give("notes", ["course-notes"]);
+    const history = await t.db.select({ type: event.type, actorId: event.actorId }).from(event)
+      .where(eq(event.subjectAppId, await appId("notes"))).orderBy(asc(event.createdAt));
+    const actions = history.filter((entry) => entry.type === "knowledge.granted" || entry.type === "knowledge.revoked");
+    expect(actions.map((entry) => entry.type)).toEqual(detached ? ["knowledge.granted", "knowledge.revoked", "knowledge.granted"] : ["knowledge.granted"]);
+    expect(actions.every((entry) => entry.actorId === owner)).toBe(true);
+  });
+
   it("recovers a detached grant from the audit after a late apply failure", async () => {
     await createBases("course-notes");
     await install("notes");
