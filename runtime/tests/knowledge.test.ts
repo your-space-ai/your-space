@@ -237,6 +237,7 @@ beforeEach(() => {
 });
 
 const GENERATION = "5163c4ca-e751-45b5-8f6b-c3ed1f9a2836";
+const REQUEST = "9f2f091b-7beb-45d5-aa74-187be4d6eb4d";
 const LEGACY = knowledgeVolume(INSTALLATION, "notes");
 const NOTES = `${LEGACY}.${GENERATION}`;
 vi.mock("node:crypto", async (original) => ({ ...(await original<typeof import("node:crypto")>()), randomUUID: () => "5163c4ca-e751-45b5-8f6b-c3ed1f9a2836" }));
@@ -388,9 +389,27 @@ describe("a knowledge base's volume", () => {
 
   it("is deleted with its files once nothing mounts it, and an absent volume cannot prove removal", async () => {
     await createKnowledge("notes");
-    expect(await deleteKnowledge("notes", GENERATION)).toEqual({ deleted: true });
+    expect(await deleteKnowledge("notes", GENERATION, REQUEST)).toEqual({ deleted: true, generation: GENERATION, requestId: REQUEST });
     expect(volumes.has(NOTES)).toBe(false);
-    await expect(deleteKnowledge("notes", GENERATION)).rejects.toMatchObject({ status: 409 });
+    await expect(deleteKnowledge("notes", GENERATION, REQUEST)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it.each([204, 409, 404, 500])("distinguishes an identified engine refusal from an uncertain result (%i)", async (status) => {
+    await createKnowledge("notes");
+    const send = vi.mocked(engineModule.engine).getMockImplementation()!;
+    vi.mocked(engineModule.engine).mockImplementation(async (...args) =>
+      args[0] === "DELETE" && args[1] === "/volumes/" + NOTES ? { status, body: "" } : send(...args));
+    const response = deleteKnowledge("notes", GENERATION, REQUEST);
+    if (status === 409 || status === 204) {
+      expect(await response).toMatchObject({ deleted: status === 204, requestId: REQUEST, generation: GENERATION });
+    } else await expect(response).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("refuses two volumes claiming the same logical name", async () => {
+    await createKnowledge("notes");
+    volumes.set(LEGACY, knowledgeLabels(INSTALLATION, "notes"));
+    await expect(deleteKnowledge("notes", GENERATION, REQUEST)).rejects.toMatchObject({ status: 409 });
+    expect(calls.filter(call => call.startsWith("DELETE /volumes/"))).toEqual([]);
   });
 
   it("never removes a replacement generation or a legacy volume with the same logical name", async () => {
@@ -399,11 +418,11 @@ describe("a knowledge base's volume", () => {
     const replacement = "2123c4ca-e751-45b5-8f6b-c3ed1f9a7725";
     const newName = `${LEGACY}.${replacement}`;
     volumes.set(newName, { ...knowledgeLabels(INSTALLATION, "notes"), "ai.your-space.knowledge-generation": replacement });
-    await expect(deleteKnowledge("notes", GENERATION)).rejects.toMatchObject({ status: 409 });
+    await expect(deleteKnowledge("notes", GENERATION, REQUEST)).rejects.toMatchObject({ status: 409 });
     expect(volumes.has(newName)).toBe(true);
     volumes.delete(newName);
     volumes.set(LEGACY, knowledgeLabels(INSTALLATION, "notes"));
-    await expect(deleteKnowledge("notes", GENERATION)).rejects.toMatchObject({ status: 409 });
+    await expect(deleteKnowledge("notes", GENERATION, REQUEST)).rejects.toMatchObject({ status: 409 });
     expect(volumes.has(LEGACY)).toBe(true);
     expect(calls.filter((c) => c.startsWith("DELETE /volumes/"))).toEqual([]);
   });
@@ -411,18 +430,18 @@ describe("a knowledge base's volume", () => {
   it("is kept while a container mounts it, running or stopped, and the refusal names the app", async () => {
     await createKnowledge("notes");
     containers.push({ Id: "v", Names: ["/ys-vault-web-1"], State: "exited", Status: "Exited (0)", Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.app": "vault" }, volumes: [NOTES] });
-    await expect(deleteKnowledge("notes", GENERATION)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("vault") });
+    expect(await deleteKnowledge("notes", GENERATION, REQUEST)).toMatchObject({ deleted: false, generation: GENERATION, requestId: REQUEST, message: expect.stringContaining("vault") });
     expect(volumes.has(NOTES)).toBe(true);
     containers = containers.filter((c) => c.Id !== "v");
-    expect(await deleteKnowledge("notes", GENERATION)).toEqual({ deleted: true });
+    expect(await deleteKnowledge("notes", GENERATION, REQUEST)).toEqual({ deleted: true, generation: GENERATION, requestId: REQUEST });
   });
 
   it("is deleted after a setup container left on it is removed, and never another installation's", async () => {
     await createKnowledge("notes");
     containers.push({ Id: "init-left", Names: [], State: "exited", Status: "Exited (0)", Labels: { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-init" }, volumes: [NOTES] });
-    expect(await deleteKnowledge("notes", GENERATION)).toEqual({ deleted: true });
+    expect(await deleteKnowledge("notes", GENERATION, REQUEST)).toEqual({ deleted: true, generation: GENERATION, requestId: REQUEST });
     volumes.set(NOTES, { "ai.your-space.installation": "someone-else" });
-    await expect(deleteKnowledge("notes", GENERATION)).rejects.toMatchObject({ status: 409 });
+    await expect(deleteKnowledge("notes", GENERATION, REQUEST)).rejects.toMatchObject({ status: 409 });
     expect(volumes.has(NOTES)).toBe(true);
   });
 

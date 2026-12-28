@@ -2,8 +2,8 @@
 // keeps, and creates new ones. A knowledge base's name is fixed once it is created.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
-import { api, errorMessage } from "../apps-api.ts";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, errorMessage } from "../apps-api.ts";
 import { GoogleDriveConnection } from "../components/GoogleDriveConnection.tsx";
 import { MoreDetail } from "../components/MoreDetail.tsx";
 import { folderName, knowledgeQuery, type KnowledgeBase } from "../knowledge-api.ts";
@@ -11,6 +11,7 @@ import { folderName, knowledgeQuery, type KnowledgeBase } from "../knowledge-api
 export function Knowledge() {
   const knowledge = useQuery(knowledgeQuery);
   const list = knowledge.data?.knowledgeBases ?? [];
+  const [confirmationError, setConfirmationError] = useState("");
 
   return (
     <main className="page" data-state="knowledge">
@@ -27,12 +28,13 @@ export function Knowledge() {
           {errorMessage(knowledge.error)}
         </p>
       ) : null}
+      {confirmationError ? <p className="notice error" role="alert">{confirmationError}</p> : null}
       {knowledge.isPending ? <p className="muted">Loading…</p> : null}
       {knowledge.data && list.length === 0 ? <p className="muted">No knowledge base yet.</p> : null}
       {list.length > 0 ? (
         <ul className="app-list knowledge-list" aria-label="Knowledge bases">
           {list.map((base) => (
-            <Item key={base.deletionTag} base={base} />
+            <Item key={base.deletionTag} base={base} onConfirmationError={setConfirmationError} />
           ))}
         </ul>
       ) : null}
@@ -43,11 +45,19 @@ export function Knowledge() {
 }
 
 /** One knowledge base in the list, with its title's editor and its deletion. */
-function Item({ base }: { base: KnowledgeBase }) {
+function Item({ base, onConfirmationError }: { base: KnowledgeBase; onConfirmationError: (message: string) => void }) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"shown" | "renaming" | "deleting">("shown");
   const [title, setTitle] = useState(base.title);
   const [typed, setTyped] = useState("");
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (mode === "shown" && returnFocus.current) {
+      deleteButton.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [mode]);
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["knowledge"] });
     // An app's page shows its knowledge bases by title, and a deletion takes one from apps.
@@ -59,8 +69,17 @@ function Item({ base }: { base: KnowledgeBase }) {
     await refresh();
   };
   const rename = useMutation({ mutationFn: () => api("PATCH", `/api/knowledge/${base.name}`, { title: title.trim() }), onSuccess: done });
-  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed, deletionTag: base.deletionTag }), onSuccess: done, onError: refresh });
+  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed, deletionTag: base.deletionTag }), onSuccess: done, onError: async (error) => {
+    if (error instanceof ApiError && error.code === "stale_confirmation") {
+      onConfirmationError(error.message);
+      setMode("shown");
+      setTyped("");
+    }
+    await refresh();
+  } });
   const show = (next: "shown" | "renaming" | "deleting") => {
+    returnFocus.current = mode === "deleting" && next === "shown";
+    onConfirmationError("");
     rename.reset();
     remove.reset();
     setTitle(base.title);
@@ -77,7 +96,7 @@ function Item({ base }: { base: KnowledgeBase }) {
           <button type="button" className="secondary" onClick={() => show("renaming")}>
             Rename
           </button>
-          <button type="button" className="secondary danger-outline" onClick={() => show("deleting")}>
+          <button ref={deleteButton} type="button" className="secondary danger-outline" onClick={() => show("deleting")}>
             Delete
           </button>
         </div>
@@ -131,7 +150,7 @@ function Item({ base }: { base: KnowledgeBase }) {
             <button type="button" className="danger" onClick={() => remove.mutate()} disabled={typed !== base.name || remove.isPending}>
               {remove.isPending ? "Deleting…" : "Delete knowledge base"}
             </button>
-            <button type="button" className="secondary" onClick={() => show("shown")}>
+            <button type="button" className="secondary" autoFocus onClick={() => show("shown")}>
               Cancel
             </button>
           </div>

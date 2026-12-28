@@ -140,7 +140,7 @@ export interface Runtime {
   createKnowledge(name: string): Promise<{ created: boolean; generation?: string }>;
   verifyKnowledge(name: string, generation: string): Promise<{ verified: true }>;
   /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
-  deleteKnowledge(name: string, generation: string): Promise<{ deleted: true }>;
+  deleteKnowledge(name: string, generation: string, requestId: string): Promise<{ generation: string; requestId: string } & ({ deleted: true } | { deleted: false; message: string })>;
 }
 
 function call(method: string, path: string, body?: unknown, onLine?: (line: string) => void, socketPath = RUNTIME_SOCKET, deadlineMs?: number): Promise<{ status: number; text: string }> {
@@ -241,6 +241,6 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
     verifyKnowledge: (name, generation) => json("GET", `/knowledge/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
-    deleteKnowledge: (name, generation) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation }, socketPath),
+    deleteKnowledge: (name, generation, requestId) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation, requestId }, socketPath),
   };
 }

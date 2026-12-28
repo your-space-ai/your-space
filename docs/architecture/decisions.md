@@ -323,7 +323,8 @@ ten decisions of the specification's first list hold.
   a knowledge volume. After acknowledged removal, an owner retry may finish stale metadata
   cleanup and preserve the original owner's single deletion event. A missing acknowledgement
   keeps the entry for operator verification. Absence, inaccessible storage and a reused name
-  cannot establish removal. A retry must preserve replacement data.
+  cannot establish removal. A retry must preserve replacement data. A confirmed refusal for the
+  original volume and dispatch allows a fresh owner confirmation with another identity check.
 - **Smaller cases (2026-11-26).** Accepted by the owner: **Apply these deletions** checks its list
   with a dry run, and the forced run then lists both sides again, so a file deleted in the seconds
   between them is deleted on the other side too (v1). Kept: creating a knowledge base fails when the

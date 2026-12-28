@@ -276,12 +276,34 @@ test("the owner renames a knowledge base, and deletes one after it is taken from
 
   // Deleting asks first, names the apps that use it, and needs its name typed.
   await page.goto("/knowledge");
+  await page.route("**/api/knowledge", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const base = body.knowledgeBases.find((entry: { name: string }) => entry.name === "course-notes");
+    base.deletionTag = "outdated-confirmation";
+    await route.fulfill({ response, json: body });
+  }, { times: 1 });
+  await page.reload();
   const notes = page.locator('[data-knowledge="course-notes"]');
   await notes.getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = notes.getByRole("alertdialog");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(notes.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
+  await notes.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog).toContainText("can't be brought back");
   await expect(dialog).toContainText("It is shared with Notes two");
   const confirm = dialog.getByRole("button", { name: "Delete knowledge base" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("Type course-notes to confirm").fill("course-notes");
+
+  const refreshed = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/knowledge" && res.request().method() === "GET");
+  await confirm.click();
+  await refreshed;
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveText("The knowledge base changed. Refresh and confirm the current base.");
+  await notes.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel("Type course-notes to confirm").fill("course-notes");
 
