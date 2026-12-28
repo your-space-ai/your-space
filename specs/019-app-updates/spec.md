@@ -10,7 +10,8 @@
 merged ([the earlier draft](#the-earlier-draft)). The owner accepted all eight recommendations on 2026-12-03: "the reccs for 1-8 i agree with all of
 them spec is stamped." Decisions 1, 6 and 8 were new, and the others carried an answer the owner
 gave on that draft. Decisions 9 to 11 were added on 2026-12-03 from the review of the merged
-text. They are open, and each carries a recommendation for the owner.
+text. Rows 12 and 13 cover two further choices about app identity and the stored Compose source.
+All five recommendations await the owner's decision.
 
 **Input**: An installed app can't change its kit or version. Your Space answers "Remove it first",
 so an update means removing the app and installing it again. A fix to a kit can't reach a running
@@ -43,7 +44,7 @@ journey [020](../020-approved-host-lookups/spec.md) (lookups and one-time servic
 ## Decisions
 
 The owner decided all eight on 2026-12-03, each as recommended. Each row gives the decision first,
-then the alternative that was considered and what it costs. Rows 9 to 11 are open and give a
+then the alternative that was considered and what it costs. Rows 9 to 13 are open and give a
 recommendation in place of a decision. The sections below hold the detail.
 
 | # | Question | Decision | Alternative and its cost | State |
@@ -57,8 +58,10 @@ recommendation in place of a decision. The sections below hold the detail.
 | 7 | Can an update move an app to another kit or kit location? | No. An update follows the installed kit at its own location. Each platform read updates an app from the catalog entry it was installed from, and none was found that does otherwise. | Update from any link the owner gives. An update could then replace an app with a different one under the same name and data. | **Decided by the owner, 2026-12-03,** as recommended. |
 | 8 | Is there a command for it in the first version? | Yes, one command, built last. `your-space app update <app>` shows the review and applies it. It stops and points to the app's page when the update needs the owner's OK or a value. A command beside the dashboard is usual, and YunoHost updates apps from its command line. | No command in the first version, which is one pull request fewer. An agent that operates an installation must then use the browser. | **Decided by the owner, 2026-12-03,** as recommended. See [section 10](#10-from-the-command-line). |
 | 9 | What does a new update do when a copy from a failed rollback is still kept? | Recommended. The update first puts the kept copy back, as starting the app does, and keeps it as this update's copy. It first finishes the earlier rollback, takes no new copy, and offers no switch to skip the copy, so there is still one. Putting the copy back discards whatever was written after the failed update, which can include changes a one-time service of the previous version made, and the review says so. No precedent was found in the platforms read. | Refuse the update until the app runs again or the owner deletes the copy. It is simpler, and it blocks the newer kit that is usually the remedy. A second copy was also considered. It doubles the disk and leaves two copies to tell apart. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
-| 10 | After a restart of Your Space at step 4, how does Your Space know the new version was started? | Recommended. The job records that Compose's start returned, and whether it failed. A recorded failure is rolled back. When the record is missing, Your Space runs the start again and then waits. `docker compose up` recreates only what differs from the file, so running it twice is safe, and this is the standard way to use it. | Compare the running containers' images and Compose hashes with the candidate. It is more code of our own, and it can't tell a kit-only change, which replaces no container, from a start that never ran. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
+| 10 | After a restart of Your Space at step 4, how does Your Space know the new version was started? | Recommended. The job records that Compose's start returned, and whether it failed. A recorded failure triggers rollback. Without the record, recovery inspects one-time services before retrying. It waits for matching running migrations, rolls back on a failure from this update, skips matching migrations that finished successfully, and starts the remaining services. | Infer whether the whole start ran by comparing the running containers' images and Compose hashes with the candidate. A kit-only change can leave every container identical even when the start never ran. | **Open.** Needs the owner's decision. See [section 8](#8-when-an-update-fails). |
 | 11 | When is the copy deleted after a rollback? | Recommended. FR-012 follows section 8. The copy is deleted when the app is Running again or the owner deletes it, and the previous version's record is deleted once the data and the definition are back. FR-012 said the copy is gone after a finished rollback, which contradicted section 8. | Delete the copy when the rollback finishes, as FR-012 said. The test is simpler, and a previous version that damages the data put back leaves the owner with no copy. | **Open.** Needs the owner's decision. See [section 9](#9-what-is-stored-and-logged). |
+| 12 | How does an update identify an app when the newer kit omits its name? | Recommended. Keep the installed name even when the Compose repository changes. The kit must still come from its installed location and an explicit name must match. | Infer the name from the new Compose repository, as installation does. The check then refuses an unnamed kit whose inferred name differs from the installed name. | **Open.** See [section 1](#1-what-an-update-is). |
+| 13 | Which Compose source does a reinstall use when the owner keeps the app's data? | Recommended. Save the new Compose repository, path and commit with the applied definition. Rollback restores all three. The existing check for retained data then uses the repository of the restored or updated definition. | Keep the original installation repository for the retained-data check. A reinstall from a repository the app successfully updated to could then be refused. | **Open.** See FR-006. |
 
 ## What Exists Today
 
@@ -145,8 +148,8 @@ image that changed.
   follow main"). An app installed before this journey has only its pinned link, and follows the
   default branch too.
 - **The same app.** An update keeps the installed app's name. A new kit that gives a name must give
-  that name, or the update is refused. A kit that gives no name is not a mismatch, even when its
-  Compose file moved to another repository, from whose name an install would take the app's name.
+  that name, or the update is refused. Open decision 12 proposes keeping the installed name when
+  the kit omits it, even if installing from the new Compose repository would give a different name.
 - **A moved tag is not an update** (decision 2). When the Compose file names a tag such as `1` or
   `latest` and the registry now gives a newer image for it, **Check for update** still says the app
   is up to date. The kit's author publishes a new version by committing the kit. The platforms
@@ -390,14 +393,13 @@ it reached. When Your Space starts, it looks at where the update stopped.
 - From step 4 on, Your Space first looks for the job's record that Compose's start returned, which
   also says whether the start failed (decision 10). A start recorded as failed is rolled back, as
   step 5 has it.
-- When the record is missing, the new version may never have been started. Your Space first looks
-  for a one-time container of the new file that exited with an error, and rolls the update back
-  when it finds one, because section 7 says such an exit fails the update. Otherwise Your Space
-  runs the start again. Compose leaves alone every container that already matches the new file. Your Space
-  looks at the app's containers as they are at that moment, and not at the note taken before the
-  copy. It leaves out each one-time service of the new file whose container has finished with exit
-  code 0 and the definition the file gives it, so a migration that finished while Your Space was
-  away doesn't run twice.
+- When the record is missing, the new version may never have started. Recovery checks the
+  app's one-time containers against the new definition. A one-time service that failed during
+  this update triggers rollback. An exit that predates the update does not count as its failure.
+  Recovery waits for matching running one-time services to finish before retrying the start.
+  A migration that finishes successfully while Your Space is away or waiting is left out of the
+  retry, as is an unchanged migration that already succeeded. The retry starts any services still
+  needed, including a migration that has yet to run for the new definition.
 - Your Space then takes up the wait of step 5 where it is. An app that is Running has been
   updated. A one-time service that is still running is left to finish. Only an app that fails the
   wait is rolled back.
@@ -441,9 +443,9 @@ It copies volumes, and `your-space upgrade` already keeps a database dump of its
 | The link the owner gave and its branch | The app's row. | While the app is installed or its data is kept. |
 | The last check, with its time, its result and the newer kit's commit | The app's row. | Until the next check. Applying the update clears it. |
 | A review's candidate, with the new kit, Compose file and digests | The server's memory. | 30 minutes, or until applied. It is never written to disk. |
-| The previous version, with the kit, Compose file, image digests, limits, kit-listed hosts and settings | The database. Settings stay encrypted under the data key, as they are stored today. | Until the update has worked, or a rollback has put the data and the definition back. When they couldn't be put back, it stays until a later attempt does so, which starting the app makes, or until the owner removes the app. |
+| The previous version, with the kit, Compose file and its source (open decision 13), image digests, limits, kit-listed hosts and settings | The database. Settings stay encrypted under the data key, as they are stored today. | Until the update has worked, or a rollback has put the data and the definition back. When they couldn't be put back, it stays until a later attempt does so, which starting the app makes, or until the owner removes the app. |
 | The copy of the app's data | Volumes Your Space owns on the same engine, labelled as the app's. They are protected as the originals are, and deleting the app's data deletes them. | Until the update has worked, or after a rollback until the app is Running again. The app's page shows a copy that is left, with its size and a button to delete it. Deleting the removed app's data deletes it too. |
-| The update's job, with its steps and any error | The jobs table, as for an install. The steps name images and percentages. An error is passed through the filter that removes setting values today. | As every job, which today is never deleted. |
+| The update's job, with its steps, any error and the result of Compose's start when it returned (open decision 10) | The jobs table, as for an install. The steps name images and percentages. An error is passed through the filter that removes setting values today. | As every job, which today is never deleted. |
 | Events `app.updated` and `app.update_rolled_back` | The events table, with the actor, the app, both kit commits and, for a rollback, the reason. They hold no setting, no file and no list of changes. | As every event, which today is never deleted. |
 | Server log lines | The server's log, with the app's name and the step. They hold no kit text, no setting and no token. | As the owner's logging keeps them. |
 
@@ -531,10 +533,11 @@ the command line was left for later.
   shows that it has no effect before.
 - **FR-005** Applying applies the exact candidate reviewed, and is refused when the app changed
   after the review or another job runs for it.
-- **FR-006** An update keeps everything of [section 4](#4-what-survives)'s table, and records the
-  new Compose file's repository, path and commit as the app's source, so a later reinstall that
-  reuses kept data is compared with that source. A test covers
-  each row that exists when the test is written.
+- **FR-006** An update keeps everything of [section 4](#4-what-survives)'s table. A test covers
+  each row that exists when the test is written. Open decision 13 proposes saving the new Compose
+  repository, path and commit when applying the definition, and restoring all three with the
+  previous definition on rollback. A test of that proposal checks which repository a later
+  reinstall can use with the kept data after a successful update and after a rollback.
 - **FR-007** An update's job downloads before it stops anything, and signs in for private images
   as an install does.
 - **FR-008** One-time services follow [section 7](#7-one-time-services). A changed one runs
@@ -606,7 +609,10 @@ when a decision goes the other way.
   interrupted. The `app.update_rolled_back` event. The review's sentence on what going back means.
 - **Verified by.** Tests for FR-010 and FR-012 with a version that exits on start, a migration that
   fails, and a server restart before the start, between the record of step 4 and Compose's start,
-  during a migration and after the app is Running.
+  during a migration and after the app is Running. The restart test for open decision 10 covers a
+  missing start result and a migration that finishes during recovery. A successful migration runs
+  once, a failure from this update triggers rollback, and an earlier failure does not. A recorded
+  start failure triggers rollback even if containers are running.
 - **If a decision goes the other way.** With decision 4's other option, this pull request only
   shows the failure and restores nothing.
 
