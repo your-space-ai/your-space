@@ -275,7 +275,6 @@ test("the owner renames a knowledge base, and deletes one after it is taken from
   await expect(page.getByRole("region", { name: "Knowledge", exact: true }).getByLabel("Family recipes")).toBeChecked();
 
   // Deleting asks first, names the apps that use it, and needs its name typed.
-  await page.goto("/knowledge");
   await page.route("**/api/knowledge", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -283,7 +282,7 @@ test("the owner renames a knowledge base, and deletes one after it is taken from
     base.deletionTag = "outdated-confirmation";
     await route.fulfill({ response, json: body });
   }, { times: 1 });
-  await page.reload();
+  await page.goto("/knowledge");
   const notes = page.locator('[data-knowledge="course-notes"]');
   await notes.getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = notes.getByRole("alertdialog");
