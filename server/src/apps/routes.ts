@@ -216,7 +216,7 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   router.delete("/knowledge/:name/sync", done((req, who) => sync.disconnect(name(req), who.actorId)));
   router.post("/knowledge/:name/sync", done((req, who) => sync.request(name(req), body(req).resync === true, who.actorId)));
   router.patch("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.retitle(name(req), body(req).title, who.actorId))));
-  router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, who.actorId))));
+  router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, body(req).deletionTag, who.actorId))));
 
   // The Google sign-in for synced knowledge bases (journey 014).
   router.get("/google-drive", owner(async (_req, res) => void res.json(await google.status())));

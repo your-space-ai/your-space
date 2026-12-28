@@ -4,7 +4,7 @@
 // deletes is rclone's own behaviour, set by the options the server sends.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { escapeDollars, knowledgeVolume } from "./adapter.ts";
+import { escapeDollars } from "./adapter.ts";
 import { imagePresent, initKnowledge, INSTALLATION, installationContainer, isStopping, knowledgeOf, SpecError, validateKnowledgeName } from "./apps.ts";
 import { docker, engine, engineJson, EngineError, listContainers, pullImage } from "./engine.ts";
 
@@ -71,7 +71,7 @@ export function rcloneCommand(): string {
 export interface SyncFile {
   rclone: string;
   socketVolume: string;
-  knowledgeBases: string[];
+  volumes: ReadonlyMap<string, string>;
   fixture: boolean;
   usernsHost: boolean;
 }
@@ -80,8 +80,8 @@ export interface SyncFile {
 export function syncFile(spec: SyncFile): Record<string, unknown> {
   const volumes: Record<string, unknown> = { socket: { external: true, name: spec.socketVolume } };
   const services: Record<string, unknown> = {};
-  for (const name of spec.knowledgeBases) {
-    volumes[`kb-${name}`] = { external: true, name: knowledgeVolume(INSTALLATION, name) };
+  for (const [name, physicalVolume] of spec.volumes) {
+    volumes[`kb-${name}`] = { external: true, name: physicalVolume };
     volumes[`state-${name}`] = { external: true, name: syncStateVolume(name) };
     services[service(name)] = {
       image: spec.rclone,
@@ -221,7 +221,12 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
       if (before.size > 0) await compose(undefined, ["down", "--remove-orphans", "-t", String(STOP_GRACE_S)]);
       return syncService();
     }
-    for (const name of names) if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine.`, 404);
+    const volumes = new Map<string, string>();
+    for (const name of names) {
+      const volume = await knowledgeOf(name);
+      if (!volume) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine.`, 404);
+      volumes.set(name, volume.Name);
+    }
     const rclone = rcloneImage();
     if (!(await imagePresent(rclone))) await pullImage(rclone, () => {});
     const usernsHost = await serverUserns();
@@ -237,7 +242,7 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
       await initKnowledge(fixtureVolume(), "chmod 0777 /knowledge", usernsHost);
     }
     if (gone.length > 0) await compose(undefined, ["stop", "-t", String(STOP_GRACE_S), ...gone.map(service)]);
-    const file = syncFile({ rclone, socketVolume: socket, knowledgeBases: names, fixture, usernsHost });
+    const file = syncFile({ rclone, socketVolume: socket, volumes, fixture, usernsHost });
     await compose(file, ["up", "-d", "--remove-orphans", "--pull", "never", "--wait", "--wait-timeout", "150"]);
     return syncService();
   });

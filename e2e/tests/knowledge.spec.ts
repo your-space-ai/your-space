@@ -104,7 +104,7 @@ test("the owner creates a knowledge base, and Your Space keeps its files in a vo
 
   // The volume is Your Space's own. It carries no app's or Compose project's label.
   const volume = await knowledgeVolume("course-notes");
-  expect(volume).toBe(`ys-knowledge.${PROJECT}.course-notes`);
+  expect(volume.startsWith(`ys-knowledge.${PROJECT}.course-notes.`)).toBe(true);
   const labels = JSON.parse((await docker(["volume", "inspect", volume, "--format", "{{json .Labels}}"], false)).stdout) as Record<string, string>;
   expect(Object.keys(labels).filter((key) => key.startsWith("com.docker.compose"))).toEqual([]);
   expect(labels["ai.your-space.app"]).toBeUndefined();

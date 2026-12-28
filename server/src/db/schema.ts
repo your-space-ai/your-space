@@ -79,6 +79,7 @@ export type EventType =
   | "knowledge.disconnected"
   | "knowledge.sync_requested"
   | "knowledge.resync_requested"
+  | "knowledge.removal_requested"
   | "knowledge.deleted"
   | "knowledge.granted"
   | "knowledge.revoked";

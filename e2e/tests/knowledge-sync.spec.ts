@@ -174,8 +174,9 @@ test("disconnecting removes the sync and leaves the files on both sides", async 
   for (const base of ["course-notes", "other-notes"]) {
     const container = `${PROJECT}-sync-rclone-${base}-1`;
     const mounts = JSON.parse((await docker(["inspect", container, "--format", "{{json .Mounts}}"], false)).stdout) as { Name: string; Destination: string }[];
+    const generation = (await sql(`select id from knowledge_base where name = '${base}'`))[0];
     expect(mounts.filter((mount) => mount.Destination.startsWith("/knowledge/"))).toEqual([
-      expect.objectContaining({ Name: `ys-knowledge.${PROJECT}.${base}`, Destination: `/knowledge/${base}` }),
+      expect.objectContaining({ Name: `ys-knowledge.${PROJECT}.${base}.${generation}`, Destination: `/knowledge/${base}` }),
     ]);
     expect(mounts.find((mount) => mount.Destination === "/state")?.Name).toBe(`ys-sync-state.${PROJECT}.${base}`);
   }

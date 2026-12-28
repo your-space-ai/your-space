@@ -23,6 +23,7 @@ import {
   stop,
   stopAll,
   validateKnowledgeName,
+  verifyKnowledge,
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
@@ -104,8 +105,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return send(res, 200, created);
   }
   const knowledge = /^\/knowledge\/([a-z0-9-]{1,40})$/.exec(pathname);
+  if (knowledge && method === "GET") {
+    await verifyKnowledge(validateKnowledgeName(knowledge[1]!), url.searchParams.get("generation"));
+    return send(res, 200, { verified: true });
+  }
   if (knowledge && method === "DELETE") {
-    const deleted = await deleteKnowledge(validateKnowledgeName(knowledge[1]!));
+    const { generation } = ((await readBody(req)) ?? {}) as { generation?: unknown };
+    const deleted = await deleteKnowledge(validateKnowledgeName(knowledge[1]!), generation);
     log("info", "knowledge.deleted", { name: knowledge[1], deleted: deleted.deleted });
     return send(res, 200, deleted);
   }

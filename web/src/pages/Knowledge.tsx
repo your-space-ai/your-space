@@ -32,7 +32,7 @@ export function Knowledge() {
       {list.length > 0 ? (
         <ul className="app-list knowledge-list" aria-label="Knowledge bases">
           {list.map((base) => (
-            <Item key={base.name} base={base} />
+            <Item key={base.deletionTag} base={base} />
           ))}
         </ul>
       ) : null}
@@ -59,7 +59,7 @@ function Item({ base }: { base: KnowledgeBase }) {
     await refresh();
   };
   const rename = useMutation({ mutationFn: () => api("PATCH", `/api/knowledge/${base.name}`, { title: title.trim() }), onSuccess: done });
-  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed }), onSuccess: done, onError: refresh });
+  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed, deletionTag: base.deletionTag }), onSuccess: done, onError: refresh });
   const show = (next: "shown" | "renaming" | "deleting") => {
     rename.reset();
     remove.reset();

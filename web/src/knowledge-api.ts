@@ -6,6 +6,7 @@ export interface KnowledgeBase {
   name: string;
   title: string;
   createdAt: string;
+  deletionTag: string;
   /** The installed apps given it. */
   apps: { name: string; title: string }[];
   /** Its sync with a Google Drive folder, when it has one. */

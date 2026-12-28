@@ -88,6 +88,10 @@ async function signedIn(): Promise<void> {
   await t.db.insert(googleConnection).values({ clientId: "client.apps.googleusercontent.com", clientSecret: encrypt(TEST_DATA_KEY, "client-secret"), token: encrypt(TEST_DATA_KEY, TOKEN), accountEmail: "sam.rivera@example.com", createdBy: owner });
 }
 
+async function removeBase(name: string) {
+  const list = await (await api("/api/knowledge")).json() as { knowledgeBases: { name: string; deletionTag: string }[] };
+  return send(`/api/knowledge/${name}`, { confirm: name, deletionTag: list.knowledgeBases.find((base) => base.name === name)?.deletionTag }, "DELETE");
+}
 async function status(name: string) {
   const list = (await (await api("/api/knowledge")).json()) as { knowledgeBases: { name: string; sync: { folderId: string; running: boolean; result: string | null; message: string | null; lastSyncedAt: string | null } | null }[] };
   return list.knowledgeBases.find((base) => base.name === name)!.sync;
@@ -419,7 +423,7 @@ describe("disconnecting, and what depends on a sync", () => {
   it("deletes a local base while unrelated workers are unreachable", async () => {
     expect((await send("/api/knowledge", { name: "local" })).status).toBe(201);
     runtime.failSync = new RuntimeError("Workers unavailable", 503, "engine_error");
-    expect((await send("/api/knowledge/local", { confirm: "local" }, "DELETE")).status).toBe(200);
+    expect((await removeBase("local")).status).toBe(200);
     expect(runtime.synced).toEqual(["course-notes", "recipes"]);
   });
 
@@ -435,7 +439,7 @@ describe("disconnecting, and what depends on a sync", () => {
   });
 
   it("ends the sync of a knowledge base that is deleted, before its storage is", async () => {
-    expect((await send("/api/knowledge/recipes", { confirm: "recipes" }, "DELETE")).status).toBe(200);
+    expect((await removeBase("recipes")).status).toBe(200);
     expect(runtime.synced).toEqual(["course-notes"]);
     expect((await t.db.select({ name: knowledgeBase.name }).from(knowledgeBase)).map((base) => base.name)).toEqual(["course-notes"]);
     expect(await t.db.select().from(knowledgeSync)).toHaveLength(1);

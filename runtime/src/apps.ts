@@ -375,7 +375,10 @@ async function applyProject(spec: AppSpec, emit: Emit): Promise<void> {
   }
   // Compose mounts a knowledge base by its volume's name, so each must be this installation's own.
   for (const name of spec.knowledge?.bases ?? []) {
-    if (!(await knowledgeOf(name))) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine, so ${spec.app} can't mount it. Take it away from the app on its page.`, 409);
+    const volume = await knowledgeOf(name);
+    if (!volume) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine, so ${spec.app} can't mount it. Take it away from the app on its page.`, 409);
+    const volumes = adapted.volumes as Record<string, { external: boolean; name: string }>;
+    volumes[knowledgeVolume(INSTALLATION, name)]!.name = volume.Name;
   }
   // The app's lookup network needs its range before the file can be written (journey 020).
   const own = Object.keys(adapted.services as object).filter((name) => name !== EGRESS_SERVICE && name !== PUBLISH_SERVICE);
@@ -751,16 +754,26 @@ export async function deleteVolumes(project: string): Promise<void> {
 /** Your Space's user and group, which own a new knowledge base's folder, because Your Space owns the files and apps lease them. */
 export const KNOWLEDGE_OWNER = "1000:1000";
 
+const GENERATION_LABEL = "ai.your-space.knowledge-generation";
 const KNOWLEDGE_ENGINE_TIMEOUT_MS = 30_000;
 
 /** This installation's knowledge base volume, or undefined when there is none or it isn't Your Space's. */
 export async function knowledgeOf(name: string): Promise<{ Name: string; Labels: Record<string, string> | null } | undefined> {
-  const volume = knowledgeVolume(INSTALLATION, name);
+  const logical = knowledgeVolume(INSTALLATION, name);
+  const filters = encodeURIComponent(JSON.stringify({ label: Object.entries(knowledgeLabels(INSTALLATION, name)).map(([key, value]) => `${key}=${value}`) }));
+  const list = await engineJson<VolumeList>("GET", `/volumes?filters=${filters}`, undefined, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+  const matches = list.Volumes ?? [];
+  if (matches.length > 1) throw new EngineError(`More than one volume claims the knowledge base ${name}. Ask the operator to verify the original storage.`, 409);
+  const volume = matches[0]?.Name ?? logical;
   const answer = await engine("GET", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
   if (answer.status === 404) return undefined;
   if (answer.status >= 400) throw new EngineError(`Reading the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
   const found = JSON.parse(answer.body) as { Name: string; Labels: Record<string, string> | null };
   checkKnowledgeVolume(name, found);
+  const generation = found.Labels?.[GENERATION_LABEL];
+  if (found.Name !== volume || (volume !== logical && (!generation || !UUID.test(generation) || volume !== `${logical}.${generation}`))) {
+    throw new EngineError("The volume name and its knowledge generation do not match. Ask the operator to verify the original storage.", 409);
+  }
   return found;
 }
 
@@ -869,17 +882,20 @@ function changeVolume<T>(name: string, change: () => Promise<T>): Promise<T> {
  * the runtime manager stopped in between. Setting up only gives the folder its owner and mode, so a
  * folder set up already stays as it is, and its files are never touched.
  */
-export function createKnowledge(name: string): Promise<{ created: boolean }> {
+export function createKnowledge(name: string): Promise<{ created: boolean; generation?: string }> {
   return changeVolume(name, () => createKnowledgeNow(name));
 }
 
-async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
-  const kept = Boolean(await knowledgeOf(name));
-  const volume = knowledgeVolume(INSTALLATION, name);
+async function createKnowledgeNow(name: string): Promise<{ created: boolean; generation?: string }> {
+  const existing = await knowledgeOf(name);
+  const kept = Boolean(existing);
+  const generation = existing ? existing.Labels?.[GENERATION_LABEL] : randomUUID();
+  const volume = existing?.Name ?? `${knowledgeVolume(INSTALLATION, name)}.${generation}`;
   if (kept) await removeLeftInits(volume);
   else {
-    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: knowledgeLabels(INSTALLATION, name) }, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
+    const found = await engineJson<{ Labels: Record<string, string> | null }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: { ...knowledgeLabels(INSTALLATION, name), [GENERATION_LABEL]: generation } }, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
     checkKnowledgeVolume(name, found);
+    if (found.Labels?.[GENERATION_LABEL] !== generation) throw new EngineError("The volume changed during creation. Refresh and try again.", 409);
   }
   try {
     await initKnowledge(volume);
@@ -892,28 +908,38 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
     if (!kept) await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(5_000)).catch(() => {});
     throw error;
   }
-  return { created: !kept };
+  return { created: !kept, ...(generation && UUID.test(generation) ? { generation } : {}) };
+}
+
+/** The immutable generation identifies the volume even when the owner reuses a folder name. */
+export async function verifyKnowledge(name: string, generation: unknown): Promise<void> {
+  if (typeof generation !== "string" || !UUID.test(generation)) throw new SpecError("Deletion needs the original volume generation.");
+  const volume = await knowledgeOf(name);
+  if (!volume || volume.Name !== `${knowledgeVolume(INSTALLATION, name)}.${generation}` || volume.Labels?.[GENERATION_LABEL] !== generation) {
+    throw new EngineError("Your Space cannot verify the original knowledge volume. Check the original storage with the operator.", 409);
+  }
 }
 
 /**
  * Deletes a knowledge base's volume, with its files. The server first takes the knowledge base from
  * every app, so nothing should mount it. A container that still does keeps the volume, and the
  * refusal names the apps, so nothing is deleted from under an app. A setup container left on the
- * volume is removed first. A volume that is already gone is a success, so a delete can be repeated.
+ * volume is removed first. Only the engine’s positive removal acknowledgement confirms deletion.
  */
-export function deleteKnowledge(name: string): Promise<{ deleted: boolean }> {
+export function deleteKnowledge(name: string, generation: unknown): Promise<{ deleted: true }> {
   return changeVolume(name, async () => {
     if ([...applyingProjects.values()].some((bases) => bases.includes(name))) throw new EngineError(`An app is still applying ${name}. Try again when it finishes.`, 409);
-    if (!(await knowledgeOf(name))) return { deleted: false };
-    const volume = knowledgeVolume(INSTALLATION, name);
+    await verifyKnowledge(name, generation);
+    const volume = `${knowledgeVolume(INSTALLATION, name)}.${generation}`;
     await removeLeftInits(volume);
     const users = await mountedBy(volume);
     if (users.length > 0) {
       const apps = [...new Set(users.map((c) => c.Labels["ai.your-space.app"]).filter((app): app is string => !!app))].sort();
       throw new EngineError(`The knowledge base ${name} is still mounted${apps.length ? ` by ${apps.join(", ")}` : " by a container that isn't an app of Your Space"}, so it wasn't deleted.`, 409);
     }
+    await verifyKnowledge(name, generation);
     const answer = await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
-    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`, answer.status === 409 ? 409 : 502);
+    if (answer.status !== 204) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`, answer.status === 409 ? 409 : 502);
     return { deleted: true };
   });
 }
@@ -1003,7 +1029,7 @@ export async function listApps(): Promise<{ project: string; app: string; servic
     // compares them with what the owner gave the app.
     const knowledge = (c.Mounts ?? [])
       .filter((mount) => mount.Type === "volume" && mount.Name?.startsWith(OWN_KNOWLEDGE))
-      .map((mount) => mount.Name!.slice(OWN_KNOWLEDGE.length))
+      .map((mount) => mount.Name!.slice(OWN_KNOWLEDGE.length).split(".")[0]!)
       .sort();
     if (knowledge.length) service.knowledge = knowledge;
     const health = /\((healthy|unhealthy|health: starting)\)/.exec(c.Status)?.[1];

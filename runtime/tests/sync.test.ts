@@ -6,7 +6,8 @@ import { INSTALLATION, SpecError } from "../src/apps.ts";
 import { fixtureEnabled, rcloneCommand, rcloneImage, RCLONE_IMAGE, SYNC_CAPABILITIES, syncFile, syncProject, syncStateVolume, validateSyncService } from "../src/sync.ts";
 
 type Json = Record<string, unknown>;
-const file = (fixture = false, usernsHost = false) => syncFile({ rclone: RCLONE_IMAGE, socketVolume: "your-space_ys-sync", knowledgeBases: ["course-notes", "recipes"], fixture, usernsHost });
+const physicalVolumes = new Map(["course-notes", "recipes"].map((name) => [name, `${knowledgeVolume(INSTALLATION, name)}.4bbeacc0-e672-44a3-b3d5-0f338bfc10a1`]));
+const file = (fixture = false, usernsHost = false) => syncFile({ rclone: RCLONE_IMAGE, socketVolume: "your-space_ys-sync", volumes: physicalVolumes, fixture, usernsHost });
 const service = (name: string, fixture = false) => (file(fixture).services as Record<string, Json>)[`rclone-${name}`]!;
 
 describe("a sync container", () => {
@@ -53,7 +54,7 @@ describe("a sync container", () => {
       ]);
       // Its folder of the socket volume, which the server mounts whole.
       expect(mounts[0]!.volume).toMatchObject({ subpath: name });
-      expect(volumes[`kb-${name}`]).toEqual({ external: true, name: knowledgeVolume(INSTALLATION, name) });
+      expect(volumes[`kb-${name}`]).toEqual({ external: true, name: physicalVolumes.get(name) });
       expect(volumes[`state-${name}`]).toEqual({ external: true, name: syncStateVolume(name) });
     }
     expect(JSON.stringify(service("recipes"))).not.toContain("course-notes");

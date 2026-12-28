@@ -158,7 +158,7 @@ export class KnowledgeSync {
     if (!folderId) throw new AppError(400, "bad_folder", "Paste the link of a Google Drive folder, as Drive's address bar or Share shows it.");
     this.fixture ??= (await this.apps.runtime.syncService().catch(() => ({ fixture: false }))).fixture;
     if (!this.fixture && !(await this.google.credentials())) throw new AppError(409, "not_connected", "Sign in to Google first, under Google Drive.");
-    if (this.apps.deletingKnowledge.has(name)) throw new AppError(409, "busy", "The knowledge base is being deleted.");
+    if (this.apps.deletingKnowledge.has(name) || await this.apps.removalDispatched(this.db, [base.id])) throw new AppError(409, "busy", "The knowledge base is being deleted.");
     const names = (await this.rows()).map((row) => row.name);
     if (names.includes(name)) throw new AppError(409, "already_connected", `${base.title} already syncs with a Drive folder. Disconnect it first.`);
     this.stale.add(name);

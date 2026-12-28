@@ -27,6 +27,7 @@ export class FakeRuntime implements Runtime {
   stopping = false;
   /** The knowledge bases' storage, by name. */
   knowledge = new Set<string>();
+  generations = new Map<string, string>();
   /** A refusal for the next createKnowledge, as when the engine can't make the volume. */
   failKnowledge: RuntimeError | undefined;
   /** Per project, the spec its containers run, from its last apply that succeeded. */
@@ -124,7 +125,8 @@ export class FakeRuntime implements Runtime {
     if (this.failKnowledge) throw this.failKnowledge;
     const created = !this.knowledge.has(name);
     this.knowledge.add(name);
-    return { created };
+    if (created) this.generations.set(name, crypto.randomUUID());
+    return { created, generation: this.generations.get(name) };
   }
 
   /** The knowledge bases that have a sync container. */
@@ -148,14 +150,22 @@ export class FakeRuntime implements Runtime {
   }
 
   /** Like the engine, a volume that any container mounts, running or stopped, isn't deleted. */
-  async deleteKnowledge(name: string) {
+  async verifyKnowledge(name: string, generation: string) {
+    if (this.failKnowledge) throw this.failKnowledge;
+    if (!this.knowledge.has(name) || this.generations.get(name) !== generation) throw new RuntimeError("Cannot verify the original volume.", 409, "engine_error");
+    return { verified: true as const };
+  }
+
+  async deleteKnowledge(name: string, generation: string) {
     this.calls.push({ method: "deleteKnowledge", project: name });
     if (this.failKnowledge) throw this.failKnowledge;
     const users = [...this.running].filter(([, services]) => services.some((service) => service.knowledge?.includes(name))).map(([project]) => project.slice(3));
     // A knowledge base's sync container mounts it too.
     if (this.synced.includes(name)) users.push("its sync");
     if (users.length) throw new RuntimeError(`The knowledge base ${name} is still mounted by ${users.join(", ")}, so it wasn't deleted.`, 409, "engine_error");
-    return { deleted: this.knowledge.delete(name) };
+    await this.verifyKnowledge(name, generation);
+    this.knowledge.delete(name);
+    return { deleted: true as const };
   }
 
   async checkPort(project: string, publish: { port: number; bind: string }) {
