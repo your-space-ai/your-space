@@ -76,7 +76,7 @@ These apply from the first spec, so later specs don't have to retrofit them:
   processor type.
 - **Concepts, not technologies.** Build against concepts, such as an engine connection or an app
   endpoint, with each technology behind an adapter (constitution principle VIII).
-- **Known storage.** Platform-managed state lives in the database or named volumes. Under [024](024-app-volume-folders/spec.md), owners back up files in the host folders they grant to apps.
+- **Known storage.** Your Space manages durable state in its database or named volumes. The sole exception is an app volume that the owner or operator explicitly maps to a dedicated host folder. The owner backs up those files. [Storage decision](../docs/architecture/decisions.md#owner-selected-host-folders)
 - **The actual actor.** Records credit the real actor, human or agent, from the first database schema.
 - **Reuse before building.** Use open-source libraries and their native features before writing
   custom code, each for the purpose it was built for, while keeping dependencies few and trusted

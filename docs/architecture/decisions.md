@@ -167,7 +167,7 @@ Established projects that reserve an address for an infrastructure container, su
 
 ### Owner-selected host folders
 
-**Agreed direction (2026-12-27, unscheduled).** An owner reviewing an install, or an operator running the install command, will be able to choose an existing absolute directory on the container host for each ordinary named volume the app uses. This lets the owner place repositories separately from an app's database without teaching Your Space about the underlying storage. Kits describe logical volumes. They cannot ask for a host path or grant access to one.
+**Agreed direction (2026-12-27, unscheduled).** An owner reviewing an install, or an operator running the install command, will be able to choose an existing absolute directory on the container host for each ordinary named volume the app uses. This lets the owner place repositories separately from an app's database without teaching Your Space about the underlying storage. The Compose file pinned by the kit declares the logical volumes. A kit cannot ask for a host path or grant access to one.
 
 This narrows the [host isolation rule](#accepted-future-app-deployment-direction) and the [known storage rule](#journey-based-specifications) for explicitly mapped volumes only. The deployment keeps the intended directories available. The owner backs up and restores their files separately, and deleting the app's data preserves them. The choice of plain paths is agreed. The lifecycle and refusal rules are proposed in [journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md), and delivery is unscheduled.
 
@@ -942,6 +942,8 @@ running from their stored file; `install-app --files-stdin`, which journey 011's
 - Your Space checks for an update only when the owner opens the app's page or asks, never on a timer. The GitHub connection of journey 015 is used for these checks and for applying an update.
 - The backup before an update is a copy of the app's volumes that lasts only for that update. It is put back when the update fails and deleted when the update has worked, and the owner can skip it for one update. A knowledge base is not copied.
 - New access, such as a new internet host, a changed API path for agents or a service that newly gets knowledge bases, takes effect only when the owner agrees to the update's review.
+
+The [owner-selected folder proposal](#owner-selected-host-folders) adds a recovery decision for a failed update that could have written outside the managed copy. In that case journey 024 proposes pausing rollback before the previous version restarts so the owner can recover matching data.
 
 Going back after an update that worked, automatic updates and deleting old images stay later work.
 

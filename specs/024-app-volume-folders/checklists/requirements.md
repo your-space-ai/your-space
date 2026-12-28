@@ -25,6 +25,6 @@
 ## Feature Readiness
 
 - [x] Story 1 and SC-001 cover FR-001 and FR-002. SC-003 and SC-004 cover refusal, authorization and disclosure under FR-002 through FR-004 and FR-007.
-- [x] Story 2, the edge cases and SC-002 through SC-004 cover persistence, deletion, update rollback and restore under FR-005 and FR-006.
-- [x] The synthetic acceptance cases distinguish what Your Space can check about a path from what a deployment must establish about the storage mounted there.
+- [x] Story 2, the edge cases and SC-002 and SC-006 cover persistence, deletion, the rollback pause and fresh grants after metadata restore under FR-005 and FR-006.
+- [x] SC-003 and SC-005 distinguish the runtime's bounded path checks and restart guarantee from the deployment's responsibility for mount identity and availability.
 - [x] The roadmap and spec map record unscheduled work. The decision record distinguishes the agreed path choice from the proposed lifecycle rules.
