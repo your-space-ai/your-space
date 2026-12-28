@@ -62,7 +62,7 @@ applies the actual api key, agent never sees the api key."
 | 4 | When does a call ask the owner first? | **Superseded 2026-11-30 by decision 15.** Decided 2026-11-27: never, unless the owner adds a route that asks. Owner: "start with a blank list by default, allow all routes and api key determines access. and if usr wants they can define specific route that triggers approval request." |
 | 5 | What does a kit change do to app keys and grants? | **Decided:** keeps them. A grant is to the app, so a new kit, source, commit or Compose file leaves it and the bound keys in place |
 | 6 | How is a route that asks written? | **Superseded 2026-11-30 by decision 15,** which has no routes that ask. Decided 2026-11-27: a method and a path, where `*` stands for one path segment, such as `DELETE /rest/people/*`. Owner: "thats fine" |
-| 7 | Whose list is it? | **Decided:** each agent's, per app. Owner: "per agent per app is ok". Since decision 15 it is one answer and not a list, and since decision 16 it belongs to the agent and the app, not to a key |
+| 7 | Whose list is it? | **Decided:** each agent's, per app. Owner: "per agent per app is ok". Decision 16 ties access to the agent and app. Decision 23 restores a list of approval rules for that access |
 | 8 | What happens to 017's grants and Ask settings? | **Superseded 2026-11-29 by decision 14:** they are not carried over. Decided 2026-11-27: each grant carries over working, with its key and its routes that asked; its reach grows to the whole API on that key. Owner, told a read-only grant on a key that can also write would gain those writes: "thats fine" |
 | 9 | Does removing an app keep its agent access? | **Decided:** no. Removing an app, even keeping its data, ends its grants and app keys; only a kit change keeps them. Owner: "removing an app should remove the agent access yeah" |
 | 10 | What about kits that still list roles and routes? | **Decided:** they are refused, with a message to name `api` and `key`; Your Space infers nothing from routes. Owner: "we'll rewrite them, they shouldn't work any more" |
@@ -78,7 +78,7 @@ applies the actual api key, agent never sees the api key."
 | 20 | What is kept of a write that waits for the owner, and of its reply? | **Decided 2026-12-01:** the waiting request is kept encrypted only while it waits, and deleted when it is approved, denied or expires. The app's reply to an approved write is kept encrypted for a set time, readable by that agent as often as it likes, then deleted. Owner: "we should keep the request in encrypted storage only for the duration it is needed"; "lets keep the response that was approved for some amount of time, then expire. read once might not be enough?" |
 | 21 | How long are things kept? | **Decided 2026-12-01:** the owner chooses. Owner: "make it configurable, both should be possible and other expiration configs". The defaults are 90 days for Activity, 24 hours for a write to wait, and 24 hours for an approved write's reply. Decided 2026-12-02, with the owner's "thats fine" to each: the choices offered for each limit, that they are set on the Agents page, and that Activity already kept stays until the owner picks a limit |
 | 22 | What happens to a waiting write, and to an approved write's reply, when a key changes? | **Decided 2026-12-02:** both stay, whichever key changes, because they belong to the agent and not to a key. Owner: "have both stay, the request and the response" |
-| 23 | Which writes ask the owner first? | **Decided 2026-12-03:** none, unless the owner makes a rule for them. With Read and write, a write is allowed. The owner can say that a particular kind of write in an app needs approval, for that agent. Owner: "we shouldnt have a setting like "ask me before it deletes" it should instead be something like i can configure a specififc route and say that this route requires approval. default is if write is enabled, its allowed." **Recommended, not yet confirmed:** what a rule is made of, how it is matched, what happens to "ask me before every write", how an owner adds a rule, what the agent can learn, and the limits |
+| 23 | Which writes ask the owner first? | **Decided 2026-12-03:** none, unless the owner makes a rule for them. With Read and write, a write is allowed. The owner can say that a particular kind of write in an app needs approval, for that agent. Owner: "we shouldnt have a setting like "ask me before it deletes" it should instead be something like i can configure a specififc route and say that this route requires approval. default is if write is enabled, its allowed." **Recommended, not yet confirmed:** what a rule is made of, how it is matched, what happens to "ask me before every write", the first controls and suggested placeholders, what the agent can learn, and the limits |
 
 ## Role-based installations, removed 2026-11-29
 
@@ -357,7 +357,8 @@ method, the full path without its query, the status, and the owner's decision fo
 asked. It never has a body, a header, a key or the app's reply.
 
 The path is recorded as the agent sent it, so a record's ID in the path is recorded. The query is
-dropped, because search terms and filters travel there.
+dropped, because search terms and filters travel there. For an access denial, Activity samples the
+method alone because the gateway has not validated the submitted path against the app.
 
 Nothing about a body, a header, a key or a reply is written to a log, an error message or a trace.
 
@@ -368,8 +369,8 @@ answer to its call, and Your Space keeps no copy. `your-space agent request` the
 status of a direct call.
 
 **Consequence.** With no reply kept, a request's status stays readable by the agent that made it
-after the app's API key is replaced or removed. Today that lookup is refused after a key change, to
-protect the stored reply (decision 12), and there is no longer a reply to protect.
+after the app's API key is replaced or removed. Decision 12 previously closed that lookup to
+protect the stored reply. Direct calls now return their reply only in the original response.
 
 **Cost, accepted:** an agent whose connection drops after the app answered reads again, and for a
 write it knows the write succeeded but has lost what the app returned.
@@ -400,9 +401,7 @@ time. Then it is deleted.
 
 The reply belongs to the agent's access and not to the app's API key (decision 16). Replacing the
 API key leaves the reply readable for the rest of its time. Removing the agent's access, disabling
-the agent or removing the app deletes it. This differs from decision 12, which closes the results of
-direct calls when the key is replaced, and which has nothing left to close once decision 19 is
-built.
+the agent or removing the app deletes it. Decision 19 removed stored replies to direct calls.
 
 ## 21. How Long Things Are Kept
 
@@ -461,9 +460,8 @@ So the question of decision 15 has two answers, **Read only** and **Read and wri
 write, every write is sent unless it matches an **approval rule** the owner made for that agent and
 app. A write that matches a rule waits for the owner, who approves it once or denies it.
 
-The answer "ask me before it deletes" also had a gap that a rule doesn't have. It could only
-recognize a `DELETE` request, so it missed a deletion that an app offers another way. A rule names
-the request the owner cares about, whatever its method.
+A rule can cover a deletion offered through `POST`, for example. It covers only requests with the
+chosen method and path. The same app can offer another way to delete the same record.
 
 Everything already decided about a write that waits stays as it is. The waiting request is kept
 encrypted only while it waits and is deleted when it is approved, denied or expires (decision 20).
@@ -471,7 +469,9 @@ What remains is the Activity line (decision 18). The owner's time limits apply (
 waiting write and the reply to an approved write stay when either key changes (decision 22). A
 refusal says who stopped the call (decision 17).
 
-The points below are recommendations. Each one is the owner's to confirm or change.
+The open choices are the rule format (23a), matching (23b), the switch (23d), the first version's
+controls and its suggested placeholders (both in 23e), discovery (23f) and limits (23g).
+Section 23c applies the existing access lifetime. Section 23h describes the upgrade.
 
 ### 23a. What a rule is made of
 
@@ -481,10 +481,11 @@ segment can be a placeholder that matches any one segment, and the pattern can e
 matches everything below. `DELETE /rest/records/:id` asks before any one record is deleted, and
 `POST /rest/settings/*` asks before anything under settings is created.
 
-The patterns are the URL Pattern standard's pathname syntax, and Your Space matches them with the
-`URLPattern` that Node.js 26 has built in. It is a web standard that browsers ship too, it needs no
-new package, and Your Space writes no matcher of its own. A rule doesn't look at the query or the
-body.
+The proposal uses the built-in Node.js 26 `URLPattern` pathname matcher for these three forms.
+The API root and every segment the owner keeps as "this one" are literal, including punctuation
+that has a special meaning in a pattern. Only the placeholders and wildcard selected by the rule
+can match other values. A trailing wildcard matches descendants, while a one-segment placeholder
+matches exactly one nonempty segment. Rules ignore the query and body.
 
 **Alternatives:** the `path-to-regexp` package that Express already brings in, which has nearly the
 same syntax and would become a direct dependency; or the `*` for one segment of the superseded
@@ -492,29 +493,36 @@ decision 6, which would be a matcher of our own.
 
 ### 23b. How a write is matched
 
-**Recommended, not yet confirmed.** A write is matched by the same decoded path that FR-004 already
-checks against the app's API path. Matching ignores letter case and a trailing slash, so an app that
-routes without regard to either can't be reached past a rule. Matching too much only asks the owner
-once more. A write that matches several rules waits once.
+**Recommended, not yet confirmed.** First apply FR-004's case-sensitive API boundary. For an
+admitted path, rule creation and matching use the same once-decoded segments. They ignore ASCII
+letter case and one trailing slash. The API root itself still matches the every-write switch.
+The app receives the original path. A write that matches several rules waits once.
 
-**Alternative:** exact case, which is simpler to explain and lets `/rest/Records/1` pass a rule
-written for `/rest/records/:id` on an app that treats the two alike.
+A saved rule takes effect through the final check before handoff to the app. If a new rule covers
+a direct write before that handoff, the write must enter the queue or be refused if the queue is
+full. A call already handed off may finish. Removing a rule affects future matching and never
+releases a write already waiting. Approving that exact write satisfies all matching rules once.
+
+**Alternative:** match case and trailing slashes exactly. This distinguishes addresses that a
+case-sensitive app treats separately. The owner needs separate rules where an app accepts both.
 
 ### 23c. Whose the rules are
 
 **Decided (2026-12-01), restated.** The rules belong to the agent's access to the app, as the answer
 does (decision 16). Replacing the app's API key and rotating the agent's key keep them. Removing the
-agent's access to the app deletes them, and access given again later starts with none.
+agent's access to the app deletes them, and access given again later starts with none. Read only
+blocks every write and drops waiting writes. Rules on the same grant apply again when the owner
+restores Read and write.
 
 ### 23d. Ask before every write
 
 **Recommended, not yet confirmed.** It becomes a rule and stops being an answer. The rule is "any
 write, anywhere in the app", and the screen offers it as one switch, **Ask me before every write**,
-so an owner who wants to see everything needn't know what a pattern is. There is then one concept
-for asking, and the question keeps two answers.
+so an owner who wants to see everything needn't know what a pattern is. The owner can set the
+switch before enabling writes, so even the first write waits.
 
 **Alternatives:** keep it as a third answer, which is one more answer to explain beside the rules;
-or drop it, which leaves an owner who wants to see everything writing a rule by hand.
+or drop it, which leaves the first version without a way to hold all writes in advance.
 
 ### 23e. How an owner adds a rule
 
@@ -523,16 +531,23 @@ way.
 
 **Recommended, not yet confirmed, as the smallest first version.**
 
-- **From Activity.** Each write in Activity has **Ask me next time**. It proposes a rule made from
-  that call, with the method the call used and its path. A segment that is a number or a UUID
-  becomes a placeholder, so "delete record 42" becomes "delete any record". The owner sees the
-  proposed rule in plain words before it is saved, and can switch any part of the address between
-  "this one" and "any", because a record's name in an address isn't always a number.
-- **The switch** of 23d.
-- **A list** of the agent's rules for the app, under its App access, each with **Remove**.
+- **From Activity.** **Ask me next time** is available for a write with a recorded method and
+  path under the current installation's API when the agent still has access. A sampled denial
+  records only the method and cannot supply a path. The owner previews a rule for future calls by
+  this agent to this app. The preview shows the method and address and explains that another
+  request can have the same effect in the app. Saving a rule never repeats the original call.
+- **Suggested placeholders.** The preview suggests "any" for a segment made of decimal digits
+  or a UUID. The owner can switch any segment below the fixed API root, including a name such as
+  `blue-folder`, between "this one" and "any" before saving. The alternative keeps every segment
+  literal until the owner chooses one.
+- **Manage the rules.** The owner's **Ask me before every write** switch covers the whole API,
+  including its root. Removing that rule turns off the switch and preserves individual rules.
+  The owner can remove each rule under the agent's App access. An edit opened before access was
+  removed cannot change rules on a later grant.
 
 The screen says "Ask me first" and shows a rule as an action and an address, such as "Delete ·
-/rest/records/any". It doesn't use the word route.
+/rest/records/any". Activity uses the observed method and one placeholder per segment the owner
+chooses. The first version offers no editor for arbitrary methods or trailing wildcard patterns.
 
 **Later, not in the first version:** typing a rule by hand, and a kit that suggests the writes worth
 asking about, shown to the owner when the app is installed. A kit's suggestions need a change to the
@@ -555,8 +570,12 @@ write will ask. It shows the agent the owner's choices, which the owner was wary
 
 ### 23g. Limits
 
-**Recommended, not yet confirmed.** An agent has at most 50 rules for one app, and a pattern is at
-most 256 characters. An agent still has at most 20 writes waiting (FR-006).
+**Recommended, not yet confirmed.** An agent has at most 50 rules for one app, with one place
+reserved for the every-write switch so it always works. A selective pattern can be at most 256
+characters. If a proposed pattern is too long, the preview explains the limit and lets the owner
+choose placeholders or the switch. Nothing is silently shortened or saved. A repeated save of
+the same rule takes no extra place. An agent still has at most 20 writes waiting across all apps
+(FR-006). At that limit a write requiring approval is refused before dispatch.
 
 ### 23h. What already exists
 
@@ -602,24 +621,28 @@ Delivered with the first deliverable unless marked later.
   is withheld, because the app has already made it, and Your Space sends a write once and retries
   nothing.
 - **FR-006**: A read runs directly. A write is blocked under Read only and runs
-  directly under Read and write, unless it matches one of the agent's approval rules for the app
-  (decision 23). To be built. A write that matches a rule waits
-  for the owner, who approves or denies that one request in **Agents**. An approval is used once.
+  directly under Read and write. Under the proposed approval rules (decision 23), a matching
+  write waits for the owner, who approves or denies that one request in **Agents**. An approval is used once.
   Your Space sends the request itself, after checking again that the agent is enabled and may still
   write to the app, and otherwise sends nothing. An agent has at most 20 writes waiting. Exactly one
   of approval, denial, expiry, a return to Read only and removal of the access ends a waiting write,
-  and whichever is recorded first wins. A change of either key ends none (decision 22). Removing
-  the rule a write matched doesn't end a write that already waits. If the server stops after an approval is recorded and before the write is
-  sent, the write is not sent later, and its status is `unknown`, which tells the agent to check in
-  the app.
+  and whichever is recorded first wins. Disabling the agent or removing the app withdraws access.
+  A change of either key ends none (decision 22). At handoff, an approved write requires the
+  original grant to still allow writes, the agent to be enabled, the path to remain under the
+  current kit's API, and the app key selected at approval to still be current. A failed recheck
+  records `stale` and sends nothing. Rotation or revocation of the submitting agent key does not
+  invalidate the owner's approval of a queued write. If the server stops between recording approval
+  and sending the write, its status is `unknown`. The agent checks in the app and Your Space never
+  resends the write.
 - **FR-007**: A change to an installed app's kit, source, commit, Compose file or images keeps its
   agents' keys (decision 5). Removing an app ends them (decision 9). Journey 019's in-place kit
   updates rely on this and change no trigger of their own.
 - **FR-008**: The migration drops route-based access (decision 14): the installation bindings, their
   credentials and the role grants, and the request columns that held approval previews and revisions.
   Pending requests become stale and saved results are cleared. Nothing is carried over.
-- **FR-009**: Activity records each call's method and path, without its query, with its status, its
-  time, the agent, the app and the owner's decision, and nothing else (decision 18). About a call, no
+- **FR-009**: Activity records an admitted call's method and path, without its query, with its status,
+  its time, the agent, the app and the owner's decision (decision 18). A sampled access denial
+  records the method and omits the unvalidated path. About a call, no
   body, header, key or reply is written to a log, an error message or a trace, or to the database
   outside what FR-015 keeps. The app's API keys the owner saves (FR-002) are not part of this rule.
 - **FR-010**: The CLI has `your-space agent apps`, `your-space agent call <installation-id> <METHOD>
@@ -632,8 +655,13 @@ Delivered with the first deliverable unless marked later.
   access and saying why. Tests also cover a write
   blocked under Read only and sent under Read and write, and each refusal of FR-014. Tests cover that no
   reply to a direct call is kept and that Activity past the owner's limit is deleted. Not yet built
-  are tests for a write that matches an approval rule and is approved, denied or expired, for a
-  write that matches none, and for FR-017.
+  are tests for the approval rules. A synthetic app must receive a matching approved write exactly
+  once, a nonmatching permitted write directly, and zero calls for a matching write denied, expired
+  or dropped. Tests must exercise literal and placeholder segments, case, encoding, trailing slashes,
+  overlapping rules, the switch at the rule limit, queue capacity and isolation between grants.
+  Tests must order rule edits and key changes on either side of handoff, and remove and regrant
+  access before a late reply arrives. The owner journey must turn an Activity write into a rule,
+  preview a named record as "this one" or "any", approve one write and deny another.
 - **FR-012**: The agent access guide, 005's contracts, the decision record, the roadmap, the fixture
   kit and the owner's Twenty kit describe the new model.
 - **FR-013**: Acceptance on the owner's installation: reinstall the app from its rewritten kit,
@@ -647,18 +675,20 @@ Delivered with the first deliverable unless marked later.
 - **FR-015**: Your Space keeps no reply to a direct call (decision 19). To be built. A waiting
   write's request is kept encrypted and deleted when the write is approved, denied, expired or
   dropped. The reply to an approved write is kept encrypted for the owner's set time, readable by
-  the agent that asked, and then deleted (decision 20).
+  the agent that asked, and then deleted (decision 20). The same grant must still exist when the
+  reply arrives and when it is read. A reply that arrives after withdrawal or its retention
+  deadline is discarded, including when access has since been granted again.
 - **FR-016**: The owner sets how long Activity is kept, in a section of the **Agents** page, and
   Your Space deletes Activity that has passed the limit within a minute. To be built. The same
   section sets how long a write waits and how long an approved write's reply is kept (decision 21).
 
-- **FR-017**: To be built. The owner keeps approval rules for each agent and app (decision 23). A
-  rule is a method, or any write, and a path pattern under the app's API in the URL Pattern
-  standard's pathname syntax. A write whose method and decoded path match a rule waits for the
-  owner. Rules stay through a change of either key and are deleted with the agent's access to the
-  app. The owner adds a rule from a write in Activity, choosing which parts of its address stand
-  for any value, or with the switch for every write, and
-  removes one from the list under the agent's App access. An agent isn't shown the rules.
+- **FR-017**: The proposed first version of decision 23 awaits owner confirmation. The owner keeps
+  approval rules for each agent and app. A rule selects a method or any write, and a pathname
+  pattern under the app's API in the forms described in 23a. A write whose method and decoded path
+  match a rule waits for the owner. Rules stay through a change of either key and are deleted with
+  the agent's access to the app. The owner can add a rule from an eligible Activity entry, choose
+  placeholders below the API root, use the every-write switch and remove rules from App access.
+  Only the owner sees the rules.
 
 ## Sources
 
