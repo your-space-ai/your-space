@@ -61,7 +61,7 @@ export class SpecError extends Error {
   }
 }
 
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const PROJECT = /^ys-[a-z][a-z0-9-]{0,29}$/;
 
 export function validateSpec(body: unknown): AppSpec {
@@ -912,12 +912,13 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean; gen
 }
 
 /** The immutable generation identifies the volume even when the owner reuses a folder name. */
-export async function verifyKnowledge(name: string, generation: unknown): Promise<void> {
-  if (typeof generation !== "string" || !UUID.test(generation)) throw new SpecError("Deletion needs the original volume generation.");
+export async function verifyKnowledge(name: string, generation: unknown): Promise<string> {
+  if (typeof generation !== "string" || !UUID.test(generation)) throw new SpecError("The request needs the original volume generation.");
   const volume = await knowledgeOf(name);
   if (!volume || volume.Name !== `${knowledgeVolume(INSTALLATION, name)}.${generation}` || volume.Labels?.[GENERATION_LABEL] !== generation) {
     throw new EngineError("Your Space cannot verify the original knowledge volume. Check the original storage with the operator.", 409);
   }
+  return volume.Name;
 }
 
 /**

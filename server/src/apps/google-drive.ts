@@ -106,7 +106,7 @@ const CLIENT_ID = /^[A-Za-z0-9._-]{8,200}$/;
 const CLIENT_SECRET = /^[\x21-\x7e]{8,200}$/;
 
 /** How a sign-in ended, which the Knowledge page turns into a sentence. */
-export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "no_account" | "unreadable";
+export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "no_account" | "unreadable" | "workers_unavailable";
 
 export class GoogleDrive {
   private readonly signIns = new SignIns();
@@ -306,7 +306,11 @@ export class GoogleDrive {
       await recordEvent(tx, "google.connected", pending.actorId, null);
       await this.beforeCredentialCommit?.();
       return true;
+    }).catch((error: unknown) => {
+      if (error instanceof AppError && error.code === "workers_unavailable") return "workers_unavailable" as const;
+      throw error;
     });
+    if (saved === "workers_unavailable") return saved;
     if (!saved) return "expired";
     log("info", "google.connected", { kind: pending.kind });
     return "connected";

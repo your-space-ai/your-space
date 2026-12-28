@@ -387,6 +387,32 @@ describe("disconnecting, and what depends on a sync", () => {
     await connect("recipes");
   });
 
+  it.each(["missing", "ambiguous"])("disconnects and reconnects a healthy base while another volume is %s", async (problem) => {
+    if (problem === "missing") runtime.knowledge.delete("recipes");
+    else runtime.ambiguous.add("recipes");
+    const otherMount = runtime.workerMounts.get("recipes");
+    expect((await send("/api/knowledge/course-notes/sync", {}, "DELETE")).status).toBe(204);
+    expect((await connect("course-notes")).status).toBe(204);
+    expect(runtime.workerMounts.get("recipes")).toBe(otherMount);
+    expect(await status("recipes")).not.toBeNull();
+    expect(runtime.knowledge.has("recipes")).toBe(problem !== "missing");
+    expect(await events("knowledge.disconnected")).toEqual(["owner course-notes"]);
+  });
+
+  it.each(["database generation", "worker mount"])("withholds all rclone calls on a mismatched %s", async (problem) => {
+    if (problem === "database generation") runtime.generations.set("course-notes", crypto.randomUUID());
+    else runtime.workerMounts.set("course-notes", crypto.randomUUID());
+    const before = rclone("course-notes").calls.length;
+    await tick();
+    expect(rclone("course-notes").calls).toHaveLength(before);
+    expect(await status("course-notes")).toMatchObject({ result: "failed" });
+    expect((await send("/api/knowledge/course-notes/sync", {}, "DELETE")).status).toBe(409);
+    expect(await status("course-notes")).not.toBeNull();
+    expect(runtime.synced).toContain("course-notes");
+    expect(runtime.knowledge.has("course-notes")).toBe(true);
+    expect(await events("knowledge.disconnected")).toEqual([]);
+  });
+
   it("removes that knowledge base's sync container and working files, and leaves the other syncing", async () => {
     expect(runtime.synced).toEqual(["course-notes", "recipes"]);
     expect((await send("/api/knowledge/course-notes/sync", {}, "DELETE")).status).toBe(204);

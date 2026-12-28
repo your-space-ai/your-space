@@ -82,8 +82,12 @@ describe("a sync container", () => {
 });
 
 describe("the request for sync containers", () => {
-  it("is a list of knowledge base names, each once", () => {
-    expect(validateSyncService({ knowledgeBases: ["recipes", "course-notes", "recipes"] })).toEqual(["course-notes", "recipes"]);
+  it("requires one original generation for each distinct name", () => {
+    const base = { name: "recipes", generation: "4bbeacc0-e672-44a3-b3d5-0f338bfc10a1" };
+    expect(validateSyncService({ knowledgeBases: [base] })).toEqual([base]);
+    for (const input of [[base, base], ["recipes"], [{ ...base, generation: "unknown" }]]) {
+      expect(() => validateSyncService({ knowledgeBases: input })).toThrow(SpecError);
+    }
     expect(validateSyncService({ knowledgeBases: [] })).toEqual([]);
     for (const bad of [{}, { knowledgeBases: "notes" }, { knowledgeBases: ["Notes"] }, { knowledgeBases: [7] }, { knowledgeBases: Array.from({ length: 101 }, (_, i) => `n${i}`) }]) {
       expect(() => validateSyncService(bad), JSON.stringify(bad).slice(0, 60)).toThrow(SpecError);

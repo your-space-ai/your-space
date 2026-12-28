@@ -324,7 +324,7 @@ export interface ContainerSummary {
   /** The machine's ports a running container publishes. */
   Ports?: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[];
   /** What the container mounts; a volume's `Name` is set. */
-  Mounts?: { Type: string; Name?: string }[];
+  Mounts?: { Type: string; Name?: string; Destination?: string }[];
 }
 
 export function listContainers(labels: string[], signal?: AbortSignal): Promise<ContainerSummary[]> {

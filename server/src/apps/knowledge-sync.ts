@@ -126,10 +126,12 @@ export class KnowledgeSync {
     return (await this.db.select({ id: knowledgeSync.knowledgeBaseId }).from(knowledgeSync)).length;
   }
 
-  /** Runs a sync container for exactly the synced knowledge bases. */
-  private async ensureContainers(names?: string[]): Promise<void> {
+  /** A targeted apply leaves sibling workers and their storage alone. */
+  private async ensureContainers(target?: { name: string; id: string } | "stop"): Promise<void> {
     try {
-      const service = await this.apps.runtime.ensureSync(names ?? (await this.rows()).map((row) => row.name));
+      const service = target && target !== "stop"
+        ? await this.apps.runtime.ensureSyncWorker(target.name, target.id)
+        : await this.apps.runtime.ensureSync(target === "stop" ? [] : (await this.rows()).map((row) => ({ name: row.name, generation: row.knowledgeBaseId })));
       this.fixture = service.fixture;
     } catch (error) {
       if (error instanceof RuntimeError) throw new AppError(error.status === 409 || error.status === 404 ? error.status : 503, error.code, error.message);
@@ -162,14 +164,15 @@ export class KnowledgeSync {
     const names = (await this.rows()).map((row) => row.name);
     if (names.includes(name)) throw new AppError(409, "already_connected", `${base.title} already syncs with a Drive folder. Disconnect it first.`);
     this.stale.add(name);
-    await this.ensureContainers([...names, name]);
+    if (names.length >= 100) throw new AppError(409, "limit", "At most 100 knowledge bases can sync.");
+    await this.ensureContainers(base);
     try {
       await this.db.transaction(async (tx) => {
         await tx.insert(knowledgeSync).values({ knowledgeBaseId: base.id, folderId, connectedBy: actorId });
         await recordEvent(tx, "knowledge.connected", actorId, null, null, { id: base.id, name });
       });
     } catch (error) {
-      await this.ensureContainers(names);
+      await this.apps.runtime.removeSyncState(name, base.id);
       throw error;
     }
     log("info", "knowledge.connected", { name });
@@ -187,9 +190,8 @@ export class KnowledgeSync {
     const base = await this.base(name);
     const names = (await this.rows()).map((row) => row.name);
     if (!names.includes(name)) return;
-    await this.ensureContainers(names.filter((other) => other !== name));
     try {
-      await this.apps.runtime.removeSyncState(name);
+      await this.apps.runtime.removeSyncState(name, base.id);
     } catch (error) {
       if (error instanceof RuntimeError) throw new AppError(error.status === 409 ? 409 : 503, error.code, error.message);
       throw error;
@@ -229,7 +231,12 @@ export class KnowledgeSync {
 
   async stopCredentialWorkers(): Promise<void> {
     if ((await this.count()) === 0) return;
-    await this.ensureContainers([]);
+    try {
+      await this.ensureContainers("stop");
+    } catch (error) {
+      if (error instanceof AppError) throw new AppError(503, "workers_unavailable", "Your Space could not stop the sync workers. Try again when the runtime is available.");
+      throw error;
+    }
     await this.forgetRemotes();
   }
 
@@ -265,8 +272,11 @@ export class KnowledgeSync {
         if (result.status === "rejected" && !(result.reason instanceof RcError)) log("warn", "knowledge.sync_step_failed", errorFields(result.reason));
       }
       // A sync container that isn't there, as after a restart of the engine, is started again.
-      if (results.some((result) => result.status === "rejected" && result.reason instanceof RcError && result.reason.status === 503)) {
-        await this.ensureContainers().catch((error: unknown) => log("warn", "knowledge.sync_unavailable", errorFields(error)));
+      for (const [index, result] of results.entries()) {
+        if (result.status === "rejected" && result.reason instanceof RcError && result.reason.status === 503) {
+          const row = rows[index]!;
+          await this.ensureContainers({ name: row.name, id: row.knowledgeBaseId }).catch((error: unknown) => log("warn", "knowledge.sync_unavailable", errorFields(error)));
+        }
       }
     } catch (error) {
       log("warn", "knowledge.sync_tick_failed", errorFields(error));
@@ -289,6 +299,10 @@ export class KnowledgeSync {
   private async step(row: Row): Promise<void> {
     const rc = this.rcFor(row.name);
     try {
+      const due = row.requested || !row.lastRunAt || Date.now() - row.lastRunAt.getTime() >= this.intervalMs;
+      if (row.jobId === null && !due) return;
+      const worker = await this.apps.runtime.syncWorker(row.name, row.knowledgeBaseId);
+      if (worker.running !== true) throw new RcError("The sync for this knowledge base isn't running.", 503);
       if (row.jobId !== null) {
         let job: RcJob;
         try {
@@ -310,8 +324,6 @@ export class KnowledgeSync {
         log("info", "knowledge.sync_ended", { name: row.name, result: job.success ? "synced" : "failed" });
         return;
       }
-      const due = row.requested || !row.lastRunAt || Date.now() - row.lastRunAt.getTime() >= this.intervalMs;
-      if (!due) return;
       // A lost response can leave a bisync running before its job ID reaches the database.
       const { runningIds } = await rc.call<{ runningIds: number[] }>("job/list");
       for (const id of runningIds) {

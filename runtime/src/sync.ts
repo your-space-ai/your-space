@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { escapeDollars } from "./adapter.ts";
-import { imagePresent, initKnowledge, INSTALLATION, installationContainer, isStopping, knowledgeOf, SpecError, validateKnowledgeName } from "./apps.ts";
+import { imagePresent, initKnowledge, INSTALLATION, installationContainer, isStopping, SpecError, UUID, validateKnowledgeName, verifyKnowledge } from "./apps.ts";
 import { docker, engine, engineJson, EngineError, listContainers, pullImage } from "./engine.ts";
 
 /** rclone 1.75.2's official image, by its index digest, so it is the same for every processor it is published for. */
@@ -43,7 +43,7 @@ const STOPPING = "Your Space is stopping, so nothing syncs until it starts again
 
 /** The volume that holds rclone's own working files for a knowledge base, which must survive restarts. */
 export const syncStateVolume = (name: string) => `ys-sync-state.${INSTALLATION}.${name}`;
-const stateLabels = (name: string) => ({ "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-sync-state", "ai.your-space.knowledge": name });
+const stateLabels = (name: string, generation: string) => ({ "ai.your-space.knowledge-generation": generation, "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-sync-state", "ai.your-space.knowledge": name });
 const syncLabels = () => ({ "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "knowledge-sync" });
 const service = (name: string) => `rclone-${name}`;
 
@@ -152,10 +152,18 @@ export async function syncService(): Promise<SyncService> {
   return { knowledgeBases: [...states].filter(([, state]) => state === "running").map(([name]) => name).sort(), fixture: fixtureEnabled() };
 }
 
-export function validateSyncService(body: unknown): string[] {
+interface SyncBase { name: string; generation: string }
+
+export function validateSyncService(body: unknown): SyncBase[] {
   const { knowledgeBases } = (typeof body === "object" && body !== null ? body : {}) as { knowledgeBases?: unknown };
   if (!Array.isArray(knowledgeBases) || knowledgeBases.length > MAX_SYNCED) throw new SpecError(`Name the knowledge bases to sync, at most ${MAX_SYNCED}.`);
-  return [...new Set(knowledgeBases.map((name) => validateKnowledgeName(name)))].sort();
+  const seen = new Set<string>();
+  return knowledgeBases.map((base: Partial<SyncBase> | null) => {
+    const name = validateKnowledgeName(base?.name);
+    if (typeof base?.generation !== "string" || !UUID.test(base.generation) || seen.has(name)) throw new SpecError("Each sync needs one name and its original generation.");
+    seen.add(name);
+    return { name, generation: base.generation };
+  });
 }
 
 /** One change to the sync containers at a time. */
@@ -197,35 +205,43 @@ async function serverUserns(): Promise<boolean> {
   return detail.HostConfig?.UsernsMode === "host";
 }
 
-async function ensureVolume(volume: string, labels: Record<string, string>): Promise<void> {
+async function checkVolume(volume: string, labels: Record<string, string>): Promise<boolean> {
   const found = await engine("GET", `/volumes/${encodeURIComponent(volume)}`);
   const own = (existing: Record<string, string> | null | undefined) => Object.entries(labels).every(([key, value]) => existing?.[key] === value);
   if (found.status === 200) {
     if (!own((JSON.parse(found.body) as { Labels: Record<string, string> | null }).Labels)) throw new EngineError(`A volume named ${volume} exists on the engine, but Your Space didn't make it, so the sync doesn't use it.`, 409);
-    return;
+    return true;
   }
-  await engineJson("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: labels });
+  if (found.status !== 404) throw new EngineError(`Your Space could not inspect the volume ${volume}.`);
+  return false;
+}
+
+async function ensureVolume(volume: string, labels: Record<string, string>): Promise<void> {
+  if (await checkVolume(volume, labels)) return;
+  const created = await engineJson<{ Name: string; Labels?: Record<string, string> }>("POST", "/volumes/create", { Name: volume, Driver: "local", Labels: labels });
+  if (created.Name !== volume || !Object.entries(labels).every(([key, value]) => created.Labels?.[key] === value)) throw new EngineError(`The volume ${volume} changed during creation.`, 409);
 }
 
 /**
  * Runs a sync container for exactly these knowledge bases. Adding or removing one leaves the others
  * running. A removed one is stopped with SIGINT first, so a run under way saves its state.
  */
-export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService> {
+export function ensureSyncService(bases: SyncBase[], onlyRequested = false): Promise<SyncService> {
   return queued(async () => {
     if (isStopping()) throw new EngineError(STOPPING, 409);
-    const names = [...new Set(knowledgeBases)].sort();
+    const names = bases.map((base) => base.name);
     const before = await containers();
-    const gone = [...before.keys()].filter((name) => !names.includes(name));
+    if (onlyRequested && new Set([...before.keys(), ...names]).size > MAX_SYNCED) throw new EngineError(`At most ${MAX_SYNCED} knowledge bases can sync.`, 409);
+    const gone = onlyRequested ? [] : [...before.keys()].filter((name) => !names.includes(name));
     if (names.length === 0) {
       if (before.size > 0) await compose(undefined, ["down", "--remove-orphans", "-t", String(STOP_GRACE_S)]);
       return syncService();
     }
     const volumes = new Map<string, string>();
-    for (const name of names) {
-      const volume = await knowledgeOf(name);
-      if (!volume) throw new EngineError(`The knowledge base ${name} isn't on this machine's engine.`, 404);
-      volumes.set(name, volume.Name);
+    for (const { name, generation } of bases) {
+      const physical = await verifyKnowledge(name, generation);
+      await mountedWorker(name, physical);
+      volumes.set(name, physical);
     }
     const rclone = rcloneImage();
     if (!(await imagePresent(rclone))) await pullImage(rclone, () => {});
@@ -235,7 +251,7 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
     // the volume's top folder and is the only one that opens it, which keeps the sockets to the server.
     const folders = names.map((name) => `/knowledge/${name}`).join(" ");
     await initKnowledge(socket, `chown 1000:1000 /knowledge && chmod 0700 /knowledge && mkdir -p ${folders} && chown 1000:1000 ${folders}`, usernsHost);
-    for (const name of names) await ensureVolume(syncStateVolume(name), stateLabels(name));
+    for (const { name, generation } of bases) await ensureVolume(syncStateVolume(name), stateLabels(name, generation));
     const fixture = fixtureEnabled();
     if (fixture) {
       await ensureVolume(fixtureVolume(), { "ai.your-space.installation": INSTALLATION, "ai.your-space.role": "sync-fixture" });
@@ -243,15 +259,46 @@ export function ensureSyncService(knowledgeBases: string[]): Promise<SyncService
     }
     if (gone.length > 0) await compose(undefined, ["stop", "-t", String(STOP_GRACE_S), ...gone.map(service)]);
     const file = syncFile({ rclone, socketVolume: socket, volumes, fixture, usernsHost });
-    await compose(file, ["up", "-d", "--remove-orphans", "--pull", "never", "--wait", "--wait-timeout", "150"]);
+    await compose(file, ["up", "-d", ...(onlyRequested ? ["--no-deps"] : ["--remove-orphans"]), "--pull", "never", "--wait", "--wait-timeout", "150"]);
+    for (const { name, generation } of bases) {
+      if (!(await syncWorker(name, generation)).running) throw new EngineError(`The sync worker for ${name} did not start.`, 503);
+    }
     return syncService();
   });
 }
 
+/** A socket can receive credentials only when its one worker mounts the expected physical volume. */
+async function mountedWorker(name: string, physical: string) {
+  const workers = await listContainers([`com.docker.compose.project=${syncProject()}`, `ai.your-space.installation=${INSTALLATION}`, "ai.your-space.role=knowledge-sync", `ai.your-space.knowledge=${name}`]);
+  const worker = workers[0];
+  if (!worker) return undefined;
+  const mounts = worker.Mounts?.filter((mount) => mount.Destination === "/knowledge" || mount.Destination?.startsWith("/knowledge/"));
+  if (workers.length !== 1 || mounts?.length !== 1 || mounts[0]?.Type !== "volume" || mounts[0].Name !== physical || mounts[0].Destination !== `/knowledge/${name}`) {
+    throw new EngineError(`Your Space cannot verify the sync worker's mount for ${name}.`, 409);
+  }
+  return worker;
+}
+
+export async function syncWorker(name: string, generation: unknown) {
+  const physical = await verifyKnowledge(name, generation);
+  return { running: (await mountedWorker(name, physical))?.State === "running" };
+}
+
 /** Deletes rclone's working files of a knowledge base that no longer syncs. */
-export function removeSyncState(name: string): Promise<void> {
+export function removeSyncState(name: string, generation: string): Promise<void> {
   return queued(async () => {
-    if ((await containers()).has(name)) throw new EngineError(`The knowledge base ${name} still syncs, so its working files stay.`, 409);
+    const physical = await verifyKnowledge(name, generation);
+    const worker = await mountedWorker(name, physical);
+    const state = syncStateVolume(name);
+    const hasState = await checkVolume(state, stateLabels(name, generation));
+    if (worker) {
+      const path = `/containers/${encodeURIComponent(worker.Id)}`;
+      const stop = await engine("POST", `${path}/stop?t=${STOP_GRACE_S}`);
+      if (stop.status !== 204 && stop.status !== 304) throw new EngineError(`The sync worker for ${name} could not stop.`);
+      const removed = await engine("DELETE", path);
+      if (removed.status !== 204) throw new EngineError(`The stopped sync worker for ${name} could not be removed.`);
+    }
+    if (!hasState || !(await checkVolume(state, stateLabels(name, generation)))) return;
     const answer = await engine("DELETE", `/volumes/${encodeURIComponent(syncStateVolume(name))}`);
     if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting the sync's working files of ${name} failed: ${answer.body.trim().slice(0, 300)}`);
   });

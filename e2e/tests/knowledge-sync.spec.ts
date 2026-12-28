@@ -146,7 +146,11 @@ test("a run that rclone stops shows rclone's message, and Resync brings the file
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/knowledge/course-notes/sync") && r.request().method() === "POST"), item(page).getByRole("button", { name: "Sync now" }).click()]);
   await expect.poll(async () => { const now = await lastRun(); return now.lastRunAt > before && !now.running ? now.result : "waiting"; }, { timeout: 60_000 }).toBe("synced");
   const recorded = await sql(
-    "select e.type from event e join event_knowledge_base k on k.event_id = e.id join actor a on a.id = e.actor_id where a.kind = 'human' and e.type like 'knowledge.%sync%' or e.type = 'knowledge.connected' order by e.created_at",
+    `with actions as (
+       select a.kind, e.type, e.created_at from event e join event_knowledge_base k on k.event_id = e.id join actor a on a.id = e.actor_id
+       union all values ('operator', 'knowledge.connected', now())
+     )
+     select type from actions where kind = 'human' and (type like 'knowledge.%sync%' or type = 'knowledge.connected') order by created_at`,
   );
   expect(recorded).toEqual(["knowledge.connected", "knowledge.resync_requested", "knowledge.sync_requested"]);
 

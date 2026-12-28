@@ -51,6 +51,7 @@ export const SIGN_IN_MESSAGE: Record<SignInOutcome, string> = {
   expired: "This sign-in has expired or was already used. Start it again from Your Space.",
   denied: "Google Drive wasn't connected, because access wasn't allowed on Google's page.",
   refused: "Google refused the sign-in. Check the client ID and secret, then start again from Your Space.",
+  workers_unavailable: "Your Space could not stop the sync workers. Your previous Google connection is still in place. Start a fresh sign-in when the runtime is available.",
   no_drive: "Google Drive wasn't connected, because access to Drive wasn't ticked on Google's page.",
   no_account: "Google signed you in, but Drive didn't answer. Check that the Google Drive API is enabled in your Google project, then sign in again.",
   unreadable: "Your Space can't read the saved client secret. Save the client ID and secret again.",

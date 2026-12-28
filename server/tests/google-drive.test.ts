@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
+import { RuntimeError } from "../src/apps/runtime-client.ts";
 import { redirectUri } from "../src/apps/google-drive.ts";
 import { moveSettingsToDataKey } from "../src/apps/keys.ts";
 import { decrypt } from "../src/apps/settings.ts";
@@ -29,6 +30,7 @@ let grant: { scope: string; refresh: boolean; about?: boolean; omitEmail?: boole
 let tokenRequests: URLSearchParams[];
 let t: TestDatabase;
 let server: TestServer;
+let runtime: FakeRuntime;
 let cookie: string;
 let owner: string;
 
@@ -60,7 +62,8 @@ beforeEach(async () => {
   const base = `http://127.0.0.1:${(google.address() as AddressInfo).port}`;
   endpoints = { auth: "http://accounts.google.test/o/oauth2/v2/auth", token: `${base}/token`, about: `${base}/about` };
   t = await createTestDatabase();
-  server = await startServer(t.db, { apps: { runtime: new FakeRuntime(), fetch: fakeGithub({}), google: endpoints } });
+  runtime = new FakeRuntime();
+  server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}), google: endpoints } });
   await createOwnerWithPassword(t.db, OWNER, server.publicUrl);
   cookie = await signIn();
   owner = (await t.db.select({ id: actor.id }).from(actor).where(eq(actor.kind, "human")))[0]!.id;
@@ -184,6 +187,24 @@ describe("a sign-in started in a browser", () => {
     expect((await status()).state).toBe("signed_out");
     // Neither attempt used the state up, so the owner's own browser still finishes.
     expect((await api(back, { redirect: "manual" })).headers.get("location")).toBe(`${server.publicUrl}/knowledge?google=connected`);
+  });
+
+  it("retains the previous sign-in when workers cannot stop and accepts only a fresh callback after recovery", async () => {
+    expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=connected");
+    expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(201);
+    expect((await send("/api/knowledge/recipes/sync", { folder: "synthetic-folder-id" }, "PUT")).status).toBe(204);
+    const [previous] = await t.db.select().from(googleConnection);
+    const callback = (await start()).back;
+    runtime.failSync = new RuntimeError("Worker unreachable", 503, "engine_error");
+    expect((await api(callback, { redirect: "manual" })).headers.get("location")).toContain("google=workers_unavailable");
+    expect(await t.db.select().from(googleConnection)).toEqual([previous]);
+    expect(await events("google.connected")).toEqual([owner]);
+    expect(runtime.synced).toEqual(["recipes"]);
+    runtime.failSync = undefined;
+    expect((await api(callback, { redirect: "manual" })).headers.get("location")).toContain("google=expired");
+    expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=connected");
+    expect(runtime.synced).toEqual([]);
+    expect(await events("google.connected")).toEqual([owner, owner]);
   });
 
   it("works once, and says what went wrong otherwise", async () => {

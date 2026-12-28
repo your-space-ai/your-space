@@ -131,6 +131,8 @@ export class FakeRuntime implements Runtime {
 
   /** The knowledge bases that have a sync container. */
   synced: string[] = [];
+  workerMounts = new Map<string, string>();
+  ambiguous = new Set<string>();
   /** A refusal for the next change to the sync containers, as on another engine. */
   failSync: RuntimeError | undefined;
 
@@ -138,21 +140,39 @@ export class FakeRuntime implements Runtime {
     return { knowledgeBases: [...this.synced], fixture: false };
   }
 
-  async ensureSync(knowledgeBases: string[]) {
-    this.calls.push({ method: "ensureSync", project: knowledgeBases.join(",") });
+  async syncWorker(name: string, generation: string) {
     if (this.failSync) throw this.failSync;
-    this.synced = [...knowledgeBases].sort();
+    await this.verifyKnowledge(name, generation);
+    if (this.synced.includes(name) && this.workerMounts.get(name) !== generation) throw new RuntimeError("Cannot verify the sync worker mount.", 409, "engine_error");
+    return { running: this.synced.includes(name) };
+  }
+
+  async ensureSyncWorker(name: string, generation: string) {
+    this.calls.push({ method: "ensureSync", project: name });
+    await this.syncWorker(name, generation);
+    this.workerMounts.set(name, generation);
+    this.synced = [...new Set([...this.synced, name])].sort();
     return this.syncService();
   }
 
-  async removeSyncState(name: string) {
+  async ensureSync(bases: { name: string; generation: string }[]) {
+    if (this.failSync) throw this.failSync;
+    for (const base of bases) await this.ensureSyncWorker(base.name, base.generation);
+    this.synced = bases.map((base) => base.name).sort();
+    return this.syncService();
+  }
+
+  async removeSyncState(name: string, generation: string) {
+    await this.syncWorker(name, generation);
     this.calls.push({ method: "removeSyncState", project: name });
+    this.synced = this.synced.filter((other) => other !== name);
+    this.workerMounts.delete(name);
   }
 
   /** Like the engine, a volume that any container mounts, running or stopped, isn't deleted. */
   async verifyKnowledge(name: string, generation: string) {
     if (this.failKnowledge) throw this.failKnowledge;
-    if (!this.knowledge.has(name) || this.generations.get(name) !== generation) throw new RuntimeError("Cannot verify the original volume.", 409, "engine_error");
+    if (this.ambiguous.has(name) || !this.knowledge.has(name) || this.generations.get(name) !== generation) throw new RuntimeError("Cannot verify the original volume.", 409, "engine_error");
     return { verified: true as const };
   }
 

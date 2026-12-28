@@ -27,7 +27,7 @@ import {
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
-import { ensureSyncService, removeSyncState, stopSyncs, syncService, validateSyncService } from "./sync.ts";
+import { ensureSyncService, removeSyncState, stopSyncs, syncService, syncWorker, validateSyncService } from "./sync.ts";
 import { engineInfo, EngineError } from "./engine.ts";
 
 import { SOCKET_PATH as SOCKET } from "./socket.ts";
@@ -93,9 +93,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     log("info", "sync.changed", { knowledgeBases: names.length });
     return send(res, 200, service);
   }
+  const worker = /^\/sync\/([a-z0-9-]{1,40})$/.exec(pathname);
+  if (worker) {
+    const name = validateKnowledgeName(worker[1]!);
+    if (method === "GET") return send(res, 200, await syncWorker(name, url.searchParams.get("generation")));
+    if (method === "PUT") {
+      const { generation } = await readBody(req) as { generation?: unknown };
+      const bases = validateSyncService({ knowledgeBases: [{ name, generation }] });
+      return send(res, 200, await ensureSyncService(bases, true));
+    }
+  }
   const syncState = /^\/sync\/([a-z0-9-]{1,40})\/state$/.exec(pathname);
   if (syncState && method === "DELETE") {
-    await removeSyncState(validateKnowledgeName(syncState[1]!));
+    const { generation } = await readBody(req) as { generation: string };
+    await removeSyncState(validateKnowledgeName(syncState[1]!), generation);
     return send(res, 200, {});
   }
   if (method === "POST" && pathname === "/knowledge") {

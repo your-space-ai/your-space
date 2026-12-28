@@ -133,6 +133,14 @@ base deletes its folder ID, its last result and rclone's working files.
 
 ## If the sign-in doesn't work
 
+If a folder already syncs, Your Space must stop its workers before saving a different client or
+sign-in. If the runtime is unreachable, the old connection stays in place. Once the runtime is
+available, start a fresh sign-in from the Knowledge page. The previous callback was single-use.
+
+If a worker's mounted folder or its volume generation differs from the recorded base, that base
+cannot sync or disconnect until the operator verifies the original storage. Other bases can still
+connect and disconnect. Older volumes without a verifiable generation stay in place.
+
 - **This sign-in has expired or was already used.** A sign-in must be finished within ten minutes,
   in the browser that started it, and works once. Start it again from **Knowledge**. A sign-in
   started in the Mac app is the exception and finishes in your browser.
