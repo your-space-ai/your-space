@@ -74,7 +74,7 @@ export class KnowledgeSync {
    */
   private readonly stale = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
-  private passing: Promise<void> | undefined;
+  private pending: Promise<void> | undefined;
   /** Whether the runtime manager syncs with the tests' fixture remote. It says so itself. */
   private fixture: boolean | undefined;
   private readonly apps: AppsService;
@@ -91,6 +91,17 @@ export class KnowledgeSync {
 
   private get db() {
     return this.apps.db;
+  }
+
+  /** Worker inventory, credentials and rclone calls use the same queue because they address sockets by name. */
+  serialize<T>(work: () => Promise<T>): Promise<T> {
+    const next = (this.pending ?? Promise.resolve()).then(work);
+    const settled = next.then(() => undefined, () => undefined);
+    this.pending = settled;
+    void settled.then(() => {
+      if (this.pending === settled) this.pending = undefined;
+    });
+    return next;
   }
 
   private async rows(): Promise<Row[]> {
@@ -116,9 +127,9 @@ export class KnowledgeSync {
   }
 
   /** Runs a sync container for exactly the synced knowledge bases. */
-  private async ensureContainers(): Promise<void> {
+  private async ensureContainers(names?: string[]): Promise<void> {
     try {
-      const service = await this.apps.runtime.ensureSync((await this.rows()).map((row) => row.name));
+      const service = await this.apps.runtime.ensureSync(names ?? (await this.rows()).map((row) => row.name));
       this.fixture = service.fixture;
     } catch (error) {
       if (error instanceof RuntimeError) throw new AppError(error.status === 409 || error.status === 404 ? error.status : 503, error.code, error.message);
@@ -137,23 +148,28 @@ export class KnowledgeSync {
    * choosing a folder is what starts a sync with the connected Google account. The first run is a
    * resync, which bisync requires, and copies both ways without deleting.
    */
-  async connect(name: string, folder: unknown, actorId: string): Promise<void> {
+  connect(name: string, folder: unknown, actorId: string): Promise<void> {
+    return this.serialize(() => this.connectNow(name, folder, actorId));
+  }
+
+  private async connectNow(name: string, folder: unknown, actorId: string): Promise<void> {
     const base = await this.base(name);
     const folderId = folderIdOf(folder);
     if (!folderId) throw new AppError(400, "bad_folder", "Paste the link of a Google Drive folder, as Drive's address bar or Share shows it.");
     this.fixture ??= (await this.apps.runtime.syncService().catch(() => ({ fixture: false }))).fixture;
     if (!this.fixture && !(await this.google.credentials())) throw new AppError(409, "not_connected", "Sign in to Google first, under Google Drive.");
-    const inserted = await this.db.transaction(async (tx) => {
-      const made = await tx.insert(knowledgeSync).values({ knowledgeBaseId: base.id, folderId, connectedBy: actorId }).onConflictDoNothing().returning({ id: knowledgeSync.knowledgeBaseId });
-      if (made.length) await recordEvent(tx, "knowledge.connected", actorId, null, null, { id: base.id, name });
-      return made.length > 0;
-    });
-    if (!inserted) throw new AppError(409, "already_connected", `${base.title} already syncs with a Drive folder. Disconnect it first.`);
+    if (this.apps.deletingKnowledge.has(name)) throw new AppError(409, "busy", "The knowledge base is being deleted.");
+    const names = (await this.rows()).map((row) => row.name);
+    if (names.includes(name)) throw new AppError(409, "already_connected", `${base.title} already syncs with a Drive folder. Disconnect it first.`);
+    this.stale.add(name);
+    await this.ensureContainers([...names, name]);
     try {
-      await this.ensureContainers();
+      await this.db.transaction(async (tx) => {
+        await tx.insert(knowledgeSync).values({ knowledgeBaseId: base.id, folderId, connectedBy: actorId });
+        await recordEvent(tx, "knowledge.connected", actorId, null, null, { id: base.id, name });
+      });
     } catch (error) {
-      // Without its container nothing would sync, so the connection isn't kept.
-      await this.db.delete(knowledgeSync).where(eq(knowledgeSync.knowledgeBaseId, base.id));
+      await this.ensureContainers(names);
       throw error;
     }
     log("info", "knowledge.connected", { name });
@@ -163,24 +179,35 @@ export class KnowledgeSync {
    * Stops and removes a knowledge base's rclone and its working files, and forgets the folder. The
    * files here and in Drive stay as they are.
    */
-  async disconnect(name: string, actorId: string): Promise<void> {
+  disconnect(name: string, actorId: string): Promise<void> {
+    return this.serialize(() => this.disconnectNow(name, actorId));
+  }
+
+  private async disconnectNow(name: string, actorId: string): Promise<void> {
     const base = await this.base(name);
-    const removed = await this.db.transaction(async (tx) => {
-      const gone = await tx.delete(knowledgeSync).where(eq(knowledgeSync.knowledgeBaseId, base.id)).returning({ id: knowledgeSync.knowledgeBaseId });
-      if (gone.length) await recordEvent(tx, "knowledge.disconnected", actorId, null, null, { id: base.id, name });
-      return gone.length > 0;
+    const names = (await this.rows()).map((row) => row.name);
+    if (!names.includes(name)) return;
+    await this.ensureContainers(names.filter((other) => other !== name));
+    try {
+      await this.apps.runtime.removeSyncState(name);
+    } catch (error) {
+      if (error instanceof RuntimeError) throw new AppError(error.status === 409 ? 409 : 503, error.code, error.message);
+      throw error;
+    }
+    await this.db.transaction(async (tx) => {
+      await tx.delete(knowledgeSync).where(eq(knowledgeSync.knowledgeBaseId, base.id));
+      await recordEvent(tx, "knowledge.disconnected", actorId, null, null, { id: base.id, name });
     });
-    // A disconnect that failed after this point is repeated from here, so the container and its
-    // working files never stay behind for a knowledge base that no longer syncs.
-    await this.ensureContainers();
     this.stale.delete(name);
-    if (!removed && (await this.apps.runtime.syncService()).knowledgeBases.includes(name)) return;
-    await this.apps.runtime.removeSyncState(name).catch((error: unknown) => log("warn", "knowledge.sync_state_left", errorFields(error)));
     log("info", "knowledge.disconnected", { name });
   }
 
   /** Asks for a run now. `resync` makes it rclone's own recovery, which copies both ways. */
-  async request(name: string, resync: boolean, actorId: string): Promise<void> {
+  request(name: string, resync: boolean, actorId: string): Promise<void> {
+    return this.serialize(() => this.requestNow(name, resync, actorId));
+  }
+
+  private async requestNow(name: string, resync: boolean, actorId: string): Promise<void> {
     const base = await this.base(name);
     const changed = await this.db.transaction(async (tx) => {
       const updated = await tx
@@ -200,12 +227,20 @@ export class KnowledgeSync {
     for (const row of await this.rows()) this.stale.add(row.name);
   }
 
+  async stopCredentialWorkers(): Promise<void> {
+    if ((await this.count()) === 0) return;
+    await this.ensureContainers([]);
+    await this.forgetRemotes();
+  }
+
   /** Starts the timer. Each tick follows the run under way of each knowledge base, or starts its next one. */
   start(): void {
-    void this.forgetRemotes().catch(() => undefined);
-    void this.ensureContainers().catch((error: unknown) => log("warn", "knowledge.sync_unavailable", errorFields(error)));
+    void this.serialize(async () => {
+      await this.forgetRemotes();
+      await this.ensureContainers();
+    }).catch((error: unknown) => log("warn", "knowledge.sync_unavailable", errorFields(error)));
     // The timer starts no pass while one is under way, so passes never queue up behind a slow one.
-    this.timer = setInterval(() => void (this.passing ?? this.tick()), Math.max(250, Math.min(5_000, Math.floor(this.intervalMs / 4))));
+    this.timer = setInterval(() => void (this.pending ?? this.tick()), Math.max(250, Math.min(5_000, Math.floor(this.intervalMs / 4))));
     this.timer.unref?.();
   }
 
@@ -219,18 +254,16 @@ export class KnowledgeSync {
    * saved just before it was asked for.
    */
   tick(): Promise<void> {
-    const next = (this.passing ?? Promise.resolve()).then(() => this.pass());
-    const settled = next.finally(() => {
-      if (this.passing === settled) this.passing = undefined;
-    });
-    this.passing = settled;
-    return settled;
+    return this.serialize(() => this.pass());
   }
 
   private async pass(): Promise<void> {
     try {
       const rows = await this.rows();
       const results = await Promise.allSettled(rows.map((row) => this.step(row)));
+      for (const result of results) {
+        if (result.status === "rejected" && !(result.reason instanceof RcError)) log("warn", "knowledge.sync_step_failed", errorFields(result.reason));
+      }
       // A sync container that isn't there, as after a restart of the engine, is started again.
       if (results.some((result) => result.status === "rejected" && result.reason instanceof RcError && result.reason.status === 503)) {
         await this.ensureContainers().catch((error: unknown) => log("warn", "knowledge.sync_unavailable", errorFields(error)));
@@ -265,6 +298,10 @@ export class KnowledgeSync {
           if (error instanceof RcError && error.status !== 503 && error.status !== 504) return void (await this.save(row, { jobId: null, result: "failed", message: "The sync was interrupted. The next sync carries on." }));
           throw error;
         }
+        if (job.group !== "knowledge-bisync") {
+          await this.save(row, { jobId: null, result: "failed", message: "The sync was interrupted. The next sync carries on." });
+          return;
+        }
         if (!job.finished) return;
         const now = new Date();
         // A Resync the owner asked for while this run was under way is kept for the next run.
@@ -275,6 +312,15 @@ export class KnowledgeSync {
       }
       const due = row.requested || !row.lastRunAt || Date.now() - row.lastRunAt.getTime() >= this.intervalMs;
       if (!due) return;
+      // A lost response can leave a bisync running before its job ID reaches the database.
+      const { runningIds } = await rc.call<{ runningIds: number[] }>("job/list");
+      for (const id of runningIds) {
+        const active = await rc.call<{ group: string; finished: boolean }>("job/status", { jobid: id });
+        if (!active.finished && active.group === "knowledge-bisync") {
+          await this.save(row, { jobId: id });
+          return;
+        }
+      }
       const path1 = await this.remote(row);
       const started = await rc.call<{ jobid: number }>("sync/bisync", {
         path1,
@@ -283,10 +329,11 @@ export class KnowledgeSync {
         // The first run and the owner's Resync copy both ways, and the newer of two different copies wins.
         ...(row.resync ? { resync: true, resyncMode: "newer" } : {}),
         _async: true,
+        _group: "knowledge-bisync",
       });
       await this.save(row, { jobId: started.jobid, requested: false, lastRunAt: new Date() });
     } catch (error) {
-      if (!(error instanceof RcError || error instanceof AppError)) throw error;
+      if (!(error instanceof RcError || error instanceof AppError || error instanceof RuntimeError)) throw error;
       await this.save(row, { requested: false, lastRunAt: new Date(), result: "failed", message: error.message.slice(0, 1000) });
       if (error instanceof RcError && error.status === 503) throw error;
     }

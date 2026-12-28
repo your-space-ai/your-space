@@ -20,6 +20,7 @@ export class RcError extends Error {
 
 /** A job rclone runs in the background (`_async`), as `job/status` describes it. */
 export interface RcJob {
+  group: string;
   finished: boolean;
   success: boolean;
   /** rclone's own words for what went wrong. Empty when the job worked. */

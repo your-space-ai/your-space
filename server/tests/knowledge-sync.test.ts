@@ -30,13 +30,14 @@ class FakeRclone {
   async call<T>(command: string, params: Record<string, unknown> = {}): Promise<T> {
     if (this.down) throw new RcError("The sync for this knowledge base isn't running.", 503);
     this.calls.push({ command, params });
+    if (command === "job/list") return { runningIds: [] } as T;
     if (command === "config/listremotes") return { remotes: [...this.remotes] } as T;
     if (command === "config/create") this.remotes.push(String(params.name));
     if (command === "config/delete") this.remotes = this.remotes.filter((name) => name !== params.name);
     if (command === "sync/bisync") return { jobid: ++this.jobs } as T;
     if (command === "job/status") {
       if (!this.job) throw new RcError("job not found", 500);
-      return this.job as T;
+      return { ...this.job, group: "knowledge-bisync" } as T;
     }
     return {} as T;
   }
@@ -146,6 +147,7 @@ describe("connecting a knowledge base to a Drive folder", () => {
         resync: true,
         resyncMode: "newer",
         _async: true,
+        _group: "knowledge-bisync",
       },
     ]);
     expect(await status("course-notes")).toMatchObject({ folderId: FOLDER, running: true, result: null });
@@ -158,6 +160,76 @@ describe("connecting a knowledge base to a Drive folder", () => {
     runtime.failSync = new RuntimeError("Knowledge bases sync only when apps run on the engine Your Space's server runs on.", 503, "engine_error");
     expect((await connect("course-notes")).status).toBe(503);
     expect(await t.db.select().from(knowledgeSync)).toEqual([]);
+  });
+
+  it("does not finish an old remote operation in a replacement connection", async () => {
+    await signedIn();
+    await connect("course-notes");
+    const rc = rclone("course-notes");
+    const create = rc.call.bind(rc);
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    rc.call = async (command, params) => {
+      if (command === "config/create") {
+        entered.resolve();
+        await resume.promise;
+      }
+      return create(command, params);
+    };
+    const pass = tick();
+    await entered.promise;
+    const sync = server.apps!.sync!;
+    const disconnect = sync.disconnect("course-notes", owner);
+    const reconnect = sync.connect("course-notes", "replacement-folder", owner);
+    try {
+      expect(await status("course-notes")).toMatchObject({ folderId: FOLDER });
+    } finally {
+      resume.resolve();
+    }
+    await Promise.all([pass, disconnect, reconnect]);
+    await tick();
+    expect(rc.of("config/create").map((call) => (call.parameters as { root_folder_id: string }).root_folder_id)).toEqual([FOLDER, "replacement-folder"]);
+  });
+
+  it("adopts the still-running bisync after its acknowledgement was lost", async () => {
+    await signedIn();
+    await connect("course-notes");
+    const rc = rclone("course-notes");
+    const call = rc.call.bind(rc);
+    rc.call = async <T>(command: string, params: Record<string, unknown> = {}) => {
+      if (command === "job/list") return { runningIds: [17] } as T;
+      return call<T>(command, params);
+    };
+    await tick();
+    expect(rc.of("sync/bisync")).toEqual([]);
+    const [row] = await t.db.select().from(knowledgeSync);
+    expect(row?.jobId).toBe(17);
+  });
+
+  it("keeps a Resync requested while a timed ordinary run is starting", async () => {
+    await signedIn();
+    await connect("course-notes");
+    await t.db.update(knowledgeSync).set({ resync: false, requested: false });
+    const rc = rclone("course-notes");
+    const call = rc.call.bind(rc);
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    rc.call = async (command, params) => {
+      if (command === "sync/bisync") {
+        entered.resolve();
+        await resume.promise;
+      }
+      return call(command, params);
+    };
+    const pass = tick();
+    await entered.promise;
+    const request = server.apps!.sync!.request("course-notes", true, owner);
+    resume.resolve();
+    await Promise.all([pass, request]);
+    rc.job = { finished: true, success: true, error: "" };
+    await tick();
+    await tick();
+    expect(rc.of("sync/bisync").map((params) => params.resync)).toEqual([undefined, true]);
   });
 
   it("is refused for one that already syncs", async () => {
@@ -302,7 +374,9 @@ describe("disconnecting, and what depends on a sync", () => {
   it("can be repeated after it failed halfway, and then removes the container", async () => {
     runtime.failSync = new RuntimeError("The engine didn't answer.", 502, "engine_error");
     expect((await send("/api/knowledge/course-notes/sync", {}, "DELETE")).status).toBe(503);
-    // The connection is gone and the container is still there.
+    expect(await status("course-notes")).toMatchObject({ folderId: FOLDER });
+    expect(await events("knowledge.disconnected")).toEqual([]);
+    expect((await connect("course-notes", "different-folder")).status).toBe(409);
     expect(runtime.synced).toEqual(["course-notes", "recipes"]);
     runtime.failSync = undefined;
     expect((await send("/api/knowledge/course-notes/sync", {}, "DELETE")).status).toBe(204);
@@ -315,6 +389,13 @@ describe("disconnecting, and what depends on a sync", () => {
     await send("/api/knowledge/course-notes/sync", {}, "DELETE");
     await send("/api/knowledge/recipes/sync", {}, "DELETE");
     expect((await send("/api/google-drive", {}, "DELETE")).status).toBe(204);
+  });
+
+  it("deletes a local base while unrelated workers are unreachable", async () => {
+    expect((await send("/api/knowledge", { name: "local" })).status).toBe(201);
+    runtime.failSync = new RuntimeError("Workers unavailable", 503, "engine_error");
+    expect((await send("/api/knowledge/local", { confirm: "local" }, "DELETE")).status).toBe(200);
+    expect(runtime.synced).toEqual(["course-notes", "recipes"]);
   });
 
   it("ends the sync of a knowledge base that is deleted, before its storage is", async () => {

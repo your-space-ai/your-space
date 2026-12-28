@@ -3,7 +3,7 @@
 // folder, which only the tests' own Compose file selects. The cases cover Your Space's side: the
 // container, the timer, the buttons and what the page shows. What a sync copies is rclone's own.
 import { expect, test, type Page } from "@playwright/test";
-import { createOwner, docker, resetStack, sql } from "./helpers/stack.ts";
+import { compose, createOwner, docker, resetStack, sql } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -121,6 +121,14 @@ test("a run that rclone stops shows rclone's message, and Resync brings the file
   expect(await listing(() => inRemote("find . -type f"))).toBe("./from-drive.md ./private/added.md ./private/draft.md ./week-1.md");
 
   // Resync says what it does first, and brings the deleted files back.
+  for (const label of ["Resync", "Disconnect from Drive"]) {
+    const trigger = item(page).getByRole("button", { name: label, exact: true });
+    await trigger.click();
+    const cancel = item(page).getByRole("alertdialog").getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeFocused();
+    await cancel.click();
+    await expect(trigger).toBeFocused();
+  }
   await item(page).getByRole("button", { name: "Resync", exact: true }).click();
   const dialog = item(page).getByRole("alertdialog");
   await expect(dialog).toContainText("the newer copy replaces the older one");
@@ -131,6 +139,9 @@ test("a run that rclone stops shows rclone's message, and Resync brings the file
   // Sync now starts a run at once, and the owner's actions are recorded.
   // The run the button asked for is the one waited for, by its start time, not the result before it.
   const lastRun = async () => ((await (await page.request.get("/api/knowledge")).json()) as { knowledgeBases: { name: string; sync: { lastRunAt: string; running: boolean; result: string } }[] }).knowledgeBases.find((base) => base.name === "course-notes")!.sync;
+  // The manual run has its own window before the next timed run can start.
+  await compose(["up", "-d", "--wait", "--no-deps", "server"], { env: { YS_E2E_SYNC_INTERVAL_S: "3600" } });
+  await expect.poll(async () => (await lastRun()).running).toBe(false);
   const before = (await lastRun()).lastRunAt;
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/knowledge/course-notes/sync") && r.request().method() === "POST"), item(page).getByRole("button", { name: "Sync now" }).click()]);
   await expect.poll(async () => { const now = await lastRun(); return now.lastRunAt > before && !now.running ? now.result : "waiting"; }, { timeout: 60_000 }).toBe("synced");
@@ -138,6 +149,8 @@ test("a run that rclone stops shows rclone's message, and Resync brings the file
     "select e.type from event e join event_knowledge_base k on k.event_id = e.id join actor a on a.id = e.actor_id where a.kind = 'human' and e.type like 'knowledge.%sync%' or e.type = 'knowledge.connected' order by e.created_at",
   );
   expect(recorded).toEqual(["knowledge.connected", "knowledge.resync_requested", "knowledge.sync_requested"]);
+
+  await compose(["up", "-d", "--wait", "--no-deps", "server"]);
 
   // After its container restarts, it syncs again.
   await docker(["restart", SYNC], false);

@@ -82,7 +82,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && pathname === "/stop-all") {
     const stopped = await stopAll();
     // The sync containers stop with Your Space, each with SIGINT so a run under way saves its state.
-    await stopSyncs().catch((error: unknown) => log("warn", "sync.stop_failed", { message: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+    await stopSyncs();
     return send(res, 200, { stopped });
   }
   if (method === "GET" && pathname === "/sync") return send(res, 200, await syncService());

@@ -64,8 +64,8 @@ knowledge base syncs through it. It doesn't remove the access in Google, which y
 2. In Your Space, open **Knowledge**. Beside the knowledge base, choose **Sync with Google Drive**,
    paste the folder's address and choose **Connect**.
 
-The first sync copies both ways and deletes nothing. A file on one side only is copied to the other,
-and where both sides have a file, the newer copy is kept. From then on Your Space syncs about once a
+Back up both folders before choosing **Connect**. The first sync copies files present on only one side to the other.
+When copies of the same file differ, the newer copy overwrites the older one. Your Space keeps no conflict copy from that first sync. From then on Your Space syncs about once a
 minute while it runs, and at once when you choose **Sync now**. The page shows when the knowledge
 base last synced.
 
@@ -83,7 +83,7 @@ deleted is rclone's own behaviour.
 - **Google Docs, Sheets and Slides are skipped**, because they have no file to keep locally.
   Shortcuts in the folder are skipped too.
 - **A file changed on both sides is kept twice.** The knowledge base's copy keeps its name, and
-  Drive's copy gets a name ending in `.conflict1`, on both sides. Open both and keep what you want.
+  Drive's copy gets a numbered suffix on both sides, such as `.conflict1` or `.conflict2` if the first name is taken. Open both and keep what you want.
 - **A deletion on one side is made on the other.** A file that a sync deletes in Drive goes to
   Drive's trash, where Google keeps it for a while.
 - **A sync stops by itself when over half of what it tracks was deleted on one side, or when one
@@ -99,7 +99,7 @@ deleted is rclone's own behaviour.
 The page shows **The last sync didn't finish** with rclone's message. Your Space tries again at the
 next sync, which is enough for a passing problem such as no connection.
 
-- **too many deletes.** Over half the files were deleted on one side. If that was a mistake, choose
+- **too many deletes.** More than half the tracked entries were deleted on one side. Folders count too. If that was a mistake, choose
   **Resync**, which brings them back from the other side. If you meant it, delete the same files on
   the other side too and then choose **Resync**, or delete in smaller steps.
 - **A message that asks for a resync.** Choose **Resync**.

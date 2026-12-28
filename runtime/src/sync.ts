@@ -255,7 +255,7 @@ export function removeSyncState(name: string): Promise<void> {
 /** Stops every sync container with SIGINT, when Your Space stops. */
 export async function stopSyncs(): Promise<void> {
   await queued(async () => {
-    if ((await containers().catch(() => new Map())).size === 0) return;
+    if ((await containers()).size === 0) return;
     await compose(undefined, ["stop", "-t", String(STOP_GRACE_S)]);
   });
 }

@@ -438,9 +438,9 @@ confirms each option in Your Space's container.
 | Behaviour | Options | rclone's documentation |
 | --- | --- | --- |
 | Two-way sync. rclone decides what to copy and what to delete. | `sync/bisync` over the remote control | [bisync](https://rclone.org/bisync/), [remote control](https://rclone.org/rc/#sync-bisync) |
-| A run stops, changing nothing, when over half the files were deleted on one side. | none, the default `--max-delete 50` | [--max-delete](https://rclone.org/bisync/#max-delete) |
+| A run stops, changing nothing, when over half the tracked entries (files and folders) were deleted on one side. | none, the default `--max-delete 50` | [--max-delete](https://rclone.org/bisync/#max-delete) |
 | A run stops when one side is empty. | none, built in | [--resync](https://rclone.org/bisync/#resync) |
-| A file changed on both sides is kept twice. The knowledge base's copy keeps its name, and Drive's copy is renamed with `.conflict1`, on both sides. | `--conflict-resolve path2` | [--conflict-resolve](https://rclone.org/bisync/#conflict-resolve) |
+| A file changed on both sides is kept twice. The knowledge base's copy keeps its name, and Drive's copy is renamed with a numbered suffix such as `.conflict1`, on both sides. | `--conflict-resolve path2` | [--conflict-resolve](https://rclone.org/bisync/#conflict-resolve) |
 | A run that stopped or was interrupted is retried or recovered at the next run, and a lock left behind expires. | `--resilient --recover --max-lock 2m` | [--resilient](https://rclone.org/bisync/#resilient), [--recover](https://rclone.org/bisync/#recover), [--max-lock](https://rclone.org/bisync/#max-lock) |
 | The first sync and **Resync** copy both ways and remove no file from either side. Where both sides have different copies of a file, the newer copy replaces the older one. | `--resync-mode newer` | [--resync-mode](https://rclone.org/bisync/#resync-mode) |
 | Links are skipped in both directions, and rclone never writes through one. | the local backend's `links` option and one exclude rule, `*.rclonelink` | [local backend](https://rclone.org/local/#symlinks-junction-points) |
@@ -458,7 +458,7 @@ confirms each option in Your Space's container.
   at different paths.
 - **When rclone asks for a resync.** Some errors make bisync refuse further runs until a resync.
   The page then shows rclone's message, and the owner chooses **Resync**.
-- **Deleting most of a knowledge base.** A run stops when over half the files were deleted on one
+- **Deleting most of a knowledge base.** A run stops when over half the tracked entries (files and folders) were deleted on one
   side, and **Resync** then brings them back. An owner who means it deletes the files on both sides
   and then chooses **Resync**, or deletes in smaller steps. The build confirms this path.
 - **Two apps writing the same file locally is not detected.** The last write wins, and Drive's
@@ -476,7 +476,7 @@ revision. The spec is written to the recommendation in each.
 
 | # | Taken out | What the owner loses | Does rclone cover it? | Losing files in Drive more likely? |
 | --- | --- | --- | --- | --- |
-| 1 | The marker file at both roots, its provisioning, and the rule that only the root marker counts (`--check-access`) | One extra guard. A local volume swapped for another that still has over half as many files would no longer stop the sync. | Partly. The defaults stop a run on an empty side and on over half the files deleted. `--check-access` is rclone's own option, but rclone makes no marker itself, so keeping it means Your Space creates and repairs markers. | **Yes, slightly.** In that case files would be deleted in Drive. They go to Drive's trash. |
+| 1 | The marker file at both roots, its provisioning, and the rule that only the root marker counts (`--check-access`) | One extra guard. A local volume swapped for another that still has over half as many files would no longer stop the sync. | Partly. The defaults stop a run on an empty side and on over half the tracked entries deleted. `--check-access` is rclone's own option, but rclone makes no marker itself, so keeping it means Your Space creates and repairs markers. | **Yes, slightly.** In that case files would be deleted in Drive. They go to Drive's trash. |
 | 2 | **Apply these deletions**, with its list of files, its thresholds of 500 and 10,000, and its matching dry run | A way to push a large deletion through, with the files named first. | Partly. rclone's own way past the limit is `--force`, with a count and no list. | **Not as written**, since the spec offers **Resync** only. It would be more likely with a **Force** button, where the owner approves by count. |
 | 3 | The backup folder for local files a sync replaces, with a folder for each run, 30 days of keeping and a page that lists them | The earlier copy of a local file that a change from Drive replaced, or that lost in a **Resync** where both sides had changed it. | The option, `--backup-dir2`, is rclone's. The folder for each run, the 30 days and the list were Your Space's, and without them the folder grows for ever. | **No.** This is about local copies. Drive keeps its own versions and trash. |
 
@@ -568,7 +568,7 @@ Space's side. They don't test rclone's own behaviour again.
 - An app running as another user than the sync's, with a umask of 022 (user 1234 in the tests),
   makes a folder and a file only it can read in a synced knowledge base. Both reach the fixture
   remote, and the app can still edit a file the sync wrote.
-- Delete over half the files on one side. The run stops, the page shows rclone's message, and
+- Delete over half the tracked entries on one side, counting files and folders. The run stops, the page shows rclone's message, and
   nothing is deleted on the other side. **Resync** brings the files back. The page says, before
   the owner chooses it, that the newer of two different copies replaces the older.
 - Two synced knowledge bases sync through containers of their own, each mounting only its own

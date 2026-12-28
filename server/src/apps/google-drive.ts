@@ -177,6 +177,7 @@ export class GoogleDrive {
       const signedOut = { clientId, clientSecret: secret, token: null, accountEmail: null, accountName: null, connectedAt: null, updatedAt: new Date() };
       await tx.insert(googleConnection).values({ ...signedOut, createdBy: actorId }).onConflictDoUpdate({ target: googleConnection.single, set: signedOut });
       await recordEvent(tx, "google.client_saved", actorId, null);
+      await this.beforeCredentialCommit?.();
     });
     // A sign-in under way was started for the client as it was, so it ends here.
     this.signIns.clear();
@@ -196,7 +197,7 @@ export class GoogleDrive {
   }
 
   /** Set once a new sign-in is saved, so each knowledge base's rclone takes the new token. */
-  onSignIn: (() => Promise<void>) | undefined;
+  beforeCredentialCommit: (() => Promise<void>) | undefined;
   /** How many knowledge bases sync through this sign-in. */
   synced: (() => Promise<number>) | undefined;
 
@@ -303,11 +304,11 @@ export class GoogleDrive {
         .returning({ id: googleConnection.id });
       if (updated.length === 0) return false;
       await recordEvent(tx, "google.connected", pending.actorId, null);
+      await this.beforeCredentialCommit?.();
       return true;
     });
     if (!saved) return "expired";
     log("info", "google.connected", { kind: pending.kind });
-    await this.onSignIn?.().catch(() => undefined);
     return "connected";
   }
 }

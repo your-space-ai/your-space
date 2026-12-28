@@ -77,7 +77,7 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   apps.sync = sync;
   knowledge.sync = sync;
   google.synced = () => sync.count();
-  google.onSignIn = () => sync.forgetRemotes();
+  google.beforeCredentialCommit = () => sync.stopCredentialWorkers();
 
   const owner = (handler: Handler) => async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
@@ -220,11 +220,11 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
 
   // The Google sign-in for synced knowledge bases (journey 014).
   router.get("/google-drive", owner(async (_req, res) => void res.json(await google.status())));
-  router.put("/google-drive", owner(async (req, res, who) => void res.json(await google.saveClient(body(req), who.actorId))));
+  router.put("/google-drive", owner(async (req, res, who) => void res.json(await sync.serialize(() => google.saveClient(body(req), who.actorId)))));
   router.delete(
     "/google-drive",
     owner(async (_req, res, who) => {
-      await google.forget(who.actorId);
+      await sync.serialize(() => google.forget(who.actorId));
       res.status(204).end();
     }),
   );
@@ -237,13 +237,13 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
     res.set("Referrer-Policy", "no-referrer");
     try {
       const query = req.query as Record<string, unknown>;
-      if (google.kindOf(query) === "native") return void res.type("html").send(signInPage(await google.finishSignIn(query, undefined)));
+      if (google.kindOf(query) === "native") return void res.type("html").send(signInPage(await sync.serialize(() => google.finishSignIn(query, undefined))));
       const who = await ownerFor(auth, db, req);
       if (who === "forbidden") return void res.status(403).type("text").send("Only the owner can connect Google Drive.");
       // A state that names no sign-in under way, in a browser with no session, is most likely a
       // native sign-in opened a second time, so it gets the short page and not Your Space's sign-in.
       if (who === "signed_out" && google.kindOf(query) === undefined) return void res.type("html").send(signInPage("expired"));
-      const outcome = who === "signed_out" ? "expired" : await google.finishSignIn(query, who.sessionId);
+      const outcome = who === "signed_out" ? "expired" : await sync.serialize(() => google.finishSignIn(query, who.sessionId));
       res.redirect(302, `${apps.config.publicUrl}/knowledge?google=${outcome}`);
     } catch (error) {
       next(error);

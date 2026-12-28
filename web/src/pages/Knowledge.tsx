@@ -2,7 +2,7 @@
 // keeps, and creates new ones. A knowledge base's name is fixed once it is created.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../apps-api.ts";
 import { GoogleDriveConnection } from "../components/GoogleDriveConnection.tsx";
 import { MoreDetail } from "../components/MoreDetail.tsx";
@@ -161,6 +161,21 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
   const connect = useMutation({ mutationFn: () => api("PUT", path, { folder: folder.trim() }), onSuccess: done });
   const run = useMutation({ mutationFn: (resync: boolean) => api("POST", path, resync ? { resync: true } : {}), onSuccess: done });
   const disconnect = useMutation({ mutationFn: () => api("DELETE", path, {}), onSuccess: done });
+  const resyncButton = useRef<HTMLButtonElement>(null);
+  const disconnectButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<"resyncing" | "disconnecting" | null>(null);
+  useLayoutEffect(() => {
+    if (open !== "closed" || !returnFocus.current) return;
+    (returnFocus.current === "resyncing" ? resyncButton : disconnectButton).current?.focus();
+    returnFocus.current = null;
+  }, [open]);
+  const show = (next: typeof open) => {
+    if (next === "closed" && (open === "resyncing" || open === "disconnecting")) returnFocus.current = open;
+    connect.reset();
+    run.reset();
+    disconnect.reset();
+    setOpen(next);
+  };
   const failed = connect.error ?? run.error ?? disconnect.error;
   const sync = base.sync;
 
@@ -176,9 +191,9 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
         <label>
           Link of the Google Drive folder
           <small>Open the folder in Google Drive and copy the address. Give each knowledge base a folder of its own.</small>
-          <input value={folder} required autoComplete="off" placeholder="https://drive.google.com/drive/folders/…" disabled={connect.isPending} onChange={(event) => setFolder(event.target.value)} />
+          <input value={folder} required autoComplete="off" placeholder="https://drive.google.com/drive/folders/…" disabled={connect.isPending} onChange={(event) => { connect.reset(); setFolder(event.target.value); }} />
         </label>
-        <p className="muted small">The first sync copies both ways and deletes nothing. Where both have a file, the newer copy is kept.</p>
+        <p className="muted small">Back up both folders before connecting. The first sync copies both ways. If the same file differs, the newer copy overwrites the older copy.</p>
         {connect.isError ? (
           <p className="notice error" role="alert">
             {errorMessage(connect.error)}
@@ -188,14 +203,14 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
           <button type="submit" disabled={!folder.trim() || connect.isPending}>
             {connect.isPending ? "Connecting…" : "Connect"}
           </button>
-          <button type="button" className="secondary" onClick={() => setOpen("closed")}>
+          <button type="button" className="secondary" onClick={() => show("closed")}>
             Cancel
           </button>
         </div>
       </form>
     ) : (
       <div className="actions">
-        <button type="button" className="secondary" onClick={() => setOpen("connecting")}>
+        <button type="button" className="secondary" onClick={() => show("connecting")}>
           Sync with Google Drive
         </button>
       </div>
@@ -209,7 +224,7 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
         Last synced {syncedAt(sync.lastSyncedAt)}.{" "}
         <MoreDetail label="About this sync">
           Your Space syncs about once a minute, both ways, with rclone. Files changed on both sides are both kept, and the copy from Drive gets
-          a name ending in .conflict1. A sync stops by itself when over half the files were deleted on one side.
+          a numbered suffix such as .conflict1. A sync stops when more than half the tracked entries were deleted on one side. Folders count too.
         </MoreDetail>
       </p>
       {sync.result === "failed" && !sync.running ? (
@@ -228,7 +243,7 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
               Resync
             </button>
             {/* The confirmation takes the focus when it opens, on the choice that changes nothing. */}
-            <button type="button" className="secondary" autoFocus onClick={() => setOpen("closed")}>
+            <button type="button" className="secondary" autoFocus onClick={() => show("closed")}>
               Cancel
             </button>
           </div>
@@ -241,7 +256,7 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
             <button type="button" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
               Disconnect
             </button>
-            <button type="button" className="secondary" autoFocus onClick={() => setOpen("closed")}>
+            <button type="button" className="secondary" autoFocus onClick={() => show("closed")}>
               Cancel
             </button>
           </div>
@@ -249,13 +264,13 @@ function DriveSync({ base }: { base: KnowledgeBase }) {
       ) : null}
       {open === "closed" ? (
         <div className="actions">
-          <button type="button" className="secondary" onClick={() => run.mutate(false)} disabled={run.isPending || sync.running}>
+          <button type="button" className="secondary" onClick={() => { disconnect.reset(); run.mutate(false); }} disabled={run.isPending || sync.running}>
             Sync now
           </button>
-          <button type="button" className="secondary" onClick={() => setOpen("resyncing")}>
+          <button type="button" ref={resyncButton} className="secondary" onClick={() => show("resyncing")}>
             Resync
           </button>
-          <button type="button" className="secondary" onClick={() => setOpen("disconnecting")}>
+          <button type="button" ref={disconnectButton} className="secondary" onClick={() => show("disconnecting")}>
             Disconnect from Drive
           </button>
         </div>
