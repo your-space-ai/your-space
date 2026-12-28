@@ -53,7 +53,7 @@ then the alternative that was considered and what it costs. The sections below h
 | 5 | Which settings, hosts and limits follow the new kit? | What the owner changed stays. What the kit set, and the owner left alone, follows the new kit. This is how Debian treats a package's [configuration files](https://www.debian.org/doc/debian-policy/ch-files.html#configuration-files). None of the platforms read documents its rule. | Never change a stored value. A kit's fix to a value or a limit then never reaches an installed app. | **Decided by the owner, 2026-12-03,** as recommended. See [section 4](#4-what-survives). |
 | 6 | How does new access get the owner's OK? | The review lists it under **Needs your OK**, and choosing **Update** is the OK for all of it. | A switch for each item, so the owner can take an update without its new host. It gives more control, more states to build and test, and an app that may break without a host its new version needs. | **Decided by the owner, 2026-12-03,** as recommended. See [section 5](#5-changes-that-need-the-owner-again). |
 | 7 | Can an update move an app to another kit or kit location? | No. An update follows the installed kit at its own location. Each platform read updates an app from the catalog entry it was installed from, and none was found that does otherwise. | Update from any link the owner gives. An update could then replace an app with a different one under the same name and data. | **Decided by the owner, 2026-12-03,** as recommended. |
-| 8 | Is there a command for it in the first version? | Yes, one command, built last. `your-space app update <app>` shows the review and applies it. It stops and points to the app's page when the update needs the owner's OK or a value. A command beside the dashboard is usual, and YunoHost updates apps from its command line. | No command in the first version, which is one pull request fewer. An agent that operates an installation must then use the browser. | **Decided by the owner, 2026-12-03,** as recommended. See [section 10](#10-from-the-command-line). |
+| 8 | Is there a command for it in the first version? | Yes, one command, built last. `your-space app update <app>` shows the review and applies it. It stops and points to the app's page when the update needs the owner's OK or a value. A command beside the dashboard is usual, and YunoHost updates apps from its command line. | No command in the first version, which is one pull request fewer. An agent that operates an installation must then use the browser. | **Decided by the owner, 2026-12-03,** as recommended. See [section 10](#10-from-the-command-line). On 2026-12-27 the owner extended this decision in [journey 024](../024-app-volume-folders/spec.md) to allow explicit CLI choices for mapped volumes. |
 
 ## What Exists Today
 
@@ -188,7 +188,7 @@ The review has four parts, in this order.
    access and the app's address stay as they are."
 4. **While it updates, and if it fails.** How long the app is unavailable, in words such as "about
    a minute, plus the time to copy 2.1 GB of data", and what going back means for this update
-   ([section 8](#8-when-an-update-fails)). The switch for decision 1's copy sits here, on by default.
+   ([section 8](#8-when-an-update-fails)). The switch for decision 1's copy sits here, on by default. Once 024 ships, review names the engine-managed default or the owner/operator's chosen temporary directory and checks capacity at that destination.
 
 The table gives each thing that can change, the plain sentence, and the detail behind the icon. It
 covers every field of the install review and every field of a kit, so nothing changes unseen.
@@ -199,7 +199,7 @@ covers every field of the install review and every field of a kit, so nothing ch
 | The Compose file's commit, path or repository | "The app's own files are newer", or "The app's files now come from another place". | Repository, path and commit, before and after, and how each file was read. |
 | Images | "Two of three parts run a newer version." | Each image's name and digest, before and after, its registry, and **Private image** where the image token is used. |
 | Services added or dropped | "Adds one part" or "Removes one part". | The services' names. |
-| Volumes | "Adds a place for data", or "Stops using data it has". | The volumes' names. A volume the new version no longer uses stays on disk until the owner deletes the app's data. |
+| Volumes | "Adds a place for data", or "Stops using data it has". | The volumes' names. A volume the new version drops stays on disk until the owner deletes its data. For an owner-mapped volume, 024 adds the choice in section 5. |
 | What Your Space changes in the file | "Your Space adjusts three things in the app's files to keep it sealed." | The list of changes, as in the install review. |
 | Settings | "Adds a setting", "Removes two settings", "Changes one setting the kit sets". | The settings' names. A generated value or a secret is never shown. |
 | Internet hosts | "Wants to reach one more host", or "No longer needs one host". | The hosts' names. |
@@ -222,7 +222,7 @@ attached to it stays attached.
 
 | Thing | What happens | How |
 | --- | --- | --- |
-| Data volumes | Kept. | Compose recreates containers and "preserves mounted volumes". An update never deletes a volume. |
+| Data volumes | Kept. | An update preserves the volumes it reuses. Once 024 ships, the owner may explicitly remove a detached mapped volume after a successful update (section 5). |
 | Settings and secrets | Kept, by the rule of decision 5. A value the owner gave or changed stays. A generated secret stays. A value the kit sets, which the owner left alone, takes the new kit's value. A setting the kit dropped is deleted. | Your Space records that the owner changed a setting when the owner saves it, so a value changed and later set back to the kit's still counts as the owner's. For a setting saved before this journey, the stored value is compared with the installed kit's once, so a value the owner had set equal to the kit's follows the new kit. The review names every setting whose value changes, so the owner sees it before agreeing and can set the value again afterwards. |
 | Approved hosts | A host the owner approved stays. A host the new kit adds needs the owner's OK. A host only the old kit listed is removed. | Each host already records whether the kit or the owner added it. |
 | Limits | A limit the owner changed stays. A limit the kit set follows the new kit. A new service gets the kit's limit or the default. | As for settings, with the same record for a limit the owner saves. |
@@ -244,7 +244,7 @@ secrets the app no longer reads, stored with no way to see them.
 
 An update never widens what the app can reach, or what can reach the app, without the owner's OK.
 The review lists each of the following under **Needs your OK**, and **Update** is the OK for all of
-them (decision 6). An update with nothing in this list has no such part.
+them (decision 6). Once 024 ships, each affected mapped volume also requires its own answer before **Update**. An update with nothing in this list has no such part.
 
 - **A new internet host.** The host is approved only when the owner chooses **Update**. From then
   on the app can reach it and look it up.
@@ -260,6 +260,7 @@ them (decision 6). An update with nothing in this list has no such part.
   the first time, or gets them at another path, needs the owner's OK.
 - **A volume the app stops using.** The app will look as if it lost that data, so the owner agrees
   to it first.
+- **A removed or changed mapped volume, once [journey 024](../024-app-volume-folders/spec.md) ships.** Before downtime the owner chooses **Keep on disk** or **Remove** for each old volume. In the dashboard or operator CLI, each affected volume the candidate still needs also requires a separately approved source and access modes. Incomplete choices leave the current app running. A confirmed removal can delete only the verified, unused old volume's contents after the update succeeds. The ordinary pre-update copy, skip option and coordinated rollback cover app data at either location. A rollback detaches and retains a newly claimed candidate-only volume for separate deletion.
 
 Three things need nothing, because they give no access.
 
@@ -419,7 +420,7 @@ It copies volumes, and `your-space upgrade` already keeps a database dump of its
 | The last check, with its time, its result and the newer kit's commit | The app's row. | Until the next check. Applying the update clears it. |
 | A review's candidate, with the new kit, Compose file and digests | The server's memory. | 30 minutes, or until applied. It is never written to disk. |
 | The previous version, with the kit, Compose file, image digests, limits, kit-listed hosts and settings | The database. Settings stay encrypted under the data key, as they are stored today. | Until the update has worked, or a rollback has put the data and the definition back. When they couldn't be put back, it stays until a later attempt does so, which starting the app makes, or until the owner removes the app. |
-| The copy of the app's data | Volumes Your Space owns on the same engine, labelled as the app's. They are protected as the originals are, and deleting the app's data deletes them. | Until the update has worked, or after a rollback until the app is Running again. The app's page shows a copy that is left, with its size and a button to delete it. Deleting the removed app's data deletes it too. |
+| The copy of the app's data | By default, volumes Your Space owns on the engine. With 024, the owner or operator can instead configure a dedicated host directory. The recorded destination and identity stay with each copy through restore and cleanup. Deleting the app's data deletes its verified copies. | Until the update has worked, or after a rollback until the app is Running again. The app's page shows a copy that is left, with its size and a button to delete it. Deleting the removed app's data deletes it too. |
 | The update's job, with its steps and any error | The jobs table, as for an install. The steps name images and percentages. An error is passed through the filter that removes setting values today. | As every job, which today is never deleted. |
 | Events `app.updated` and `app.update_rolled_back` | The events table, with the actor, the app, both kit commits and, for a rollback, the reason. They hold no setting, no file and no list of changes. | As every event, which today is never deleted. |
 | Server log lines | The server's log, with the app's name and the step. They hold no kit text, no setting and no token. | As the owner's logging keeps them. |
@@ -437,12 +438,7 @@ installation.
 your-space app update <app> [--check] [--yes] [--json]
 ```
 
-It prints the same review. With `--check` it stops there. Otherwise it asks before applying, or
-applies with `--yes`, waits for the job and reports the result or the rollback. It reviews and
-applies in one run, so it applies what it printed. An update with anything under **Needs your OK**,
-or with a value to fill in, is not applied from the command line. The command says so and points to
-the app's page. An agent's Your Space key can't update an app, because updating changes what code
-runs.
+It prints the same review. With `--check` it stops there. Otherwise it reviews and applies the same candidate in one run, waits for the job and reports the result or rollback. Once 024 ships, the operator can answer each mapped volume's **Keep on disk** or **Remove** choice in the CLI and separately grant the displayed source and rights to the candidate. Scripted answers must be complete, explicit and specific to that review. A missing or stale answer stops the command before downtime. `--yes` only skips the final apply prompt. Other items under **Needs your OK** and other required values still direct the operator to the app's page. An agent key cannot update an app because updating changes what code runs.
 
 **Considered.** The draft had two commands and a digest that ties an apply to an earlier check. That
 is machinery of our own for a race that one run doesn't have.
@@ -529,7 +525,7 @@ the command line was left for later.
 - **FR-013** The review tells the owner, before they agree, how long the app is unavailable and
   what going back means for this update. The guide lists what can't be undone.
 - **FR-014** `your-space app update` behaves as [section 10](#10-from-the-command-line) says and
-  never applies an update that needs the owner's OK.
+  requires explicit consent for 024's mapped-volume choices and directs other decisions that need the owner's OK to the app's page.
 - **FR-015** Tests use fixture apps of our own with made-up names, under
   `e2e/github/fixtures/ys-fixtures/`. They cover a kit-only change, a newer image, a migration that
   succeeds, a migration that fails, a version that doesn't start, an added and a removed setting, a
@@ -596,8 +592,7 @@ when a decision goes the other way.
 
 ### 5. Update an app from the command line
 
-- **Owner sees.** `your-space app update <app>` reviews and applies an update, and refuses one that
-  needs the owner's OK.
+- **Owner sees.** `your-space app update <app>` reviews and applies an update, including 024's explicit volume choices when available. Other items requiring the owner's OK still need the dashboard.
 - **Includes.** The command, its `--check`, `--yes` and `--json`, and the operator guide's entry.
 - **Verified by.** CLI tests for FR-014.
 - **If a decision goes the other way.** With decision 8's other option this pull request isn't

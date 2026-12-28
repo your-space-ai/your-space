@@ -13,6 +13,7 @@ The specification is merged and its build has not started.
 | Journey | First-release responsibility |
 | --- | --- |
 | [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Revised 2026-12-02 after the owner's review. Knowledge bases are volumes Your Space owns, mounted into the services an installed app's kit lists, once the owner gives them on the app's page, read-write or read-only for a kit that says its app only reads. A knowledge base can be kept in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space only manages the rclone instance. No SDK or knowledge API in v1. The spec plans the build as seven pull requests. |
+| [024 · Choose a host folder for an app volume](024-app-volume-folders/spec.md) | The specification is ready for implementation. It covers dedicated volume folders, recovery of a lost assignment, individual detached-volume deletion, a temporary update-copy directory and explicit mapped-volume decisions in the dashboard and CLI. The build is unscheduled. |
 
 ### In progress
 
@@ -59,6 +60,8 @@ Another specification replaced this one. It stays as the record of what was deci
 
 013 redesigns the dashboard that the other journeys use and supersedes 010's presentation and 012's view behavior. It also precedes the product release, delivered in the order its spec gives. (2026-11-23: the first alpha ships with only its theme format version 2; the rest follows in alpha.2.)
 
+024 extends the install review and server command from 002. Its update cases apply when 019 and 024 are both delivered.
+
 The roadmap tracks [004 teams](../docs/roadmap.md#accounts-and-access), [006 lifecycle tooling](../docs/roadmap.md#workspace-and-hosting), [007 developer ecosystem](../docs/roadmap.md#apps-and-kits), [broader 008 desktop support](../docs/roadmap.md#dashboard-and-desktop) and [011's creator workflow](../docs/roadmap.md#custom-apps-and-sources) as later work. 015 brings back the GitHub connection, read only, for private installs, apart from 011's deferred creator workflow (2026-11-25). The existing specifications and their historical task records keep their original scope.
 
 ## Rules Every Spec Follows
@@ -73,8 +76,7 @@ These apply from the first spec, so later specs don't have to retrofit them:
   processor type.
 - **Concepts, not technologies.** Build against concepts, such as an engine connection or an app
   endpoint, with each technology behind an adapter (constitution principle VIII).
-- **Known storage.** All durable state lives in the database or named volumes, so backup has one
-  clear thing to capture.
+- **Known storage.** Your Space manages durable state in its database or named volumes. A named app volume placed in an owner-selected directory follows the same backup, restore, retention and deletion rules. [Storage decision](../docs/architecture/decisions.md#owner-selected-host-folders)
 - **The actual actor.** Records credit the real actor, human or agent, from the first database schema.
 - **Reuse before building.** Use open-source libraries and their native features before writing
   custom code, each for the purpose it was built for, while keeping dependencies few and trusted
