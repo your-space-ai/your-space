@@ -1,6 +1,6 @@
 # 014 · Let my apps share a knowledge base
 
-**Status**: To do
+**Status**: In progress
 
 An owner creates knowledge bases in Your Space. Each is a named folder of files that Your Space keeps
 in a volume of its own. An installed app whose kit asks for knowledge gets the knowledge bases the

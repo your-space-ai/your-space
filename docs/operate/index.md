@@ -102,8 +102,8 @@ until the files and the database match again.
   this yet.
 
 The backup holds the database: your account, workspace, sessions and installed apps, with the apps'
-settings still encrypted. It doesn't hold the `ys-secrets` volume, Caddy's certificates or your
-apps' data, which stay in their volumes. `upgrade` keeps every backup, so `backups/` holds one from
+settings still encrypted. It doesn't hold the `ys-secrets` volume, Caddy's certificates, your
+apps' data or your [knowledge bases](../apps/knowledge-bases.md)' files, which stay in their volumes. `upgrade` keeps every backup, so `backups/` holds one from
 each version the installation left, each the size of the database. Keep them private, and delete
 old ones you no longer need.
 

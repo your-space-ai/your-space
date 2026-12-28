@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import {
   apply,
   check,
+  createKnowledge,
   checkPort,
   connectProxyToAll,
   deleteVolumes,
@@ -19,6 +20,7 @@ import {
   SpecError,
   stats,
   stopAll,
+  validateKnowledgeName,
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
@@ -75,6 +77,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "GET" && pathname === "/apps") return send(res, 200, await listApps());
   if (method === "POST" && pathname === "/check") return send(res, 200, await check(validateSpec(await readBody(req))));
   if (method === "POST" && pathname === "/stop-all") return send(res, 200, { stopped: await stopAll() });
+  if (method === "POST" && pathname === "/knowledge") {
+    const { name } = ((await readBody(req)) ?? {}) as { name?: unknown };
+    const created = await createKnowledge(validateKnowledgeName(name));
+    log("info", "knowledge.created", { name, created: created.created });
+    return send(res, 200, created);
+  }
   if (method === "POST" && pathname === "/apply") {
     const spec = validateSpec(await readBody(req));
     // Progress as one JSON object per line; the last line says whether it worked.

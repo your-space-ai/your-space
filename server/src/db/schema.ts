@@ -69,7 +69,8 @@ export type EventType =
   | "app.request_dismissed"
   | "app.publish_changed"
   | "app.removed"
-  | "app.data_deleted";
+  | "app.data_deleted"
+  | "knowledge.created";
 
 // Apps (journey 002, data-model.md).
 
@@ -396,3 +397,33 @@ export const ownerLayout = pgTable("owner_layout", {
   appOrder: jsonb("app_order").$type<string[]>().notNull(),
   views: jsonb("views").$type<SavedView[]>().notNull(),
 }, t => [primaryKey({columns:[t.workspaceId,t.ownerId]})]);
+
+// Knowledge bases (journey 014): named volumes that belong to Your Space, not to any app.
+
+export const knowledgeBase = pgTable(
+  "knowledge_base",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Fixed once it is created, because it names the knowledge base's volume and its folder in apps. */
+    name: text("name").notNull().unique(),
+    title: text("title").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => actor.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("knowledge_base_name_valid", sql`${t.name} ~ '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'`)],
+);
+
+/**
+ * The knowledge base an event is about. It is a table of its own and not a column of `event`, so
+ * `event` keeps the shape every earlier schema has, which the upgrade tests write and read. It keeps
+ * the knowledge base's name, so the record outlives the knowledge base.
+ */
+export const eventKnowledgeBase = pgTable("event_knowledge_base", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => event.id, { onDelete: "cascade" }),
+  knowledgeBaseId: uuid("knowledge_base_id").references(() => knowledgeBase.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+});

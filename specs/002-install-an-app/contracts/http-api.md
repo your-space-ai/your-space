@@ -27,6 +27,8 @@ Errors use journey 001's shape `{ "error": "<code>", "message": "…" }`.
 | `DELETE /api/apps/{name}/data` | `{ confirm: "<name>" }` | `204`; only for a removed app |
 | `GET /api/apps/{name}/open?return=/path` | | `302` to the app's handoff, or to sign-in. `return` must start with a single `/`; anything else (a scheme, `//`, a backslash) becomes `/`. Sent with `Referrer-Policy: no-referrer` |
 | `GET /api/jobs/{id}` | | `{ id, state, steps, error }` |
+| `GET /api/knowledge` | | `{ knowledgeBases: [{ name, title, createdAt }] }`, ordered by title (journey 014) |
+| `POST /api/knowledge` | `{ name, title? }` | `201` with `{ name, title }`. The name is 1 to 40 lowercase letters, digits and dashes, beginning and ending with a letter or digit, and never changes. The title is 1 to 80 characters and defaults to the name. `400` (`bad_name`, `bad_title`), `409` (`already_exists`, `busy` while the same name is being created, or the runtime manager's refusal of a volume of that name that Your Space didn't make), `503` when the runtime manager can't make the storage. Records `knowledge.created` against the owner. |
 | `GET /api/engine` | | `{ reachable, version, arch, cpus, memory, connection, apps: [{ name, memory, cpuPercent }] }` |
 
 ## Gate listener (port 3001, reached only by Caddy)

@@ -25,6 +25,10 @@ export class FakeRuntime implements Runtime {
   ];
 
   stopping = false;
+  /** The knowledge bases' storage, by name. */
+  knowledge = new Set<string>();
+  /** A refusal for the next createKnowledge, as when the engine can't make the volume. */
+  failKnowledge: RuntimeError | undefined;
 
   async engine() {
     return { stopping: this.stopping, reachable: true, version: "29.0.0", os: "linux", arch: "amd64", cpus: 4, memory: 8 * 1024 ** 3, connection: "unix:///var/run/docker.sock" };
@@ -95,6 +99,14 @@ export class FakeRuntime implements Runtime {
 
   async denials(project: string) {
     return { hosts: this.denied.get(project) ?? [] };
+  }
+
+  async createKnowledge(name: string) {
+    this.calls.push({ method: "createKnowledge", project: name });
+    if (this.failKnowledge) throw this.failKnowledge;
+    const created = !this.knowledge.has(name);
+    this.knowledge.add(name);
+    return { created };
   }
 
   async checkPort(project: string, publish: { port: number; bind: string }) {
