@@ -673,14 +673,24 @@ export class AppsService {
         ? failure.message : "The kit check could not finish. Try again.";
     }
     const result = { at: new Date().toISOString(), commit, error };
-    // A removed and reinstalled app can have the same ID and pinned kit. Its tracking record belongs to the new install.
+    const sameApp = and(eq(app.id, row.id), eq(app.kitSource, row.kitSource!), ne(app.state, "removed"));
     const saved = await this.db.update(app).set({ updateCheck: result, kitTracking: tracking }).where(and(
-      eq(app.id, row.id), eq(app.kitSource, row.kitSource!), ne(app.state, "removed"),
+      sameApp,
       row.kitTracking ? eq(app.kitTracking, row.kitTracking) : isNull(app.kitTracking),
       row.updateCheck ? eq(app.updateCheck, row.updateCheck) : isNull(app.updateCheck),
     )).returning({ id: app.id });
-    if (!saved.length) throw new AppError(409, "app_changed", "The app changed during the check. Check again.");
-    return result;
+    if (saved.length) return result;
+
+    // An overlapping check may have finished before our initial row read returned. A reinstall can
+    // reuse the row and kit source, but only a legacy check uses the row ID as its installation ID.
+    const [current] = await this.db.select({ check: app.updateCheck, tracking: app.kitTracking }).from(app).where(sameApp);
+    if (current?.check) {
+      const backfilled = !row.kitTracking && current.tracking?.installation === row.id
+        && current.tracking.link === row.kitSource && current.tracking.branch === null;
+      const otherCheck = !isDeepStrictEqual(current.check, row.updateCheck) && isDeepStrictEqual(current.tracking, row.kitTracking);
+      if (backfilled || otherCheck) return current.check;
+    }
+    throw new AppError(409, "app_changed", "The app changed during the check. Check again.");
   }
 
   async previewUpdate(name: string, expectedCommit: unknown) {

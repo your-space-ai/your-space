@@ -11,6 +11,8 @@ const NEXT = "b".repeat(40);
 const SAME = "c".repeat(40);
 const COMMENT = "e".repeat(40);
 const WRONG = "d".repeat(40);
+const UNNAMED = "1".repeat(40);
+const MOVED_SOURCE = "2".repeat(40);
 const REPO = "sample/kits";
 const PRIVATE = "sample/private";
 const KIT = `kit: 2
@@ -67,6 +69,8 @@ describe("a read-only check and review of an installed kit", () => {
       [REPO + "@" + SAME + "/kits/journal.yaml"]: KIT,
       [REPO + "@" + COMMENT + "/kits/journal.yaml"]: KIT + "# The author changed this file.\n",
       [REPO + "@" + WRONG + "/kits/journal.yaml"]: UPDATE.replace("name: journal", "name: another"),
+      [REPO + "@" + UNNAMED + "/kits/journal.yaml"]: KIT.replace("name: journal\n", ""),
+      [REPO + "@" + MOVED_SOURCE + "/kits/journal.yaml"]: UPDATE.replace("name: journal\n", ""),
       "sample/journal/compose.yaml": installedFile,
       [PRIVATE + "@" + NEXT + "/next.yaml"]: updatedFile,
     }, {
@@ -152,6 +156,72 @@ describe("a read-only check and review of an installed kit", () => {
     tip = SAME;
     expect((await service.checkUpdate("journal", false)).commit).toBeNull();
     expect(runtime.calls).toEqual([]);
+  });
+
+  function overlapChecks(onlyIfDue: boolean) {
+    const read = service.rowByName.bind(service);
+    const bothRead = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(service, "rowByName")
+      .mockImplementationOnce(async (name) => {
+        const row = await read(name);
+        await bothRead.promise;
+        return row;
+      })
+      .mockImplementationOnce(async (name) => {
+        const row = await read(name);
+        bothRead.resolve();
+        await release.promise;
+        return row;
+      });
+    // The second read sees the original row but returns it only after the first check has saved its result.
+    const first = service.checkUpdate("journal", true);
+    const second = service.checkUpdate("journal", onlyIfDue);
+    return { first, second, release: release.resolve };
+  }
+
+  it.each(["tracked", "legacy"])("returns the saved check when the second %s row read arrives late", async (kind) => {
+    await install();
+    if (kind === "legacy") await t.db.update(app).set({ kitTracking: null });
+    offline = kind === "tracked";
+    tip = COMMENT;
+    const checks = overlapChecks(kind === "tracked");
+    const winner = await checks.first;
+    expect(winner).toMatchObject(offline ? { commit: null, error: expect.stringContaining("503") } : { commit: COMMENT, error: null });
+    offline = !offline;
+    checks.release();
+    await expect(checks.second).resolves.toEqual(winner);
+    expect((await service.rowByName("journal")).updateCheck).toEqual(winner);
+  });
+
+  it.each(["remove", "reinstall", "reinstall legacy", "change kit", "change legacy branch"])("rejects a late check after a real app change (%s)", async (change) => {
+    await install();
+    const previous = await service.rowByName("journal");
+    if (change.includes("legacy")) await t.db.update(app).set({ kitTracking: null });
+    const checks = overlapChecks(false);
+    const winner = await checks.first;
+    const replacement = { ...winner, commit: NEXT };
+    if (change === "remove") await t.db.update(app).set({ state: "removed" });
+    if (change.startsWith("reinstall")) await t.db.update(app).set({
+      kitTracking: { ...previous.kitTracking!, installation: crypto.randomUUID() }, updateCheck: replacement,
+    });
+    if (change === "change kit") await t.db.update(app).set({ kitSource: link(NEXT), updateCheck: replacement });
+    if (change === "change legacy branch") {
+      const { kitTracking } = await service.rowByName("journal");
+      await t.db.update(app).set({ kitTracking: { ...kitTracking!, branch: "release" }, updateCheck: replacement });
+    }
+    const changed = await service.rowByName("journal");
+    checks.release();
+    await expect(checks.second).rejects.toMatchObject({ status: 409, code: "app_changed" });
+    expect(await service.rowByName("journal")).toEqual(changed);
+  });
+
+  it("checks an unnamed kit against the app name inferred at install", async () => {
+    await install();
+    tip = UNNAMED;
+    expect(await service.checkUpdate("journal", false)).toMatchObject({ commit: UNNAMED, error: null });
+    tip = MOVED_SOURCE;
+    expect((await service.checkUpdate("journal", false)).error).toContain("different app");
   });
 
   it("ignores identical content and rejects a reset, a diverged branch and another app", async () => {
