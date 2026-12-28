@@ -164,7 +164,7 @@ test("disconnecting removes the sync and leaves the files on both sides", async 
   await page.goto("/knowledge");
   const before = await listing(() => inRemote("find . -type f"));
   const image = (await docker(["inspect", SYNC, "--format", "{{.Image}}"], false)).stdout.trim();
-  await page.getByLabel("Name", { exact: true }).fill("other-notes");
+  await page.getByLabel("Name").fill("other-notes");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const other = page.locator('[data-knowledge="other-notes"]');
   await other.getByRole("button", { name: "Sync with Google Drive" }).click();
