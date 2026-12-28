@@ -41,9 +41,7 @@ background; you can leave the page.
 and the full commit, and Your Space reads the file at exactly that commit, never at a branch's latest
 one. A kit's link can name a branch, such as `blob/main/kit.yaml`; when you review, Your Space
 resolves it to the kit's commit at that moment, and the review and the install use exactly that kit.
-A kit without `source`, or without `source.commit`, is refused, and the message names the field. A
-newer commit of the kit, or of the Compose file, never reaches an installed app by itself: you
-install it when you choose to. Your Space doesn't yet tell you when a newer kit exists.
+A kit without `source`, or without `source.commit`, is refused, and the message names the field. Your installed app keeps running at the version you installed.
 
 ```yaml
 source:
@@ -86,6 +84,18 @@ An app that signs in with passkeys works in a pane: Your Space lets the app, and
 your browser for a passkey there. Safari, and every browser on iPhone and iPad, sign in with a
 passkey in a pane but don't create one there: create it in the app's own tab, which the pane's
 **Open in its own tab** opens, then sign in with it in the pane.
+
+## Check for a kit update
+
+Open the app’s details to check its kit. The page checks in the background on your first visit
+and when the last check is over 12 hours old. Choose **Check for update** to check again at any time.
+The Apps list shows the last result.
+
+A kit installed from a branch follows that branch. A tag, a commit or an older installation
+follows the repository’s default branch at the same file path. If a newer commit changes the kit,
+choose **See what changes**. **Needs your OK** lists changes such as a new internet host or a
+higher memory limit. The info button beside each change shows the technical detail. Reviewing
+the update leaves the installed app running its current version.
 
 ## Private Kits
 

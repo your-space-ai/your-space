@@ -114,6 +114,7 @@ export interface AppSummary {
   pane: boolean;
   hasInterface: boolean;
   pendingRequests: number;
+  updateAvailable?: boolean;
   publish: Publish | null;
   /**
    * While the pane shows the app at its link: the short ID of the app's Caddy once it lets Your Space
@@ -209,6 +210,19 @@ export interface ServiceState {
   limit: { memory: number; cpus: number } | null;
 }
 
+export interface KitUpdateCheck {
+  at: string;
+  commit: string | null;
+  error: string | null;
+}
+
+export interface UpdateLine {
+  text: string;
+  detail?: string;
+  links?: string[];
+  setting?: { name: string; secret: boolean };
+}
+
 export interface AppDetail {
   id: string;
   name: string;
@@ -222,6 +236,7 @@ export interface AppDetail {
   publish: Publish | null;
   source: { link: string; repo: string; path: string; ref: string; commit: string };
   kitSource: string | null;
+  updateCheck: KitUpdateCheck | null;
   images: Record<string, { digest: string }>;
   adaptations: Adaptation[];
   services: ServiceState[];

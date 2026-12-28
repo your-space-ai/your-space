@@ -1,12 +1,12 @@
 # Feature Specification: Update an Installed App
 
-**Status**: To do
+**Status**: In progress
 
 **Feature Branch**: `019-app-updates`
 
 **Created**: 2026-12-02
 
-**Delivery notes**: Not built. This specification replaces a draft of 2026-11-27 that was never
+**Delivery notes**: The check and read-only review are in development. Applying an update starts with build slice 2. This specification replaces a draft of 2026-11-27 that was never
 merged ([the earlier draft](#the-earlier-draft)). The owner accepted all eight recommendations on 2026-12-03: "the reccs for 1-8 i agree with all of
 them spec is stamped." Decisions 1, 6 and 8 were new, and the others carried an answer the owner
 gave on that draft.

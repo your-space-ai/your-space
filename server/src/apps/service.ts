@@ -1,9 +1,10 @@
 // Installing and managing apps (components A, F, G, H, N, O, P). The server keeps each app's record,
 // settings and approvals; the runtime manager runs it. Secret values leave the server only in the
 // app spec sent to the runtime manager.
-import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -16,10 +17,14 @@ import {
   type EventType,
   type JobStep,
   type Kit,
+  type KitUpdateCheck,
   type Publish,
 } from "../db/schema.ts";
 import { errorFields, log } from "../log.ts";
 import {
+  atOriginalLocation,
+  descendsFrom,
+  latestKitFile,
   fetchPinnedFile,
   fetchPinnedFileWith,
   fetchSourceWith,
@@ -34,6 +39,7 @@ import {
   type SourceMiss,
 } from "./github.ts";
 import { composeOf, kitFromFile, kitFromLink, kitFromSource, KitError, kitIdentity, NotAKitError, type FoundKit } from "./kits.ts";
+import { updateReview } from "./update-review.ts";
 import { localSource, type LocalCompose } from "./local.ts";
 import { RuntimeError, type AppSpec, type CheckAnswer, type RegistryCredential, type Runtime, type ServiceState } from "./runtime-client.ts";
 import {
@@ -144,6 +150,7 @@ interface Preview {
   source: SourceFile;
   kit: Kit;
   kitSource: string;
+  kitTracking: AppRow["kitTracking"];
   /** How the kit was read from GitHub; null for a kit file given on this machine. */
   kitRead: FileRead | null;
   name: string;
@@ -158,6 +165,8 @@ interface Preview {
   pane: boolean;
   retained: boolean;
 }
+
+const fileDigest = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export type AppRow = typeof app.$inferSelect;
 
@@ -364,6 +373,12 @@ export class AppsService {
   readonly runtime: Runtime;
   readonly config: AppsConfig;
   private readonly previews = new Map<string, Preview>();
+  private readonly updateCandidates = new Map<string, {
+    key: string;
+    candidate: Awaited<ReturnType<AppsService["readUpdateCandidate"]>>;
+    expiry: NodeJS.Timeout;
+  }>();
+  private readonly checking = new Map<string, Promise<KitUpdateCheck>>();
   private readonly busy = new Set<string>();
   /** Apps whose outdated Caddy this server process has renewed, or tried to: once each. */
   private readonly renewed = new Set<string>();
@@ -465,7 +480,7 @@ export class AppsService {
       return await kitFromLink(link, github, fetcher);
     } catch (error) {
       if (!(error instanceof SourceError && error.miss === "not_found")) throw error;
-      return kitFromSource(await this.throughConnection(error, "kit", (credential) => fetchSourceWith(credential, link, github, fetcher)));
+      return kitFromSource(await this.throughConnection(error, "kit", (credential) => fetchSourceWith(credential, link, github, fetcher, true)));
     }
   }
 
@@ -491,7 +506,7 @@ export class AppsService {
    * accepts, which is marked so the GitHub page shows Reconnect (decision 5). Each error's details
    * say which file it was, the kit or its Compose file.
    */
-  private async throughConnection(miss: SourceError, file: "kit" | "compose", read: (credential: SourceCredential) => Promise<SourceFile>): Promise<SourceFile> {
+  private async throughConnection<T>(miss: SourceError, file: "kit" | "compose", read: (credential: SourceCredential) => Promise<T>): Promise<T> {
     const reading = (await this.config.credentials?.reading()) ?? { state: "none" as const };
     if (reading.state === "none") {
       throw new AppError(404, "not_connected", `${miss.message} If the repository is private, connect GitHub with a token that can read it, then try again.`, { file });
@@ -504,7 +519,7 @@ export class AppsService {
         { file },
       );
     }
-    let found: SourceFile;
+    let found: T;
     try {
       found = await read(reading.credential);
     } catch (failure) {
@@ -574,12 +589,18 @@ export class AppsService {
       const fromKit = kit.limits?.[service.name];
       limits[service.name] = { memory: fromKit?.memory ?? DEFAULT_MEMORY, cpus: fromKit?.cpus ?? DEFAULT_CPUS };
     }
+    // Only the origin and path identify the kit. An access token pasted into a URL must not enter the app row.
+    const originalLink = found.file && new URL(found.file.link);
     const preview: Preview = {
       id: randomUUID(),
       expiresAt: Date.now() + PREVIEW_LIFETIME_MS,
       source,
       kit,
       kitSource: found.source,
+      kitTracking: found.file && originalLink ? {
+        installation: randomUUID(), link: originalLink.origin + originalLink.pathname,
+        branch: found.file.branch ?? null, digest: fileDigest(found.file.text),
+      } : null,
       kitRead: found.file?.read ?? null,
       name,
       title: kit.title ?? (source.repo ? source.repo.split("/")[1]! : name),
@@ -594,6 +615,167 @@ export class AppsService {
     };
     this.previews.set(preview.id, preview);
     return this.reviewOf(preview);
+  }
+
+  async checkUpdate(name: string, onlyIfDue: boolean): Promise<KitUpdateCheck> {
+    const row = await this.liveRow(name);
+    const pinned = kitIdentity(row.kitSource ?? "");
+    if (!pinned.repo || !pinned.path || !pinned.commit) throw new AppError(409, "no_kit_link", "This app was installed without a GitHub kit link.");
+    const installation = row.kitTracking?.installation ?? row.id;
+    const checking = this.checking.get(installation);
+    if (checking) return checking;
+    if (onlyIfDue && row.updateCheck && Date.now() - Date.parse(row.updateCheck.at) <= 12 * 60 * 60_000) return row.updateCheck;
+    const result = this.checkKit(row, pinned.repo, pinned.path, pinned.commit);
+    this.checking.set(installation, result);
+    try {
+      return await result;
+    } finally {
+      this.checking.delete(installation);
+    }
+  }
+
+  private async checkKit(row: AppRow, repo: string, path: string, installed: string): Promise<KitUpdateCheck> {
+    const github = this.config.github ?? githubEndpoints();
+    const fetcher = atOriginalLocation(this.config.fetch ?? fetch);
+    let tracking = row.kitTracking;
+    const legacyTracking = (text: string) => ({ installation: row.id, link: row.kitSource!, branch: null, digest: fileDigest(text) });
+    const inspect = async (credential?: SourceCredential) => {
+      const file = await latestKitFile(repo, path, tracking?.branch ?? null, github, fetcher, credential);
+      if (file.commit === installed) {
+        tracking ??= legacyTracking(file.text);
+        return null;
+      }
+      if (!tracking && isDeepStrictEqual(kitFromSource(file).kit, row.kit)) {
+        // Older installs kept only parsed YAML. Read the same file at its installed commit once to distinguish an edit to the file from an unrelated commit.
+        const baseline = credential ? await fetchPinnedFileWith(credential, repo, path, installed, github, fetcher)
+          : await fetchPinnedFile(repo, path, installed, github, fetcher);
+        tracking = legacyTracking(baseline.text);
+      }
+      if (tracking?.digest === fileDigest(file.text)) return null;
+      if (!await descendsFrom(repo, installed, file.commit, github, fetcher, credential)) {
+        throw new SourceError("The kit’s branch no longer continues the installed version.");
+      }
+      const kit = kitFromSource(file).kit;
+      if ((kit.name ?? slug(composeOf(kit).repo.split("/")[1]!)) !== row.name) throw new KitError("the newer kit names a different app.");
+      return file.commit;
+    };
+    let commit: string | null = null;
+    let error: string | null = null;
+    try {
+      try {
+        commit = await inspect();
+      } catch (failure) {
+        if (!(failure instanceof SourceError && failure.miss === "not_found")) throw failure;
+        commit = await this.throughConnection(failure, "kit", inspect);
+      }
+    } catch (failure) {
+      error = failure instanceof KitError || failure instanceof SourceError || failure instanceof AppError
+        ? failure.message : "The kit check could not finish. Try again.";
+    }
+    const result = { at: new Date().toISOString(), commit, error };
+    const sameApp = and(eq(app.id, row.id), eq(app.kitSource, row.kitSource!), ne(app.state, "removed"));
+    const saved = await this.db.update(app).set({ updateCheck: result, kitTracking: tracking }).where(and(
+      sameApp,
+      row.kitTracking ? eq(app.kitTracking, row.kitTracking) : isNull(app.kitTracking),
+      row.updateCheck ? eq(app.updateCheck, row.updateCheck) : isNull(app.updateCheck),
+    )).returning({ id: app.id });
+    if (saved.length) return result;
+
+    // An overlapping check may have finished before our initial row read returned. A reinstall can
+    // reuse the row and kit source, but only a legacy check uses the row ID as its installation ID.
+    const [current] = await this.db.select({ check: app.updateCheck, tracking: app.kitTracking }).from(app).where(sameApp);
+    if (current?.check) {
+      const backfilled = !row.kitTracking && current.tracking?.installation === row.id
+        && current.tracking.link === row.kitSource && current.tracking.branch === null;
+      const otherCheck = !isDeepStrictEqual(current.check, row.updateCheck) && isDeepStrictEqual(current.tracking, row.kitTracking);
+      if (backfilled || otherCheck) return current.check;
+    }
+    throw new AppError(409, "app_changed", "The app changed during the check. Check again.");
+  }
+
+  async previewUpdate(name: string, expectedCommit: unknown) {
+    const row = await this.liveRow(name);
+    const { repo, path } = kitIdentity(row.kitSource ?? "");
+    const commit = row.updateCheck?.commit;
+    if (!repo || !path || !commit) throw new AppError(409, "no_update", "Check for an update first.");
+    if (expectedCommit !== commit) throw new AppError(409, "check_changed", "The check changed. Open the review again.");
+    const [saved, hosts] = await Promise.all([
+      this.db.select().from(appSetting).where(eq(appSetting.appId, row.id)).orderBy(appSetting.name),
+      this.db.select().from(appOutbound).where(eq(appOutbound.appId, row.id)).orderBy(appOutbound.host),
+    ]);
+    const key = fileDigest(JSON.stringify([row.kitTracking, row.kitSource, row.updateCheck, row.publish, row.limits, row.limitOverrides, saved, hosts]));
+    let cached = this.updateCandidates.get(row.id);
+    if (cached?.key !== key) {
+      const candidate = await this.readUpdateCandidate(row, repo, path, commit, saved);
+      clearTimeout(this.updateCandidates.get(row.id)?.expiry);
+      const expiry = setTimeout(() => this.updateCandidates.delete(row.id), PREVIEW_LIFETIME_MS).unref();
+      cached = { key, candidate, expiry };
+      this.updateCandidates.set(row.id, cached);
+    }
+    return { ...updateReview(row, cached.candidate, hosts, { memory: DEFAULT_MEMORY, cpus: DEFAULT_CPUS }), commit };
+  }
+
+  private async readUpdateCandidate(row: AppRow, repo: string, path: string, commit: string, saved: (typeof appSetting.$inferSelect)[]) {
+    const github = this.config.github ?? githubEndpoints();
+    const fetcher = atOriginalLocation(this.config.fetch ?? fetch);
+    let file: SourceFile;
+    let source: SourceFile;
+    let kit: Kit;
+    try {
+      // The stored check identifies the exact revision the badge announced, even if the branch has moved again.
+      const link = `https://github.com/${repo}/blob/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`;
+      const found = await this.kitAt(link, github, fetcher);
+      if (found.file.commit !== commit) throw new SourceError("GitHub returned a different kit commit. Check again.");
+      ({ file, kit } = found);
+      source = await this.composeAt(kit, github, fetcher);
+    } catch (error) {
+      if (error instanceof SourceError || error instanceof KitError) throw new AppError(400, "source", error.message);
+      throw error;
+    }
+
+    const previous = kitEnv(row.kit);
+    const values = new Map<string, string | null>();
+    const previousValues = new Map<string, string | null>();
+    const secretNames = new Set<string>();
+    for (const setting of saved) {
+      const value = setting.value === null ? null : this.read(setting.value);
+      previousValues.set(setting.name, value);
+      if (setting.secret && value) secretNames.add(setting.name);
+      const oldDefault = previous[setting.name];
+      const legacyOverride = typeof oldDefault === "string" ? oldDefault !== value : oldDefault && "ask" in oldDefault && value !== null;
+      if (setting.generated || (setting.ownerChanged ?? legacyOverride)) values.set(setting.name, value);
+    }
+    const address = row.publish?.link ? linkAddress(row.publish.link) : this.address(row.name);
+    const settings = buildSettings(kit, address, values);
+    const effectiveEnv = { ...kitEnv(kit) };
+    for (const setting of settings) {
+      if (setting.derived && values.has(setting.name)) {
+        setting.value = values.get(setting.name)!;
+        effectiveEnv[setting.name] = setting.value ?? "";
+      }
+    }
+    const resolved = resolveTemplates(effectiveEnv, new Map(settings.map((s) => [s.name, s.value])));
+    for (const setting of settings) setting.value = resolved.get(setting.name) ?? null;
+    const before = resolveTemplates(previous, new Map([...previousValues, ...this.linkValues(row)]));
+    const changed = new Set(settings.filter((s) => before.has(s.name) && before.get(s.name) !== s.value).map((s) => s.name));
+    // Resolve an unfamiliar file with stand-ins for secrets. A file can interpolate a variable into an image name.
+    const secretStandIn = `ys-private-${randomUUID()}`;
+    const safeValues = new Map(settings.map((s) => [s.name, s.value && (s.secret || secretNames.has(s.name)) ? secretStandIn : s.value]));
+    const safe = resolveTemplates(effectiveEnv, safeValues);
+    const installedSpec = await this.specFor(row);
+    const oldSafe = new Map(Object.entries(installedSpec.env).map(([key, value]) => [key, secretNames.has(key) ? secretStandIn : value]));
+    const installed = await this.check({ ...installedSpec, env: this.envOf([...resolveTemplates(previous, oldSafe)].map(([name, value]) => ({ name, value }))) });
+    const candidate = await this.checkSigningIn({
+      project: installedSpec.project, app: row.name, compose: source.text,
+      env: this.envOf([...safe].map(([name, value]) => ({ name, value }))), interface: kit.interface ?? null, placeholders: true,
+    });
+    withFileDefaults(settings, candidate.variables);
+    const problems = undefinedVariables(candidate.variables, kitEnv(kit)).map((name) => `The kit does not define ${name}, which the app’s files need.`);
+    if (candidate.services.some((s) => s.image.includes(secretStandIn))) problems.push("A part uses a secret in its image name. Its version cannot be reviewed.");
+    return {
+      kit, file, source, installed, candidate, changed, problems,
+      settings: settings.map(({ name, value, required, secret }) => ({ name, set: Boolean(value), required, secret })),
+    };
   }
 
   private async check(spec: AppSpec): Promise<CheckAnswer> {
@@ -664,7 +846,7 @@ export class AppsService {
 
   async install(
     previewId: string,
-    values: Record<string, string>,
+    supplied: Record<string, string>,
     reuseData: boolean,
     actorId: string,
     publishWith: unknown = null,
@@ -679,7 +861,7 @@ export class AppsService {
     // The review gave each required setting without a value a placeholder (previewResolved).
     const placeheld = p.settings.some((s) => s.required && !s.value);
     const settings = p.settings.map((s) => ({ ...s }));
-    for (const [name, value] of Object.entries(values ?? {})) {
+    for (const [name, value] of Object.entries(supplied ?? {})) {
       const setting = settings.find((s) => s.name === name);
       if (!setting || setting.derived) throw new AppError(400, "unknown_setting", `${name} isn't a setting of this app.`);
       setting.value = value === "" ? null : value;
@@ -721,6 +903,9 @@ export class AppsService {
         compose: p.source.text,
         kit: p.kit,
         kitSource: p.kitSource,
+        kitTracking: p.kitTracking,
+        updateCheck: null,
+        limitOverrides: null,
         provenance: { kit: p.kitRead, compose: p.source.read ?? null },
         images,
         adaptations: check.adaptations,
@@ -761,6 +946,7 @@ export class AppsService {
             secret: s.secret,
             generated: s.generated,
             publishedDefault: s.publishedDefault,
+            ownerChanged: Object.hasOwn(supplied, s.name) || (p.retained ? null : false),
           })),
         );
       }
@@ -1078,6 +1264,7 @@ export class AppsService {
           hasInterface: Boolean(r.interface),
           publish: publishOf(this.config.publicUrl, r),
           framing: framing.get(r.name) ?? null,
+          updateAvailable: Boolean(r.updateCheck?.commit),
           pendingRequests: counts.get(r.id) ?? 0,
         })),
       retained: rows.filter((r) => r.state === "removed").map((r) => ({ name: r.name, title: r.title, repo: r.repo, removedAt: r.removedAt })),
@@ -1131,6 +1318,7 @@ export class AppsService {
       publish: publishOf(this.config.publicUrl, row),
       source: { link: row.sourceUrl, repo: row.repo, path: row.path, ref: row.ref, commit: row.commit },
       kitSource: row.kitSource,
+      updateCheck: row.updateCheck,
       provenance: row.provenance,
       images: row.images,
       adaptations: row.adaptations,
@@ -1239,7 +1427,7 @@ export class AppsService {
       for (const [key, value] of changes) {
         await tx
           .update(appSetting)
-          .set({ value: value === null || value === "" ? null : encrypt(this.config.dataKey, value), generated: false })
+          .set({ value: value === null || value === "" ? null : encrypt(this.config.dataKey, value), generated: false, ownerChanged: true })
           .where(and(eq(appSetting.appId, row.id), eq(appSetting.name, key)));
       }
       for (const [key, value] of templates) {
@@ -1281,6 +1469,7 @@ export class AppsService {
   async updateLimits(name: string, limits: Record<string, { memory?: number; cpus?: number }>, actorId: string): Promise<{ jobId: string }> {
     const row = await this.liveRow(name);
     const next = { ...row.limits };
+    const overrides = { ...row.limitOverrides };
     for (const [service, limit] of Object.entries(limits ?? {})) {
       if (!Object.hasOwn(next, service)) throw new AppError(400, "unknown_service", `${service} isn't a service of this app.`);
       if (typeof limit !== "object" || limit === null) throw new AppError(400, "bad_limit", `Send ${service}'s memory and CPUs.`);
@@ -1289,8 +1478,9 @@ export class AppsService {
       if (!Number.isInteger(memory) || memory < 32 * 1024 * 1024) throw new AppError(400, "bad_limit", "Memory must be at least 32 MiB.");
       if (typeof cpus !== "number" || cpus < 0.1 || cpus > 64) throw new AppError(400, "bad_limit", "CPUs must be between 0.1 and 64.");
       next[service] = { memory, cpus };
+      overrides[service] = { ...overrides[service], ...(limit.memory !== undefined && { memory: true }), ...(limit.cpus !== undefined && { cpus: true }) };
     }
-    await this.db.update(app).set({ limits: next, updatedAt: new Date() }).where(eq(app.id, row.id));
+    await this.db.update(app).set({ limits: next, limitOverrides: overrides, updatedAt: new Date() }).where(eq(app.id, row.id));
     await this.event("app.limits_changed", actorId, row.id);
     return this.queue(row.id, "apply");
   }

@@ -134,6 +134,7 @@ describe("private kits through the GitHub connection", () => {
       ["https://api.github.test/repos/ys-fixtures/private-kits/commits/main", null, "application/vnd.github.sha"],
       ["https://api.github.test/repos/ys-fixtures/private-kits/commits/main%2Fkits", null, "application/vnd.github.sha"],
       ["https://api.github.test/repos/ys-fixtures/private-kits/commits/main", `Bearer ${TOKEN}`, "application/vnd.github.sha"],
+      ["https://api.github.test/repos/ys-fixtures/private-kits/commits/heads%2Fmain", `Bearer ${TOKEN}`, "application/vnd.github.sha"],
       [`https://api.github.test/repos/ys-fixtures/private-kits/contents/kits/notes.yaml?ref=${COMMIT}`, `Bearer ${TOKEN}`, "application/vnd.github.raw+json"],
       [`https://raw.github.test/ys-fixtures/plain/${COMMIT}/compose.yaml`, null, "text/plain"],
     ]);

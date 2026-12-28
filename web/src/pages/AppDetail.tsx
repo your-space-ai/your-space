@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { api, appQuery, errorMessage, ownTabLink, STATE_LABEL, withoutLookups, type AppDetail as Detail } from "../apps-api.ts";
+import { KitUpdate } from "../components/KitUpdate.tsx";
 import { JobProgress } from "../components/JobProgress.tsx";
 import { MoreDetail } from "../components/MoreDetail.tsx";
 import { PUBLISH_NOTE, publishBody, PublishFields, type PublishForm } from "../components/PublishFields.tsx";
@@ -144,6 +145,7 @@ function Status({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { job
           </button>
         ) : null}
       </div>
+      {d.state !== "removed" && d.kitSource?.startsWith("https://github.com/") ? <KitUpdate key={d.id} detail={d} /> : null}
       {start.isError ? (
         <p className="notice error" role="alert">
           {errorMessage(start.error)}
@@ -426,7 +428,7 @@ function Outbound({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
 function Advanced({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { jobId: string }) => void }) {
   const queryClient = useQueryClient();
   const services = Object.keys(d.limits).sort();
-  const [limits, setLimits] = useState<Record<string, { memory: string; cpus: string }>>({});
+  const [limits, setLimits] = useState<Record<string, { memory?: string; cpus?: string }>>({});
   const [logService, setLogService] = useState(services[0] ?? "");
   const [lines, setLines] = useState<string[] | null>(null);
 
@@ -435,8 +437,8 @@ function Advanced({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
       const body: Record<string, { memory?: number; cpus?: number }> = {};
       for (const [service, l] of Object.entries(limits)) {
         body[service] = {};
-        if (l.memory !== "") body[service].memory = Math.round(Number(l.memory) * MIB);
-        if (l.cpus !== "") body[service].cpus = Number(l.cpus);
+        if (l.memory !== undefined && l.memory !== "") body[service].memory = Math.round(Number(l.memory) * MIB);
+        if (l.cpus !== undefined && l.cpus !== "") body[service].cpus = Number(l.cpus);
       }
       return api<{ jobId: string }>("PUT", `/api/apps/${d.name}/limits`, { limits: body });
     },
@@ -455,7 +457,7 @@ function Advanced({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
     limits[service]?.[field] ?? (field === "memory" ? String(Math.round(d.limits[service]!.memory / MIB)) : String(d.limits[service]!.cpus));
   const setValue = (service: string, field: "memory" | "cpus", v: string) =>
     setLimits((all) => {
-      const current = all[service] ?? { memory: value(service, "memory"), cpus: value(service, "cpus") };
+      const current = all[service];
       return { ...all, [service]: { ...current, [field]: v } };
     });
 

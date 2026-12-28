@@ -147,6 +147,7 @@ describe("private Compose files through the GitHub connection", () => {
     // API. The kit, public, never had the token.
     expect(calls.map((c) => [c.url, c.authorization, c.accept])).toEqual([
       ["https://api.github.test/repos/ys-fixtures/catalog/commits/main", null, "application/vnd.github.sha"],
+      ["https://api.github.test/repos/ys-fixtures/catalog/commits/heads%2Fmain", null, "application/vnd.github.sha"],
       ["https://raw.github.test/ys-fixtures/catalog/0123456789abcdef0123456789abcdef01234567/apps/ys-fixtures/private-app.yaml", null, "text/plain"],
       [`https://raw.github.test/ys-fixtures/private-app/${COMMIT}/compose.yaml`, null, "text/plain"],
       [`https://api.github.test/repos/ys-fixtures/private-app/commits/${COMMIT}`, null, "application/vnd.github.sha"],

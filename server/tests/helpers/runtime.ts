@@ -170,7 +170,7 @@ export function fakeGithub(files: Record<string, string>, options: FakeGithubOpt
         if (parts.length === 4 && url.searchParams.get("per_page") === "1")
           return commits.size ? Response.json([{ sha: COMMIT }]) : Response.json({ message: "Not Found" }, { status: 404 });
         const ref = parts.slice(4).join("/");
-        if (commits.size && (ref === "main" || ref === "feature/x")) return new Response(COMMIT);
+        if (commits.size && ["main", "HEAD", "feature/x", "heads/main", "heads/feature/x"].includes(ref)) return new Response(COMMIT);
         if (commits.has(ref) || (commits.size && ref === COMMIT)) return new Response(ref);
         return new Response("", { status: commits.size ? 422 : 404 });
       }

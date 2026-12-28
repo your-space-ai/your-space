@@ -940,7 +940,7 @@ running from their stored file; `install-app --files-stdin`, which journey 011's
 `app install-local` used, left with 011's creator features. See [Alpha scope](#alpha-scope) and
 [Creator workflow deferred](#creator-workflow-deferred).)
 
-**Decision update (2026-12-02):** [Journey 019](https://github.com/your-space-ai/your-space/blob/main/specs/019-app-updates/spec.md) specifies the owner-triggered update of an installed app, and its build has not started. The owner accepted the journey's eight decisions on 2026-12-03, each as recommended, so the four points below are accepted. The third point changes the statement that every update backs up the app's data, because the owner can skip the copy for one update.
+**Decision update (2026-12-02):** [Journey 019](https://github.com/your-space-ai/your-space/blob/main/specs/019-app-updates/spec.md) specifies the owner-triggered update of an installed app. The check and review are the first build slice. The owner accepted the journey's eight decisions on 2026-12-03, each as recommended, so the four points below are accepted. The third point changes the statement that every update backs up the app's data, because the owner can skip the copy for one update.
 
 - An update is a newer commit of the kit file at the place the app was installed from. A moved image tag under an unchanged kit is not an update, and an update never moves an app to another kit.
 - Your Space checks for an update only when the owner opens the app's page or asks, never on a timer. The GitHub connection of journey 015 is used for these checks and for applying an update.
