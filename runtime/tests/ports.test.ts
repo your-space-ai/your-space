@@ -87,7 +87,7 @@ describe("a published app's Caddy", () => {
     ImageID: image,
   });
 
-  it("is current while it runs Your Space's own Caddy's image, and lets only Your Space's origin frame the app if any", () => {
+  it("is current when its image matches and any frame-origin label matches Your Space's origin", () => {
     expect(proxyOutdated(running(IMAGE), caddy)).toBe(false);
     expect(proxyOutdated(running(IMAGE, "https://space.example.com"), caddy)).toBe(false);
     // One that frames nothing doesn't depend on the origin.

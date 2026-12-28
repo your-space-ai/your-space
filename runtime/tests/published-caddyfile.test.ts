@@ -106,29 +106,52 @@ const APPS: Record<string, Headers> = {
   ],
 };
 
+/** The app's own origin in these tests, which is what 'self' means in a policy on the app's pages. */
+const APP = "https://app.example.com";
+/**
+ * Whether a browser shows a page of the app under the pages at these origins. Every frame-ancestors
+ * directive must allow every ancestor, and a response without one allows any.
+ */
+const shows = (headers: Headers, above: string[]) =>
+  ancestors(headers).every((directive) => {
+    const sources = directive.split(/\s+/).slice(1);
+    return above.every((origin) => sources.includes(origin) || (origin === APP && sources.includes("'self'")));
+  });
+
 describe("a published app shown inside Your Space", () => {
   for (const [app, headers] of Object.entries(APPS)) {
-    it(`lets only Your Space's origin frame an app that ${app}`, () => {
+    it(`lets only Your Space's origin and the app's own pages frame an app that ${app}`, () => {
       const answer = respond(headers, "frame_on");
       expect(all(answer, "X-Frame-Options")).toEqual([]);
       const found = ancestors(answer);
       expect(found.length).toBeGreaterThan(0);
-      // Every policy the browser enforces names only Your Space's origin: not 'self', not *.
-      for (const directive of found) expect(directive).toBe(`frame-ancestors ${ORIGIN}`);
+      // Every policy the browser enforces names only the app's own origin and Your Space's: not *.
+      for (const directive of found) expect(directive).toBe(`frame-ancestors 'self' ${ORIGIN}`);
+    });
+
+    it(`shows a page that an app that ${app} frames itself, in the pane and in its own tab, and nowhere else`, () => {
+      const answer = respond(headers, "frame_on");
+      expect(shows(answer, [ORIGIN])).toBe(true);
+      // The app's page in the pane frames another page of the app, whose ancestors are both.
+      expect(shows(answer, [APP, ORIGIN])).toBe(true);
+      expect(shows(answer, [APP])).toBe(true);
+      // Another site refuses the app wherever it is among the ancestors.
+      const other = "https://other.example.net";
+      for (const above of [[other], [APP, other], [other, ORIGIN], [APP, ORIGIN, other]]) expect(shows(answer, above), above.join(" in ")).toBe(false);
     });
   }
 
   it("keeps the rest of the app's policy, its cookies and its other headers", () => {
     const answer = respond(APPS["refuses with frame-ancestors 'none'"]!, "frame_on");
-    expect(all(answer, "Content-Security-Policy")).toEqual([`default-src 'self'; frame-ancestors ${ORIGIN}; img-src *`, `frame-ancestors ${ORIGIN}`]);
+    expect(all(answer, "Content-Security-Policy")).toEqual([`default-src 'self'; frame-ancestors 'self' ${ORIGIN}; img-src *`, `frame-ancestors 'self' ${ORIGIN}`]);
     expect(all(answer, "Set-Cookie")).toEqual(["sid=abc; Path=/; HttpOnly; SameSite=Lax"]);
     expect(respond(APPS["has a policy without frame-ancestors"]!, "frame_on")).toEqual([
       ["Content-Security-Policy", "default-src 'self'; img-src *"],
-      ["Content-Security-Policy", `frame-ancestors ${ORIGIN}`],
+      ["Content-Security-Policy", `frame-ancestors 'self' ${ORIGIN}`],
     ]);
     expect(respond(APPS["says nothing"]!, "frame_on")).toEqual([
       ["Content-Type", "text/html"],
-      ["Content-Security-Policy", `frame-ancestors ${ORIGIN}`],
+      ["Content-Security-Policy", `frame-ancestors 'self' ${ORIGIN}`],
     ]);
   });
 
@@ -205,6 +228,10 @@ describe("Your Space's own pages", () => {
 
   it("are the only answers that carry it: an app's keep the apps' rule", () => {
     const apps = [...nested(builtIn, "(apps) {"), ...directives(published)];
-    expect(apps.filter((l) => /'self'|SAMEORIGIN|^header\b/.test(l))).toEqual([]);
+    expect(apps.filter((l) => /SAMEORIGIN|^header\b/.test(l))).toEqual([]);
+    // In the apps' rule 'self' is the app's own origin, and Your Space's origin always follows it.
+    const self = apps.filter((l) => l.includes("'self'"));
+    expect(self).toHaveLength(4);
+    for (const line of self) expect(line).toMatch(/"frame-ancestors 'self' \{\$YS_ORIGIN\}"$/);
   });
 });

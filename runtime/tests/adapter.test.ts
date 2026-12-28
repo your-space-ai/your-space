@@ -155,16 +155,17 @@ describe("publishing the interface on a port", () => {
     // Without `frame`, the app's own framing rules stand.
     expect(proxy.environment).toEqual({ YS_UPSTREAM: "ys-sure-ui:3000", YS_FRAME: "off", XDG_DATA_HOME: "/tmp/data", XDG_CONFIG_HOME: "/tmp/config" });
     expect((proxy.labels as Record<string, string>)["ai.your-space.frame-origin"]).toBeUndefined();
+    expect(published.adaptations.find((a) => a.service === "ys-publish")!.detail).toBe("Added Your Space's Caddy, which publishes the app's interface on 127.0.0.1:3000.");
   });
 
-  it("lets only Your Space's origin frame an app the owner shows inside Your Space, and labels the Caddy with it", () => {
+  it("configures Caddy with Your Space's origin and reports that the app can frame its own pages", () => {
     const framed = adapt({ ...spec, publish: { port: 3000, bind: "127.0.0.1", frame: true } }, sure, [], caddy);
     const proxy = (framed.adapted!.services as Record<string, Service>)["ys-publish"]!;
     expect(proxy.environment).toEqual({ YS_UPSTREAM: "ys-sure-ui:3000", YS_FRAME: "on", YS_ORIGIN: "https://space.example.com", XDG_DATA_HOME: "/tmp/data", XDG_CONFIG_HOME: "/tmp/config" });
     expect((proxy.labels as Record<string, string>)["ai.your-space.frame-origin"]).toBe("https://space.example.com");
     // Not the app's outbound proxy: it only answers on the machine's port.
     expect(proxy.environment.HTTP_PROXY).toBeUndefined();
-    expect(framed.adaptations.find((a) => a.service === "ys-publish")!.detail).toBe("Added Your Space's Caddy, which publishes the app's interface on 127.0.0.1:3000 and lets only Your Space frame it.");
+    expect(framed.adaptations.find((a) => a.service === "ys-publish")!.detail).toBe("Added Your Space's Caddy, which publishes the app's interface on 127.0.0.1:3000. Your Space can show the app in its pane, and the app can frame its own pages.");
     // An app not shown inside Your Space needs no origin.
     expect(adapt({ ...spec, publish: { port: 3000, bind: "127.0.0.1", frame: false } }, sure, [], { image: caddy.image }).refusals).toEqual([]);
   });

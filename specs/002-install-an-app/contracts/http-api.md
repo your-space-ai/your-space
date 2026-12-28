@@ -51,7 +51,7 @@ settings a kit derives with `app_origin` and `app_host` take the link's values w
 starts, and the app's `origin` in `GET /api/apps` and `GET /api/apps/{name}` is the link; otherwise it
 is the app's built-in address, `<app>.<Your Space's address>`. The gate, `/open` and the handoff
 always use the built-in address. `inPane`, which the server only reports, says whether Your Space
-shows the app at its link in its pane, where the app's Caddy lets only Your Space's origin frame it:
+shows the app at its link in its pane, where the app's Caddy lets only Your Space's origin and the app's own pages frame it:
 the app has a link, its kit lets it run in a pane, and the link isn't plain HTTP inside an HTTPS Your
 Space (one on this machine, like `http://127.0.0.1:8081`, is fine). The server sends the same answer to
 the runtime manager, so the Caddy replaces the app's framing rules exactly when the pane frames the

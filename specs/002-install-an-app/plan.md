@@ -156,8 +156,8 @@ corrected.
    auth secret and names the app and the session; the gate checks that the session still exists, so
    signing out of Your Space closes every app.
 4. Caddy removes the pass from the `Cookie` header before the app sees it, removes `Domain=` from
-   the app's `Set-Cookie` headers, removes `X-Frame-Options`, and sets `frame-ancestors` to Your
-   Space's origin in the app's CSP (adding one if the app sends none).
+   the app's `Set-Cookie` headers, removes `X-Frame-Options`, and sets `frame-ancestors` to `'self'`
+   and Your Space's origin in the app's CSP (adding one if the app sends none).
 
 Someone not signed in is sent to Your Space's sign-in at step 2.
 
@@ -204,7 +204,7 @@ included, unless the pane shows the app at its link (`inPane`: `frame` on, a lin
 pane, and a link that isn't plain HTTP inside an HTTPS Your Space, by one function of the server's):
 then `YS_FRAME=on` and `YS_ORIGIN`, the origin Your Space's own Caddy container has, make it
 import the framing rule Your Space's own Caddy applies at an app's built-in address (remove
-`X-Frame-Options`; `frame-ancestors` names only that origin), and nothing else changes. It trusts
+`X-Frame-Options`; `frame-ancestors` names only `'self'` and that origin), and nothing else changes. It trusts
 forwarded headers only from loopback, private and Tailscale addresses (`127.0.0.0/8`, `::1`,
 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `100.64.0.0/10`), and sets them itself
 for anyone else. The app's services stay on the sealed

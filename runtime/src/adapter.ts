@@ -21,8 +21,8 @@ export interface AppSpec {
   limits?: Record<string, { memory?: number; cpus?: number }>;
   egress?: string[];
   /**
-   * Publishes the interface on a port of this machine, for the owner's own network setup. With
-   * `frame`, the app's Caddy lets only Your Space's origin frame it, so Your Space shows it in its pane.
+   * Your Space publishes the interface on a port of this machine for the owner's proxy or tunnel.
+   * With `frame` enabled, Caddy allows Your Space and the app's own pages to frame the app.
    */
   publish?: { port: number; bind: string; frame?: boolean } | null;
   /**
@@ -611,11 +611,9 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     egress: { driver: "bridge", labels },
   };
   if (spec.publish && spec.interface && caddy) {
-    // The app's own services stay on the sealed network, where Docker publishes no port. A Caddy of
-    // Your Space's, from its own image (deploy/published.caddyfile), joins that network and one of its
-    // own, listens on the machine's port, and passes every request to the interface, so the owner's
-    // proxy or tunnel reaches the app there. It passes the app's responses on unchanged, except that
-    // when the owner shows the app in Your Space it lets only Your Space's origin frame it.
+    // The app's services stay on the sealed network. Caddy joins both networks so the owner's proxy
+    // or tunnel can reach the interface. When the pane shows the published link, Caddy replaces the
+    // app's framing headers with a policy that names 'self' and Your Space's origin.
     const frame = spec.publish.frame === true;
     outServices[PUBLISH_SERVICE] = {
       image: caddy.image,
@@ -645,7 +643,7 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     adaptations.push({
       service: PUBLISH_SERVICE,
       kind: "added",
-      detail: `Added Your Space's Caddy, which publishes the app's interface on ${spec.publish.bind}:${spec.publish.port}${frame ? " and lets only Your Space frame it" : ""}.`,
+      detail: `Added Your Space's Caddy, which publishes the app's interface on ${spec.publish.bind}:${spec.publish.port}.${frame ? " Your Space can show the app in its pane, and the app can frame its own pages." : ""}`,
     });
   }
 
