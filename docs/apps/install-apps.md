@@ -264,8 +264,9 @@ address to. Choose it when installing the app, or later on the app's page, under
 
 Your Space shows an app with a link inside its pane wherever it can. Many apps refuse to be shown
 inside another site's page, to protect you from a site that shows the app invisibly and tricks you
-into clicking in it. The app's Caddy replaces that rule with one that lets only Your Space show the
-app; every other site is still refused. Your Space opens the app at its link in its own tab instead
+into clicking in it. When Your Space shows the published link in its pane, the app's Caddy allows
+Your Space to frame the app and allows the app to frame its own pages. The browser checks every
+enclosing page against that rule. Your Space opens the app at its link in its own tab instead
 when its kit says it can't run in a pane, or for a plain-HTTP link while you reach Your Space over
 HTTPS (browsers don't show one inside the other, apart from a link on this machine). The app's
 cookies are its own, so if your link is on another site than Your Space's, a browser that blocks

@@ -1134,7 +1134,7 @@ secret and naming the app and the session. The gate checks that the session stil
 signing out of Your Space closes every app. Caddy removes the pass from requests to the app (Your
 Space's own cookies are host-only, so browsers don't send them to an app's host), removes any
 `Domain` attribute from cookies the app sets, and replaces the app's framing headers so only Your
-Space, and since 2026-12-07 the app itself, can frame it, then proxies to the upstream the gate names on the app's network. It changes
+Space can frame it, then proxies to the upstream the gate names on the app's network. It changes
 nothing else: an app's own cookies and sign-in are left alone.
 Rewriting apps' cookies to `SameSite=None; Partitioned` was tested and rejected, because it splits
 the pane's session from the app's own tab and weakens the app's CSRF protection. Caddy's built-ins
@@ -1271,9 +1271,9 @@ framed; some send `X-Frame-Options: DENY`. Each published app therefore has a se
   rule Your Space's own Caddy applies at an app's built-in address: it removes `X-Frame-Options`, and sets the `frame-ancestors` of the app's
   `Content-Security-Policy`, or of a policy of its own when the app sends none, to Your Space's
   origin alone, as Your Space's Caddy has it (`YS_ORIGIN`). Not `'self'`, and not `*`: no other
-  site, and not the app itself, can frame it (superseded 2026-12-07: the rule also names `'self'`,
-  so the app can frame its own pages, as below). Everything else passes through unchanged: the rest of
-  the app's policy, its cookies, its other headers and its bodies.
+  site, and not the app itself, can frame it. The 2026-12-07 proposal below would allow the app to
+  frame its own pages. Caddy passes through the rest of the app's policy, its cookies, its other
+  headers and its bodies.
 - Off, `ys-publish` passes the app's responses on untouched, and the pane offers the app at its link,
   in its own tab, as before. So it does for an app without a link, which the pane shows at its
   built-in address, and for one whose kit says it can't run in a pane.
@@ -1297,37 +1297,30 @@ framed; some send `X-Frame-Options: DENY`. Each published app therefore has a se
 Rationale: this is the trade-off the 2026-11-14 decision already makes for every app at its built-in
 address, now made per published app and in the owner's hands. An app's protection against being
 framed guards against clickjacking: another site showing the app invisibly and steering the owner's
-clicks. Only Your Space's origin can frame the app (2026-12-07: and the app's own pages), so the risk left is a compromised Your Space page,
+clicks. Only Your Space's origin can frame the app, so the risk left is a compromised Your Space page,
 which can already control the app through the owner's session. An app the owner doesn't want shown
 inside Your Space keeps its own rules with the setting off. This supersedes, for published apps, the
 2026-11-19 and earlier 2026-11-20 statements that a published app opens at its link in its own tab.
 
-**Decision update (2026-12-07):** An app can frame its own pages. The framing rule sets
-`frame-ancestors` to `'self'` and Your Space's origin, where it named Your Space's origin alone. The
-rule applies as before: to every app at its built-in address, and in a published app's `ys-publish`
-while the pane shows the app at its link. A published app the pane doesn't show at its link keeps
-its own framing headers. A browser checks every page above a framed page against `frame-ancestors`,
-so the rule without `'self'` refused a page of the app that another page of the same app framed,
-inside the pane and in the app's own tab alike. An app that loads parts of itself in frames of its
-own address, such as its plugins, didn't work in any browser. This supersedes "not the app itself"
-in the 2026-11-20 entry above.
+**Proposed update (2026-12-07, owner decision pending).** The proposal would supersede “not the
+app itself” in the 2026-11-20 decision by adding `'self'` alongside Your Space's origin in
+`frame-ancestors`, without a kit setting. The rule would apply at every app's built-in address and
+at a published link when Your Space shows the link in its pane. At other published links, Caddy
+passes through the app's own framing headers.
 
-Rationale: `'self'` is the origin of the framed page as the browser has it, so it is right at a
-built-in address, a link, a proxy or a tunnel without a setting. It names no other host, and because
-every ancestor must match, a page of the app that another site frames still refuses to show a page
-of the app inside it. An app under the rule now has what `X-Frame-Options: SAMEORIGIN` gives, the
-common default of web frameworks, and Your Space besides, with one accepted difference. For an app
-at an `http` address, a browser also matches `'self'` against the same host over `https` on its
-default port, which is another origin. That page is on the app's own host, which the owner runs, and
-a browser refuses an `http` frame inside an `https` page except on this machine's own addresses.
-Pages of one origin can already read and script each other, so a frame between them gives the app
-nothing it didn't have, and that includes a frame of its own sign-in page. The one change for an
-app that refuses every frame, with `X-Frame-Options: DENY` or `frame-ancestors 'none'`, is that its
-own pages can now frame each other; Your Space already replaced that refusal to show the app in its
-pane. An app that serves pages it doesn't trust from its own origin, such as uploaded HTML, could
-already script the app from them. Where such an app keeps those pages from scripting it with a
-sandbox, a browser may still count them as the app's own, and they can then frame the app, which a
-refusal of every frame prevented. Your Space's own pages keep `frame-ancestors 'self'` alone.
+The browser checks every ancestor of a framed page. A plugin loaded in a frame inside an app pane
+has two ancestors, the app page and Your Space. The current decision allows only Your Space, so
+the browser blocks the plugin. Adding `'self'` would allow the app to frame its own pages at the
+address the browser sees, including through a proxy or tunnel. The browser would still block a
+chain containing an ancestor that matches neither source.
+
+The owner decision includes two tradeoffs. For an app served over HTTP on its default port,
+`'self'` can also match the same host over HTTPS on its default port. That is a different origin
+from the app's, and mixed-content rules can further restrict loading the HTTP frame. Also, the app
+could frame its own sign-in page even if it sent `X-Frame-Options: DENY` or `frame-ancestors 'none'`.
+Pages on the same origin can normally script each other already. A sandbox can prevent scripting,
+yet content that the browser still treats as the app's origin could frame the app under this rule.
+Your Space's own pages keep their separate `frame-ancestors 'self'` policy.
 
 Embedding and routing are separate decisions from how an app interprets authenticated identity and roles.
 Frontend controls may reflect granted access, but hiding a control is not authorization enforcement.
@@ -1650,7 +1643,7 @@ app roles. The [spec map](https://github.com/your-space-ai/your-space/blob/main/
 | Member and agent removal | Removal revokes the member's and their agents' access, disables their agents, and keeps former members and deleted agents traceable in past activity. Removal flow, retained record contents, and re-invitation need definition in the members specification. |
 | Member password recovery | A recovery code at signup, with an owner-issued temporary password as the fallback, is selected. Code count and replacement, and temporary-password lifetime, need definition in the members specification. Optional owner-configured email resets are post-open-source. |
 | Public launch scope | The [personal dashboard decision](#personal-dashboard-release-boundary) sets the scope. The [packaged release guide](../maintainers/releasing.md) lists the evidence required. |
-| App UI execution | Apps open in panes, side by side on larger screens: cross-origin iframes in the web client and PWA, native views in the desktop app. Each app is at `<app>.<Your Space's address>` behind Caddy's `forward_auth` gate, with no port fallback; Caddy replaces framing headers, and apps keep their own sign-in (2026-11-14). The platform session is a `__Host-` cookie over HTTPS and host-only on the plain-HTTP local setup, where WebKit opens apps in their own tab. An app can also be published on a port of this machine for the owner's own proxy or tunnel, and is then reached at the owner's link, outside the gate (2026-11-19); Your Space shows it there in its pane, where the app's own Caddy lets only Your Space frame it, unless the owner turns that off for the app (2026-11-20). On Tailscale the owner creates one Tailscale Service per published app. Shell-to-app messages remain open; Safari on macOS is still to check. |
+| App UI execution | Apps open in panes, side by side on larger screens: cross-origin iframes in the web client and PWA, native views in the desktop app. Each app is at `<app>.<Your Space's address>` behind Caddy's `forward_auth` gate, with no port fallback; Caddy replaces framing headers, and apps keep their own sign-in (2026-11-14). The platform session is a `__Host-` cookie over HTTPS and host-only on the plain-HTTP local setup, where WebKit opens apps in their own tab. An app can also be published on a port of this machine for the owner's own proxy or tunnel, and is then reached at the owner's link, outside the gate (2026-11-19). When the pane shows the published link, the app's Caddy applies the framing rule from 2026-11-20. The 2026-12-07 proposal to also allow the app's own pages to frame it awaits the owner's decision. On Tailscale the owner creates one Tailscale Service per published app. Shell-to-app messages remain open; Safari on macOS is still to check. |
 | Project license | AGPL-3.0-only for the platform and MIT for future SDKs, with outside contributions under the DCO. The quiet source preview (2026-11-21) and packaged prereleases, starting with the alpha (2026-11-23), ship without counsel review. Trademark filing, the policy for forks, and counsel review before a later release remain open. |
 | Telemetry | None. Update checks to GitHub, which the owner can turn off, are the only automatic outbound requests planned apart from the built-in proxy's certificate requests for an owner-configured domain, which are part of HTTPS setup (2026-11-03); the Mac app's is the only update check so far (2026-11-23). A knowledge base the owner connects to a remote folder syncs with it about once a minute, an action the owner started, not reporting (2026-11-25). Future reporting must be opt-in; opt-out is prohibited. |
 | External apps | Apps can be managed or hosted elsewhere. An app someone already runs is added through a connector that connects out to Your Space and plugs into the app endpoint (2026-11-14). The connector, and whether such an app must also verify Your Space identity, need definition in a later specification. |
