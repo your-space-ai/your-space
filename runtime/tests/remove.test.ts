@@ -1,7 +1,7 @@
 // Removing an app (FR-023) against a fake engine: the proxy's reconnection never keeps the app's network
 // alive, and the app's anonymous volumes go with it while its named volumes stay.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { anonymousVolumes, connectProxyToAll, down } from "../src/apps.ts";
+import { anonymousVolumes, connectProxyToAll, deleteVolumes, down } from "../src/apps.ts";
 import * as engineModule from "../src/engine.ts";
 import type { CliResult, ContainerSummary } from "../src/engine.ts";
 
@@ -160,4 +160,18 @@ describe("removing an app's volumes", () => {
     expect(anonymousVolumes([mounts({ Type: "volume", Name: ANON }, { Type: "volume", Name: "ys-tasks_pgdata" }), mounts({ Type: "volume", Name: ANON })], anonymous)).toEqual([ANON]);
     expect(anonymousVolumes([mounts({ Type: "bind", Name: OTHER_ANON }, { Type: "tmpfs" }), { ...mounts(), Mounts: undefined }], anonymous)).toEqual([]);
   });
+});
+
+it("keeps every named volume when another container holds the second one", async () => {
+  vi.mocked(engineModule.listContainers).mockResolvedValue([]);
+  vi.mocked(engineModule.engineJson).mockImplementation(async (_method, path) => {
+    const { pathname, searchParams } = new URL(path, "http://engine");
+    if (pathname === "/volumes") return { Volumes: [{ Name: "ys-tasks_data" }, { Name: "ys-tasks_repos" }] } as never;
+    expect(pathname).toBe("/containers/json");
+    expect(searchParams.get("all")).toBe("1");
+    expect(JSON.parse(searchParams.get("filters")!)).toEqual({ volume: ["ys-tasks_data", "ys-tasks_repos"] });
+    return [{ Id: "retained-reader", State: "exited" }] as never;
+  });
+  await expect(deleteVolumes("ys-tasks")).rejects.toThrow("still uses");
+  expect(events).toEqual([]);
 });

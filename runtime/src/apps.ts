@@ -675,9 +675,16 @@ async function appVolumes(project: string): Promise<string[]> {
 export async function deleteVolumes(project: string): Promise<void> {
   const running = await listContainers([INSTALLATION_LABEL, `com.docker.compose.project=${project}`]);
   if (running.length > 0) throw new EngineError("The app still has containers; remove it first.", 409);
-  for (const name of await appVolumes(project)) {
+  const names = await appVolumes(project);
+  if (names.length) {
+    // A stopped or unrelated container can still hold a volume after the app itself was removed.
+    const filters = encodeURIComponent(JSON.stringify({ volume: names }));
+    const holders = await engineJson<ContainerSummary[]>("GET", `/containers/json?all=1&filters=${filters}`);
+    if (holders.length) throw new EngineError("A container still uses one of the app's volumes. The data was kept.", 409);
+  }
+  for (const name of names) {
     const answer = await engine("DELETE", `/volumes/${encodeURIComponent(name)}`);
-    if (answer.status >= 400 && answer.status !== 404) throw new EngineError(`Deleting ${name} failed: ${answer.body.trim()}`);
+    if (answer.status >= 400 && answer.status !== 404) throw new EngineError("The engine could not finish deleting the app’s volumes. Review its kept data before retrying.");
   }
 }
 

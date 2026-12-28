@@ -182,6 +182,8 @@ export const app = pgTable(
       .references(() => actor.id, { onDelete: "restrict" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Each removal gives kept-data confirmations a new identity, even when the installation ID stays the same. */
+    removalId: uuid("removal_id"),
     removedAt: timestamp("removed_at", { withTimezone: true }),
   },
   (t) => [

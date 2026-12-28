@@ -3,7 +3,7 @@
 // app spec sent to the runtime manager.
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -156,10 +156,15 @@ interface Preview {
   /** The port publishing uses unless the owner chooses another. */
   publishPort: number | null;
   pane: boolean;
-  retained: boolean;
+  retained: { id: string; removalId: string | null } | null;
 }
 
 export type AppRow = typeof app.$inferSelect;
+
+function removalIdentity(row: AppRow): string {
+  // An app removed before removal IDs shipped keeps its installation ID for this first confirmation.
+  return row.removalId ?? row.id;
+}
 
 /** `sure.space.localhost` for Your Space at `space.localhost`, with the same scheme and port. */
 export function appAddress(publicUrl: string, name: string): { origin: string; host: string } {
@@ -590,7 +595,7 @@ export class AppsService {
       interface: kit.interface ?? null,
       publishPort: defaultPort(check.services, kit.interface ?? null),
       pane: kit.pane ?? true,
-      retained: Boolean(existing),
+      retained: existing ? { id: existing.id, removalId: existing.removalId } : null,
     };
     this.previews.set(preview.id, preview);
     return this.reviewOf(preview);
@@ -656,7 +661,7 @@ export class AppsService {
       interface: p.interface,
       publishPort: p.publishPort,
       pane: p.pane,
-      retained: p.retained,
+      retained: Boolean(p.retained),
       warning:
         "Installing an app trusts it with everything you put into it. Your Space keeps it away from your other apps, Your Space's own data and this machine, and lets it reach only the internet hosts you approve.",
     };
@@ -735,10 +740,14 @@ export class AppsService {
         installedBy: actorId,
         updatedAt: new Date(),
         removedAt: null,
+        removalId: null,
       };
       let id: string;
       if (p.retained) {
-        const updated = await tx.update(app).set(values).where(and(eq(app.name, p.name), eq(app.state, "removed"))).returning({ id: app.id });
+        const removal = p.retained.removalId ? eq(app.removalId, p.retained.removalId) : isNull(app.removalId);
+        const updated = await tx.update(app).set(values)
+          .where(and(eq(app.id, p.retained.id), eq(app.state, "removed"), removal))
+          .returning({ id: app.id });
         if (!updated[0]) throw new AppError(409, "conflict", "The app changed while you were reviewing it. Paste the kit's link again.");
         id = updated[0].id;
         await tx.delete(appSetting).where(eq(appSetting.appId, id));
@@ -864,7 +873,7 @@ export class AppsService {
       if (kind === "remove") {
         await this.step(jobId, "Stopping and removing the app's containers. Its data is kept.");
         await this.runtime.down(`ys-${row.name}`);
-        await this.db.update(app).set({ state: "removed", desired: "removed", stateReason: null, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
+        await this.db.update(app).set({ state: "removed", desired: "removed", stateReason: null, removalId: jobId, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
         const spec = await this.specFor(row);
@@ -1080,7 +1089,7 @@ export class AppsService {
           framing: framing.get(r.name) ?? null,
           pendingRequests: counts.get(r.id) ?? 0,
         })),
-      retained: rows.filter((r) => r.state === "removed").map((r) => ({ name: r.name, title: r.title, repo: r.repo, removedAt: r.removedAt })),
+      retained: rows.filter((r) => r.state === "removed").map((r) => ({ name: r.name, title: r.title, repo: r.repo, removal: removalIdentity(r), removedAt: r.removedAt })),
     };
   }
 
@@ -1152,6 +1161,7 @@ export class AppsService {
       job: job ? { id: job.id, kind: job.kind, state: job.state, steps: job.steps, error: job.error } : null,
       installedAt: row.createdAt,
       removedAt: row.removedAt,
+      removal: row.state === "removed" ? removalIdentity(row) : null,
     };
   }
 
@@ -1344,18 +1354,23 @@ export class AppsService {
     return this.queue(row.id, "remove");
   }
 
-  async deleteData(name: string, confirm: string, actorId: string): Promise<void> {
-    const row = await this.rowByName(name);
-    if (row.state !== "removed") throw new AppError(409, "not_removed", "Remove the app before deleting its data.");
+  async deleteData(name: string, confirm: string, actorId: string, removal: unknown): Promise<void> {
     if (confirm !== name) throw new AppError(400, "confirm", `Type ${name} to confirm.`);
-    try {
-      await this.runtime.deleteVolumes(`ys-${name}`);
-    } catch (error) {
-      if (error instanceof RuntimeError) throw new AppError(503, error.code, error.message);
-      throw error;
-    }
-    await this.event("app.data_deleted", actorId, row.id);
-    await this.db.delete(app).where(eq(app.id, row.id));
+    await this.db.transaction(async (tx) => {
+      // Reinstall takes the same row lock when it reuses kept data, including from the operator command.
+      const [row] = await tx.select().from(app).where(eq(app.name, name)).for("update");
+      if (!row) throw new AppError(404, "not_found", "There is no app with that name.");
+      if (row.state !== "removed") throw new AppError(409, "not_removed", "Remove the app before deleting its data.");
+      if (removal !== removalIdentity(row)) throw new AppError(409, "stale_removal", "Review the current kept data before confirming deletion.");
+      try {
+        await this.runtime.deleteVolumes(`ys-${name}`);
+      } catch (error) {
+        if (error instanceof RuntimeError) throw new AppError(error.status === 409 ? 409 : 503, error.code, error.message);
+        throw error;
+      }
+      await recordEvent(tx, "app.data_deleted", actorId, null, row.id);
+      await tx.delete(app).where(eq(app.id, row.id));
+    });
   }
 
   async isInstalled(name: string): Promise<boolean> {

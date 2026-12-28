@@ -1,6 +1,6 @@
 // Journey 002 on the server: installing, managing and reaching apps, with a fake runtime and a
 // stand-in for GitHub. The runtime manager's own rules are tested in runtime/tests.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createGate, Handoffs, readCookie, safeReturn, signPass, verifyPass } from "../src/apps/gate.ts";
 import { fetchSource, parseLink, SourceError } from "../src/apps/github.ts";
@@ -589,6 +589,8 @@ describe("apps API", () => {
     expect((await post("/api/apps/whoami/remove", {})).status).toBe(202);
     await settled();
     expect(runtime.calls.at(-1)).toEqual({ method: "down", project: "ys-whoami" });
+    // An app kept across the upgrade has no removal job ID on its row yet.
+    await t.db.update(app).set({ removalId: null }).where(eq(app.name, "whoami"));
     let list = await (await api("/api/apps")).json() as any;
     expect(list.apps).toEqual([]);
     expect(list.retained).toEqual([expect.objectContaining({ name: "whoami" })]);
@@ -598,6 +600,8 @@ describe("apps API", () => {
     const review = await (await post("/api/kits/preview", { kitUrl: LINK })).json() as any;
     expect(review.retained).toBe(true);
     expect((await post("/api/apps", { previewId: review.previewId })).status).toBe(409);
+    const staleReview = await (await post("/api/kits/preview", { kitUrl: LINK })).json() as { previewId: string };
+    const firstRemoval = list.retained[0].removal;
     const reused = await post("/api/apps", { previewId: review.previewId, reuseData: true });
     expect(reused.status).toBe(202);
     await settled();
@@ -607,7 +611,20 @@ describe("apps API", () => {
     await post("/api/apps/whoami/remove", {});
     await settled();
     expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "nope" }) })).status).toBe(400);
-    expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami" }) })).status).toBe(204);
+    expect((await post("/api/apps", { previewId: staleReview.previewId, reuseData: true })).status).toBe(409);
+    expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami", removal: firstRemoval }) })).status).toBe(409);
+    const { removal } = await (await api("/api/apps/whoami")).json() as { removal: string };
+    const removeVolumes = runtime.deleteVolumes.bind(runtime);
+    const deleting = vi.spyOn(runtime, "deleteVolumes").mockImplementationOnce(async (project) => {
+      // Reuse from a separate connection must wait while the runtime erases this installation.
+      await expect(t.pool.query("select id from app where name = 'whoami' for update nowait")).rejects.toMatchObject({ code: "55P03" });
+      await removeVolumes(project);
+    });
+    try {
+      expect((await api("/api/apps/whoami/data", { method: "DELETE", body: JSON.stringify({ confirm: "whoami", removal }) })).status).toBe(204);
+    } finally {
+      deleting.mockRestore();
+    }
     expect(runtime.calls.at(-1)).toEqual({ method: "deleteVolumes", project: "ys-whoami" });
     list = await (await api("/api/apps")).json() as any;
     expect(list.retained).toEqual([]);
@@ -659,7 +676,8 @@ describe("apps API", () => {
       expect(runtime.calls.filter((c) => c.method === "apply").at(-1)!.spec!.compose).toBe(WHOAMI);
       await post(`/api/apps/${name}/remove`, {});
       await settled();
-      await api(`/api/apps/${name}/data`, { method: "DELETE", body: JSON.stringify({ confirm: name }) });
+      const { removal } = await (await api(`/api/apps/${name}`)).json() as { removal: string };
+      expect((await api(`/api/apps/${name}/data`, { method: "DELETE", body: JSON.stringify({ confirm: name, removal }) })).status).toBe(204);
     }
   });
 

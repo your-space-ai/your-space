@@ -76,7 +76,7 @@ function AppTable({ list }: { list: AppList }) {
                 <div>
                   <strong>{app.title}</strong> <span className="muted small">from {app.repo || "this machine"}</span>
                 </div>
-                <DeleteData name={app.name} />
+                <DeleteData key={app.removal} name={app.name} removal={app.removal} />
               </li>
             ))}
           </ul>
