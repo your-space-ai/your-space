@@ -25,6 +25,9 @@ Owner's browser ──────► Caddy ─────► web UI and server
                                                       │
                     rclone bisync, one per synced base ─► sync network ─► Drive folder
 
+Browser or Mac system browser ─► Google consent ─► Caddy ─► server callback
+Server ─► Google's token endpoint and Drive account lookup
+
 Owner's local CLI ────► Docker Compose and operator commands
 Agent CLI (005) ──────► edge ─► gateway ─► call the app, with its saved key
 ```

@@ -61,7 +61,7 @@ interface Pending {
   verifier: string;
   sessionId: string;
   actorId: string;
-  clientId: string;
+  clientSecretVersion: string;
   expiresAt: number;
 }
 
@@ -200,7 +200,7 @@ export class GoogleDrive {
     if (!row) throw new AppError(409, "not_set_up", "Save the OAuth client's ID and secret first.");
     const client = this.client(row.clientId, "");
     const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
-    const state = this.signIns.start({ kind: native ? "native" : "web", verifier: codeVerifier, sessionId: who.sessionId, actorId: who.actorId, clientId: row.clientId });
+    const state = this.signIns.start({ kind: native ? "native" : "web", verifier: codeVerifier, sessionId: who.sessionId, actorId: who.actorId, clientSecretVersion: row.clientSecret });
     const url = client.generateAuthUrl({
       // Offline access makes Google give a refresh token, and asking for consent makes it give one again on a later sign-in.
       access_type: "offline",
@@ -230,7 +230,7 @@ export class GoogleDrive {
     const code = typeof query.code === "string" ? query.code : "";
     const row = await this.connection();
     // A client saved or forgotten since the sign-in started makes this the sign-in of a client that is gone.
-    if (!row || !code || row.clientId !== pending.clientId) return "expired";
+    if (!row || !code || row.clientSecret !== pending.clientSecretVersion) return "expired";
     let clientSecret: string;
     try {
       clientSecret = decrypt(this.config.dataKey, row.clientSecret);
@@ -248,8 +248,9 @@ export class GoogleDrive {
       client.setCredentials(tokens);
     } catch (error) {
       // Google's own code names the problem, such as invalid_grant. It holds no secret.
-      const reason = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error;
-      log("warn", "google.sign_in_refused", { reason: typeof reason === "string" ? reason.slice(0, 60) : "unknown" });
+      const response = (error as { response?: { status?: number; data?: { error?: unknown } } }).response;
+      const reason = response?.data?.error;
+      log("warn", "google.sign_in_refused", { status: response?.status, reason: typeof reason === "string" && /^[a-z_]{1,60}$/.test(reason) ? reason : "unknown" });
       return "refused";
     }
     // Reading the account is a second request, to Drive. It fails for other reasons than the sign-in,
@@ -258,7 +259,12 @@ export class GoogleDrive {
     try {
       const tokens = client.credentials;
       const about = await client.request<{ user?: { emailAddress?: string; displayName?: string } }>({ url: `${this.endpoints.about}?fields=user(displayName,emailAddress)` });
-      account = { email: about.data.user?.emailAddress ?? "", name: about.data.user?.displayName ?? null };
+      const email = about.data.user?.emailAddress?.trim();
+      if (!email) {
+        log("warn", "google.account_unread", { status: about.status });
+        return "no_account";
+      }
+      account = { email, name: about.data.user?.displayName ?? null };
       // The token as rclone reads one, which is the JSON of Go's oauth2.Token with an expiry time.
       token = JSON.stringify({
         access_token: tokens.access_token,
@@ -266,8 +272,8 @@ export class GoogleDrive {
         refresh_token: tokens.refresh_token,
         expiry: new Date(tokens.expiry_date ?? Date.now() + 3600_000).toISOString(),
       });
-    } catch {
-      log("warn", "google.account_unread", {});
+    } catch (error) {
+      log("warn", "google.account_unread", { status: (error as { response?: { status?: number } }).response?.status });
       return "no_account";
     }
     // The token is kept only for the client it was signed in with. A client saved or forgotten during
@@ -275,7 +281,7 @@ export class GoogleDrive {
     const saved = await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(googleConnection)
-        .set({ token: encrypt(this.config.dataKey, token), accountEmail: account.email || null, accountName: account.name, connectedAt: new Date(), updatedAt: new Date() })
+        .set({ token: encrypt(this.config.dataKey, token), accountEmail: account.email, accountName: account.name, connectedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(googleConnection.id, row.id), eq(googleConnection.clientId, row.clientId), eq(googleConnection.clientSecret, row.clientSecret)))
         .returning({ id: googleConnection.id });
       if (updated.length === 0) return false;

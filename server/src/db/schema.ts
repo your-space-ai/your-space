@@ -479,4 +479,4 @@ export const googleConnection = pgTable("google_connection", {
     .references(() => actor.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [check("google_connection_single_row", sql`${t.single}`)]);

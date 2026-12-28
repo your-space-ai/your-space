@@ -42,7 +42,8 @@ test("the owner saves a Google client, signs in in a new window and sees the con
   await setPassword(page, owner.url);
   await signIn(page, "sam");
   await expect(page).toHaveURL(/\/$/);
-  await page.goto("/knowledge");
+  await page.goto("/knowledge?google=__proto__");
+  await expect(page).toHaveURL(/\/knowledge$/);
 
   // On a local install the address to register is the loopback address, which Google accepts.
   const google = section(page);
@@ -56,7 +57,7 @@ test("the owner saves a Google client, signs in in a new window and sees the con
 
   // The sign-in opens in a new window, comes back through the loopback address, and ends on Knowledge.
   const [popup] = await Promise.all([page.waitForEvent("popup"), google.getByRole("button", { name: "Sign in with Google" }).click()]);
-  await expect(popup).toHaveURL(/\/knowledge\?google=connected$/, { timeout: 30_000 });
+  await expect(popup).toHaveURL(/\/knowledge$/, { timeout: 30_000 });
   await expect(section(popup).getByRole("status")).toHaveText("Google Drive is connected.");
   const sent = opened.at(-1)!;
   expect(sent.searchParams.get("redirect_uri")).toBe(REDIRECT);
@@ -98,7 +99,8 @@ test("a sign-in started in a browser finishes only in the session that started i
   await stranger.close();
   // The owner's own browser still can.
   await page.goto(back);
-  await expect(page).toHaveURL(/\/knowledge\?google=connected$/);
+  await expect(section(page).getByRole("status")).toHaveText("Google Drive is connected.");
+  await expect(page).toHaveURL(/\/knowledge$/);
 });
 
 test("a sign-in started in the Mac app finishes in a browser with no session, once", async ({ page, browser }) => {

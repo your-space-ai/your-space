@@ -25,7 +25,7 @@ const ACCESS = "ya29.test-access-token";
 let google: Server;
 let endpoints: { auth: string; token: string; about: string };
 /** What the stand-in answers with next, and what it was sent. */
-let grant: { scope: string; refresh: boolean; about?: boolean };
+let grant: { scope: string; refresh: boolean; about?: boolean; omitEmail?: boolean };
 let tokenRequests: URLSearchParams[];
 let t: TestDatabase;
 let server: TestServer;
@@ -52,7 +52,7 @@ beforeEach(async () => {
     if (req.method === "GET" && url.pathname === "/about" && !grant.about) return json(403, { error: { message: "Drive API has not been used in this project." } });
     if (req.method === "GET" && url.pathname === "/about") {
       if (req.headers.authorization !== `Bearer ${ACCESS}`) return json(401, { error: { message: "Unauthorized" } });
-      return json(200, { user: { emailAddress: "sam.rivera@example.com", displayName: "Sam Rivera" } });
+      return json(200, { user: { emailAddress: grant.omitEmail ? undefined : "sam.rivera@example.com", displayName: "Sam Rivera" } });
     }
     res.writeHead(404).end();
   });
@@ -113,6 +113,13 @@ describe("the owner's OAuth client", () => {
     expect(row!.clientSecret).not.toContain(CLIENT_SECRET);
     expect(decrypt(TEST_DATA_KEY, row!.clientSecret)).toBe(CLIENT_SECRET);
     expect(await events("google.client_saved")).toEqual([owner]);
+  });
+
+  it("enforces a single connection even for a direct database write", async () => {
+    await saveClient();
+    await expect(t.db.update(googleConnection).set({ single: false })).rejects.toMatchObject({
+      cause: { code: "23514", constraint: "google_connection_single_row" },
+    });
   });
 
   it("is refused when it isn't a client ID and a secret, from anyone but the owner, and from an app's page", async () => {
@@ -198,6 +205,8 @@ describe("a sign-in started in a browser", () => {
     // Drive not answering for the account is another problem than a refused sign-in, and nothing is saved.
     grant = { scope: DRIVE, refresh: true, about: false };
     const connects = (await events("google.connected")).length;
+    expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=no_account");
+    grant = { scope: DRIVE, refresh: true, about: true, omitEmail: true };
     expect((await api((await start()).back, { redirect: "manual" })).headers.get("location")).toContain("google=no_account");
     expect((await events("google.connected")).length).toBe(connects);
   });
