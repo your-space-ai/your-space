@@ -8,23 +8,23 @@
 
 ## Content Quality
 
-- [x] The owner journeys start from the existing install review and server install command.
-- [x] The repository example explains the value of placing one volume independently.
-- [x] The specification describes visible behavior without prescribing a storage implementation.
+- [x] The owner journeys use the existing install review and operator command.
+- [x] A synthetic Git hosting app demonstrates independent placement and shared read-only access.
+- [x] The specification describes observable results and distinguishes the runtime's checks from the deployment's responsibilities.
 - [x] The required template sections are complete.
 
 ## Requirement Completeness
 
-- [x] The requirements have acceptance scenarios and measurable outcomes.
-- [x] The success criteria can be checked through user actions and observable files, refusals or disclosures.
-- [x] The stories cover default, partial and multiple mappings, including a shared logical volume.
-- [x] The lifecycle rules cover changed declarations, missing directories, recovery and deletion.
-- [x] The scope excludes storage discovery, migration, kit changes and copy tooling.
-- [x] The specification identifies its dependencies and contains no unresolved placeholders.
+- [x] Each story has its own acceptance scenarios and independent test.
+- [x] The requirements cover default behavior, multiple placements, protected paths and caller authority.
+- [x] Fresh claims, retained assignments, substituted directories and interrupted operations have distinct outcomes.
+- [x] Backup, restore, snapshot, skip and rollback coverage matches the corresponding operation at default placement.
+- [x] Removal retains data. Explicit deletion clears verified contents at both placements and preserves surrounding storage.
+- [x] The specification bounds its scope and identifies dependencies without unresolved placeholders.
 
 ## Feature Readiness
 
-- [x] Story 1 and SC-001 cover FR-001 and FR-002. SC-003 and SC-004 cover refusal, authorization and disclosure under FR-002 through FR-004 and FR-007.
-- [x] Story 2, the edge cases and SC-002 and SC-006 cover persistence, deletion, the rollback pause and fresh grants after metadata restore under FR-005 and FR-006.
-- [x] SC-003 and SC-005 distinguish the runtime's bounded path checks and restart guarantee from the deployment's responsibility for mount identity and availability.
-- [x] The roadmap and spec map record unscheduled work. The decision record distinguishes the agreed path choice from the proposed lifecycle rules.
+- [x] Story 1 and SC-001, SC-003 and SC-006 cover eligibility, role boundaries and validation under FR-001 through FR-004 and FR-008.
+- [x] Story 2 and SC-002 through SC-004 cover recovery, retention, reuse and confined deletion under FR-003 through FR-007.
+- [x] Story 3 and SC-005 cover per-volume Keep or Remove, separate authorization, cancellation, rollback and safe retries under FR-007.
+- [x] The decision record distinguishes agreed behavior from the proposed ownership boundary. The roadmap and spec map mark the build as unscheduled.

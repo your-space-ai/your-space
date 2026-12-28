@@ -199,7 +199,7 @@ covers every field of the install review and every field of a kit, so nothing ch
 | The Compose file's commit, path or repository | "The app's own files are newer", or "The app's files now come from another place". | Repository, path and commit, before and after, and how each file was read. |
 | Images | "Two of three parts run a newer version." | Each image's name and digest, before and after, its registry, and **Private image** where the image token is used. |
 | Services added or dropped | "Adds one part" or "Removes one part". | The services' names. |
-| Volumes | "Adds a place for data", or "Stops using data it has". | The volumes' names. A volume the new version no longer uses stays on disk until the owner deletes the app's data. |
+| Volumes | "Adds a place for data", or "Stops using data it has". | The volumes' names. A volume the new version drops stays on disk until the owner deletes its data. For an owner-mapped volume, 024 adds the choice in section 5. |
 | What Your Space changes in the file | "Your Space adjusts three things in the app's files to keep it sealed." | The list of changes, as in the install review. |
 | Settings | "Adds a setting", "Removes two settings", "Changes one setting the kit sets". | The settings' names. A generated value or a secret is never shown. |
 | Internet hosts | "Wants to reach one more host", or "No longer needs one host". | The hosts' names. |
@@ -222,7 +222,7 @@ attached to it stays attached.
 
 | Thing | What happens | How |
 | --- | --- | --- |
-| Data volumes | Kept. | Compose recreates containers and "preserves mounted volumes". An update never deletes a volume. |
+| Data volumes | Kept. | An update preserves the volumes it reuses. Once 024 ships, the owner may explicitly remove a detached mapped volume after a successful update (section 5). |
 | Settings and secrets | Kept, by the rule of decision 5. A value the owner gave or changed stays. A generated secret stays. A value the kit sets, which the owner left alone, takes the new kit's value. A setting the kit dropped is deleted. | Your Space records that the owner changed a setting when the owner saves it, so a value changed and later set back to the kit's still counts as the owner's. For a setting saved before this journey, the stored value is compared with the installed kit's once, so a value the owner had set equal to the kit's follows the new kit. The review names every setting whose value changes, so the owner sees it before agreeing and can set the value again afterwards. |
 | Approved hosts | A host the owner approved stays. A host the new kit adds needs the owner's OK. A host only the old kit listed is removed. | Each host already records whether the kit or the owner added it. |
 | Limits | A limit the owner changed stays. A limit the kit set follows the new kit. A new service gets the kit's limit or the default. | As for settings, with the same record for a limit the owner saves. |
@@ -244,7 +244,7 @@ secrets the app no longer reads, stored with no way to see them.
 
 An update never widens what the app can reach, or what can reach the app, without the owner's OK.
 The review lists each of the following under **Needs your OK**, and **Update** is the OK for all of
-them (decision 6). An update with nothing in this list has no such part.
+them (decision 6). Once 024 ships, each affected mapped volume also requires its own answer before **Update**. An update with nothing in this list has no such part.
 
 - **A new internet host.** The host is approved only when the owner chooses **Update**. From then
   on the app can reach it and look it up.
@@ -260,6 +260,7 @@ them (decision 6). An update with nothing in this list has no such part.
   the first time, or gets them at another path, needs the owner's OK.
 - **A volume the app stops using.** The app will look as if it lost that data, so the owner agrees
   to it first.
+- **A removed or changed mapped volume, once [journey 024](../024-app-volume-folders/spec.md) ships.** Before downtime the owner chooses **Keep on disk** or **Remove** for each old volume. A replacement mapping or changed access needs separate authorization. A confirmed removal can delete only the verified, unused old volume's contents after the update succeeds. The ordinary pre-update copy, skip option and coordinated rollback cover app data at either location.
 
 Three things need nothing, because they give no access.
 

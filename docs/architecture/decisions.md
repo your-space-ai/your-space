@@ -169,7 +169,9 @@ Established projects that reserve an address for an infrastructure container, su
 
 **Agreed direction (2026-12-27, unscheduled).** An owner reviewing an install, or an operator running the install command, will be able to choose an existing absolute directory on the container host for each ordinary named volume the app uses. This lets the owner place repositories separately from an app's database without teaching Your Space about the underlying storage. The Compose file pinned by the kit declares the logical volumes. A kit cannot ask for a host path or grant access to one.
 
-This narrows the [host isolation rule](#accepted-future-app-deployment-direction) and the [known storage rule](#journey-based-specifications) for explicitly mapped volumes only. The deployment keeps the intended directories available. The owner backs up and restores their files separately, and deleting the app's data preserves them. The choice of plain paths is agreed. The lifecycle and refusal rules are proposed in [journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md), and delivery is unscheduled.
+The owner chose the normal volume lifecycle at either location. Your Space includes the app volume in each backup, restore, update copy and rollback that covers default app volumes. Removing the app retains its data, reinstall can reuse it, and explicit **Delete data** deletes it. This narrows the [host isolation rule](#accepted-future-app-deployment-direction) only for owner-selected placement. The deployment remains responsible for mounting the intended storage and keeping it available.
+
+If an update removes or changes a mapped volume, the owner chooses **Keep on disk** or **Remove** for each affected volume before downtime. A replacement mapping or new consumer needs separate authorization. [Journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md) proposes claiming only dedicated empty directories or verified retained volumes, confining deletion to verified contents, and deferring a confirmed removal until the update succeeds.
 
 ### Knowledge bases
 
@@ -943,7 +945,7 @@ running from their stored file; `install-app --files-stdin`, which journey 011's
 - The backup before an update is a copy of the app's volumes that lasts only for that update. It is put back when the update fails and deleted when the update has worked, and the owner can skip it for one update. A knowledge base is not copied.
 - New access, such as a new internet host, a changed API path for agents or a service that newly gets knowledge bases, takes effect only when the owner agrees to the update's review.
 
-The [owner-selected folder proposal](#owner-selected-host-folders) adds a recovery decision for a failed update that could have written outside the managed copy. In that case journey 024 proposes pausing rollback before the previous version restarts so the owner can recover matching data.
+When [owner-selected folders](#owner-selected-host-folders) ship, the update copy and rollback cover them on the same terms. An update that removes or changes one of those volumes requires the owner's decision on the old volume before applying the reviewed candidate.
 
 Going back after an update that worked, automatic updates and deleting old images stay later work.
 
@@ -1468,7 +1470,7 @@ This is a developing release roadmap, not a complete acceptance specification or
 - The activity log arrives with agents in 005, since reviewing what agents did is its main purpose. App installs and member changes are logged from then on.
 - The app database moves from Medium to High, because the Tasks app in 002 needs one. (2026-11-14: the existing app that replaces Tasks needs one too, so it stays High.)
 - Maintainers review security, privacy and legal requirements across the finished journeys using the [packaged release guide](../maintainers/releasing.md). (2026-11-23: the legal part is the guide's distribution-rights and notices check, without a counsel review; see [project license and business model](#project-license-and-business-model).)
-- Every specification follows shared rules from the start: simple by default, no telemetry, ARM and Intel images, all durable state in the database or named volumes, the actual actor credited from the first schema, and its own docs and security tests. (2026-11-14: ARM and Intel applies to Your Space's own images; apps need only the engine's processor type.) The [2026-12-27 owner-selected folder decision](#owner-selected-host-folders) adds an exception for data the owner chooses to store outside Your Space.
+- Every specification follows shared rules from the start: simple by default, no telemetry, ARM and Intel images, all durable state in the database or named volumes, the actual actor credited from the first schema, and its own docs and security tests. (2026-11-14: ARM and Intel applies to Your Space's own images; apps need only the engine's processor type.) The [2026-12-27 owner-selected folder decision](#owner-selected-host-folders) allows a managed app volume to use a directory the owner selects on the container host.
 
 This refines the sequence above without changing scope: it groups existing pre-public items into journeys and orders the work after the CLI.
 
