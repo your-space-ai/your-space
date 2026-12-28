@@ -177,7 +177,7 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
     }),
   );
   router.patch("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.retitle(name(req), body(req).title, who.actorId))));
-  router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, who.actorId))));
+  router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, body(req).deletionTag, who.actorId))));
   router.get("/engine", owner(async (_req, res) => void res.json(await apps.engine())));
 
   // Opening an app: a one-time code takes the owner's signed-in session to the app's own origin,

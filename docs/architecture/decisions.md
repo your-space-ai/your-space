@@ -317,6 +317,13 @@ ten decisions of the specification's first list hold.
   `knowledge.revoked` against Your Space when it works, unless the runtime manager then still
   reports the app mounting it. Deleting a knowledge base applies again every app whose containers
   mount it, running or not, so a stopped app is started without it.
+- **Owner-confirmed knowledge deletion (2026-12-27).** Removing the intended volume completes
+  deletion of its files. This supersedes the earlier guarantee that files survive until the
+  database row disappears. Startup still reconciles app grants and mounts. It never deletes
+  a knowledge volume. After acknowledged removal, an owner retry may finish stale metadata
+  cleanup and preserve the original owner's single deletion event. A missing acknowledgement
+  keeps the entry for operator verification. Absence, inaccessible storage and a reused name
+  cannot establish removal. A retry must preserve replacement data.
 - **Smaller cases (2026-11-26).** Accepted by the owner: **Apply these deletions** checks its list
   with a dry run, and the forced run then lists both sides again, so a file deleted in the seconds
   between them is deleted on the other side too (v1). Kept: creating a knowledge base fails when the

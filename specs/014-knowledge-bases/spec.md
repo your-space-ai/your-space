@@ -232,10 +232,14 @@ the review changed a detail, the bullet says so with the date.
 - **Deleting a knowledge base.** Deleting applies again every app whose containers mount it, running
   or not, since Docker keeps a volume that any container mounts. A stopped app is started without
   it, and then stopped again (2026-12-01). When an app can't be applied without it, nothing is
-  deleted, that app keeps it, and the refusal names the app. When Your Space stops before a
-  deletion ends, the knowledge base and its files remain, the check after a restart finishes taking
-  it from the apps that lost their grant, and the owner deletes it again. No pending deletion is
-  saved.
+  deleted, that app keeps it, and the refusal names the app. The owner's confirmation applies to
+  the original base and storage generation. Its files remain until the original volume is removed.
+  Successful volume removal is final, even if PostgreSQL still lists the base (owner decision,
+  2026-12-27). A restart can finish releasing app mounts. It never starts or repeats volume removal.
+  After a recorded acknowledgement, the owner's retry only removes the stale row. The deletion is
+  audited once against the confirming owner. If dispatch was recorded but its outcome is unknown,
+  Your Space retains the row and requests operator verification. Missing or inaccessible storage,
+  another generation and a reused name cannot establish success. A retry never creates a volume.
 - **Finishing after a restart (2026-11-26).** When Your Space stops or restarts before an apply
   ends, it finishes the change once it is back. Each time it checks its apps, at start once the
   runtime manager answers and about every 15 seconds after, it compares what the runtime manager
@@ -539,9 +543,16 @@ Local knowledge bases.
 - Remove an app and delete its data. Its knowledge bases and their files remain.
 - Delete a knowledge base. It leaves the apps that had it, or whose containers still mount it. A
   stopped app is started without it and is stopped again. When an app can't be applied without it,
-  nothing is deleted, that app keeps it, and the refusal names the app. Stop Your Space before a
-  deletion ends and start it again. The knowledge base and its files remain, and deleting it again
-  works.
+  nothing is deleted, that app keeps it, and the refusal names the app.
+- Stop before removal is dispatched. Restart preserves the files and row. A fresh owner confirmation
+  can remove the original volume. Stop after the engine acknowledges its removal and the server
+  records that acknowledgement, before PostgreSQL removes the row. Restart preserves the stale
+  listing. Confirm again and check that only the row disappears and exactly one owner deletion
+  event exists. A replacement base with the same name survives an old confirmation.
+- Interrupt the request after dispatch so that success is unknown, with the original volume
+  present and with it absent. Restart and retry. Both retain the row and report uncertainty.
+  Substitute inaccessible storage or a replacement volume. Neither proves removal. No retry
+  creates storage or issues another destructive command.
 - Take a knowledge base from a running app, and stop the runtime manager and the server before the
   apply ends. The app's container still mounts it and has no grant for it. Start them again. Once
   Your Space is back, the app's container no longer mounts it. A stopped app isn't started for it.

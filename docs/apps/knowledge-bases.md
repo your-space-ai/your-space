@@ -70,9 +70,18 @@ Your Space first takes the knowledge base away from every app that has it, which
 of those apps that use it. If a stopped app still mounts the folder, Your Space starts the app without the folder and stops it again.
 
 If an app can't let go of the knowledge base, nothing is deleted, that app keeps it, and the message
-names the app. Fix what stops the app from restarting, then delete again. If Your Space itself stops
-in the middle, the knowledge base is still listed and you delete it again. Its files may already be
-gone by then, because Your Space deletes the files just before it removes the entry.
+names the app. Fix what stops the app from restarting, then delete again. The files remain until
+the original volume is removed. A restart never starts or repeats that removal. If Your Space
+recorded the engine's acknowledgement but still lists the base, confirming again removes the
+stale entry. The original owner's deletion is recorded once.
+
+If Your Space reports that the outcome is unknown, the entry stays and retries leave storage
+alone. The operator can check the original engine and disk, inspect its volume names and
+generation labels, and compare the base's database ID with its linked `knowledge.removal_requested`
+and `knowledge.deleted` events. Only a recorded acknowledgement permits the normal metadata
+cleanup. An absent volume, an offline disk, a replacement, or an older volume without a generation
+cannot prove removal. If the operator cannot verify the outcome, keep the entry. There is no
+manual completion action in this release.
 
 ## For kit authors
 
@@ -100,7 +109,7 @@ has the full rules.
 ## Where the files are
 
 Your Space keeps each knowledge base in a Docker volume of its own on the machine that runs your
-apps, named `ys-knowledge.<installation>.<name>`. The files in it are not encrypted. They stay until
+apps, named `ys-knowledge.<installation>.<name>.<generation>`. The files in it are not encrypted. They stay until
 the knowledge base is deleted. The backup that
 [an upgrade takes](../operate/index.md) holds the database only, so it doesn't include these files,
 which stay in their volume like your apps' data.

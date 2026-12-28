@@ -76,7 +76,11 @@ async function events(type: string) {
 
 const names = async () => (await t.db.select({ name: knowledgeBase.name }).from(knowledgeBase).orderBy(asc(knowledgeBase.name))).map((base) => base.name);
 const mounted = (name: string) => runtime.running.get(`ys-${name}`)?.find((service) => service.name === "web")?.knowledge ?? [];
-const remove = (name: string, confirm: unknown = name) => send(`/api/knowledge/${name}`, { confirm }, "DELETE");
+async function tagFor(name: string) {
+  const { knowledgeBases } = await (await api("/api/knowledge")).json() as { knowledgeBases: { name: string; deletionTag: string }[] };
+  return knowledgeBases.find((base) => base.name === name)?.deletionTag;
+}
+const remove = async (name: string, confirm: unknown = name) => send(`/api/knowledge/${name}`, { confirm, deletionTag: await tagFor(name) }, "DELETE");
 
 describe("renaming a knowledge base", () => {
   it("changes its title and nothing else, and records it against the owner", async () => {
@@ -220,15 +224,81 @@ describe("deleting a knowledge base", () => {
   });
 
   it("finishes when it is repeated after the storage was deleted and the record wasn't", async () => {
-    runtime.knowledge.delete("recipes");
+    const tag = await tagFor("recipes");
+    await t.pool.query("create function interrupt_cleanup() returns trigger language plpgsql as $$ begin raise exception 'interrupted'; end $$");
+    await t.pool.query("create trigger interrupt before delete on knowledge_base for each row execute function interrupt_cleanup()");
+    expect((await remove("recipes")).status).toBe(500);
+    expect(runtime.knowledge.has("recipes")).toBe(false);
+    expect(await names()).toContain("recipes");
+    expect(await events("knowledge.deleted")).toHaveLength(1);
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}) } });
+    const attempts = () => runtime.calls.filter((call) => call.method === "deleteKnowledge").length;
+    expect(attempts()).toBe(1);
+    expect(await names()).toContain("recipes");
+    await t.pool.query("drop trigger interrupt on knowledge_base");
+    runtime.knowledge.add("recipes");
+    runtime.generations.set("recipes", crypto.randomUUID());
+    runtime.failKnowledge = new RuntimeError("Original disk is offline.", 503, "engine_error");
     expect((await remove("recipes")).status).toBe(200);
+    expect(await events("knowledge.deleted")).toEqual([{ actorId: owner, subjectAppId: null, knowledgeBase: "recipes" }]);
+    expect(attempts()).toBe(1);
+    expect(runtime.knowledge.has("recipes")).toBe(true);
     expect(await names()).toEqual(["course-notes"]);
+    runtime.failKnowledge = undefined;
+    expect((await send("/api/knowledge", { name: "recipes" })).status).toBe(201);
+    expect((await send("/api/knowledge/recipes", { confirm: "recipes", deletionTag: tag }, "DELETE")).status).toBe(409);
+    expect(attempts()).toBe(1);
+  });
+
+  it.each([true, false])("retains an uncertain dispatch after a restart when Docker removed the volume = %s", async (removed) => {
+    const before = runtime.calls.filter((c) => c.method === "createKnowledge").length;
+    let attempts = 0;
+    runtime.deleteKnowledge = async () => {
+      attempts++;
+      if (removed) runtime.knowledge.delete("recipes");
+      throw new RuntimeError("The connection closed before the acknowledgement.", 503, "runtime_unavailable");
+    };
+    expect((await remove("recipes")).status).toBe(503);
+    expect(await events("knowledge.deleted")).toEqual([]);
+    expect(await events("knowledge.removal_requested")).toHaveLength(1);
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}) } });
+    const result = await remove("recipes");
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ error: "removal_unverified" });
+    expect(attempts).toBe(1);
+    expect(runtime.calls.filter((c) => c.method === "createKnowledge")).toHaveLength(before);
+    expect(runtime.knowledge.has("recipes")).toBe(!removed);
+    expect(await names()).toContain("recipes");
+  });
+
+  it("leaves a missing or replacement volume and the original row alone", async () => {
+    runtime.knowledge.delete("recipes");
+    expect((await remove("recipes")).status).toBe(409);
+    runtime.knowledge.add("recipes");
+    runtime.generations.set("recipes", crypto.randomUUID());
+    expect((await remove("recipes")).status).toBe(409);
+    expect(await events("knowledge.removal_requested")).toEqual([]);
+    expect(await events("knowledge.deleted")).toEqual([]);
+    expect(runtime.calls.filter((c) => c.method === "deleteKnowledge")).toEqual([]);
+    expect(runtime.knowledge.has("recipes")).toBe(true);
+    expect(await names()).toContain("recipes");
   });
 
   it("keeps the record when the storage can't be deleted", async () => {
     runtime.failKnowledge = new RuntimeError("The engine didn't answer.", 502, "engine_error");
     expect((await remove("recipes")).status).toBe(503);
+    expect(await events("knowledge.removal_requested")).toEqual([]);
+    expect(runtime.knowledge.has("recipes")).toBe(true);
     expect(await names()).toEqual(["course-notes", "recipes"]);
     expect(await events("knowledge.deleted")).toEqual([]);
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}) } });
+    runtime.failKnowledge = undefined;
+    expect(runtime.calls.filter((call) => call.method === "deleteKnowledge")).toEqual([]);
+    expect((await remove("recipes")).status).toBe(200);
+    expect(runtime.knowledge.has("recipes")).toBe(false);
+    expect(await events("knowledge.deleted")).toHaveLength(1);
   });
 });

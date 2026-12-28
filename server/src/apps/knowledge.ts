@@ -1,8 +1,9 @@
 // Knowledge bases (journey 014): named folders of files that belong to Your Space, not to any app,
 // kept in volumes the runtime manager makes. The owner creates them on the Knowledge page.
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
-import { app, appKnowledgeBase, knowledgeBase } from "../db/schema.ts";
+import { app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { RuntimeError } from "./runtime-client.ts";
 import { AppError, type AppsService } from "./service.ts";
@@ -24,6 +25,11 @@ function titleOf(input: unknown, fallback: string): string {
 function refused(error: unknown): never {
   if (error instanceof RuntimeError) throw new AppError(error.status === 400 || error.status === 409 ? error.status : 503, error.code, error.message);
   throw error;
+}
+
+/** A stale confirmation cannot authorize another base that reused the name. */
+function deletionTag(row: { id: string; createdAt: Date }): string {
+  return createHash("sha256").update(row.id + row.createdAt.toISOString()).digest("hex");
 }
 
 export class KnowledgeBases {
@@ -56,7 +62,7 @@ export class KnowledgeBases {
   async list() {
     const rows = await this.db.select().from(knowledgeBase).orderBy(asc(knowledgeBase.title), asc(knowledgeBase.name));
     const users = await this.users(rows.map((r) => r.id));
-    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, apps: users.get(r.id) ?? [] })) };
+    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, deletionTag: deletionTag(r), apps: users.get(r.id) ?? [] })) };
   }
 
   private async rowOf(name: string) {
@@ -79,25 +85,36 @@ export class KnowledgeBases {
     return { name, title };
   }
 
-  /**
-   * Deletes a knowledge base with its files (journey 014, "Deleting a knowledge base"). The owner
-   * confirms by typing its name, because the files can't be brought back.
-   *
-   * It is first taken from every app that has it or whose containers still mount it, running or not.
-   * When an app can't let go of it, nothing is deleted, that app keeps it, and the refusal names the
-   * app. The volume is deleted before the record. If Your Space stops in between, the record remains
-   * and deleting again finishes, since a volume that is gone counts as deleted. No pending deletion
-   * is saved.
-   */
-  async delete(name: string, confirm: unknown, actorId: string) {
+  /** A dispatch record survives a lost response. Only an acknowledged removal can release the row. */
+  private async deletionState(row: { id: string; name: string }, dispatchAs?: string) {
+    return this.db.transaction(async (tx) => {
+      const [present] = await tx.select({ id: knowledgeBase.id }).from(knowledgeBase).where(eq(knowledgeBase.id, row.id)).for("update");
+      if (!present) return "finished";
+      const receipts = await tx.select({ type: event.type }).from(eventKnowledgeBase)
+        .innerJoin(event, eq(event.id, eventKnowledgeBase.eventId))
+        .where(and(eq(eventKnowledgeBase.knowledgeBaseId, row.id), inArray(event.type, ["knowledge.removal_requested", "knowledge.deleted"])));
+      if (receipts.some((receipt) => receipt.type === "knowledge.deleted")) {
+        await tx.delete(knowledgeBase).where(eq(knowledgeBase.id, row.id));
+        return "finished";
+      }
+      if (receipts.length) throw new AppError(409, "removal_unverified", "Your Space could not verify that the original volume was removed. Ask the operator to verify the original storage. Your Space will keep this entry.");
+      if (dispatchAs) await recordEvent(tx, "knowledge.removal_requested", dispatchAs, null, null, row);
+      return "present";
+    });
+  }
+
+  async delete(name: string, confirm: unknown, tag: unknown, actorId: string) {
     const row = await this.rowOf(name);
     if (confirm !== name) throw new AppError(400, "confirm", `Type ${name} to confirm.`);
+    if (tag !== deletionTag(row)) throw new AppError(409, "stale_confirmation", "The knowledge base changed. Refresh and confirm the current base.");
     if (this.creating.has(name)) throw new AppError(409, "busy", `The knowledge base ${name} is being changed right now. Try again when that finishes.`);
     this.creating.add(name);
     this.apps.deletingKnowledge.add(name);
     try {
       // Grant transactions hold a shared row lock. Their commits must precede this inventory.
-      await this.db.transaction((tx) => tx.select({ id: knowledgeBase.id }).from(knowledgeBase).where(eq(knowledgeBase.id, row.id)).for("update"));
+      if (await this.deletionState(row) === "finished") return { name };
+      const identity = await this.apps.runtime.verifyKnowledge(name, row.id).catch(refused);
+      if (identity.verified !== true) throw new AppError(409, "removal_unverified", "Your Space cannot verify the original volume. Ask the operator to check the original storage.");
       let reports;
       try {
         reports = await this.apps.runtime.apps();
@@ -111,11 +128,13 @@ export class KnowledgeBases {
       const busy = involved.filter((target) => this.apps.isBusy(target.id));
       if (busy.length) throw new AppError(409, "busy", `${busy.map((target) => target.title).join(", ")} ${busy.length === 1 ? "is" : "are"} busy with another change. Try again when it finishes.`);
       for (const target of involved) await this.apps.releaseKnowledge(target, row, actorId);
-      await this.apps.runtime.deleteKnowledge(name).catch(refused);
-      await this.db.transaction(async (tx) => {
-        await recordEvent(tx, "knowledge.deleted", actorId, null, null, { id: row.id, name });
-        await tx.delete(knowledgeBase).where(eq(knowledgeBase.id, row.id));
+      if (await this.deletionState(row, actorId) === "finished") return { name };
+      const removal = await this.apps.runtime.deleteKnowledge(name, row.id).catch(() => {
+        throw new AppError(503, "removal_unverified", "The volume removal outcome is unknown. Your Space will keep the entry. Ask the operator to verify the original storage.");
       });
+      if (removal.deleted !== true) throw new AppError(409, "removal_unverified", "The runtime could not confirm removal of the original volume. Ask the operator to verify the original storage.");
+      await this.db.transaction((tx) => recordEvent(tx, "knowledge.deleted", actorId, null, null, row));
+      await this.deletionState(row);
     } finally {
       this.apps.deletingKnowledge.delete(name);
       this.creating.delete(name);
@@ -145,9 +164,9 @@ export class KnowledgeBases {
       if ((await this.db.select({ id: knowledgeBase.id }).from(knowledgeBase).where(eq(knowledgeBase.name, name)))[0]) {
         throw new AppError(409, "already_exists", `A knowledge base called ${name} already exists.`);
       }
-      await this.apps.runtime.createKnowledge(name).catch(refused);
+      const { generation } = await this.apps.runtime.createKnowledge(name).catch(refused);
       await this.db.transaction(async (tx) => {
-        const inserted = await tx.insert(knowledgeBase).values({ name, title, createdBy: actorId }).onConflictDoNothing().returning({ id: knowledgeBase.id });
+        const inserted = await tx.insert(knowledgeBase).values({ id: generation, name, title, createdBy: actorId }).onConflictDoNothing().returning({ id: knowledgeBase.id });
         if (!inserted[0]) throw new AppError(409, "already_exists", `A knowledge base called ${name} already exists.`);
         await recordEvent(tx, "knowledge.created", actorId, null, null, { id: inserted[0].id, name });
       });
