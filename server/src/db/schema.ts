@@ -68,6 +68,7 @@ export type EventType =
   | "app.outbound_removed"
   | "app.request_dismissed"
   | "app.publish_changed"
+  | "app.removal_requested"
   | "app.removed"
   | "app.data_deleted"
   | "knowledge.created"

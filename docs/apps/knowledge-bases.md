@@ -49,8 +49,7 @@ those parts when they differ. If that fails, it tries again after a minute, then
 each time, up to an hour. The same happens when Your Space itself stops or restarts in the middle of
 a change. You can also choose **Start** on the app's page to try at once.
 
-An app that isn't running is left as it is, and gets the knowledge bases you gave it when it next
-starts.
+An app the owner stopped gets its saved folders when it next starts. If an interrupted change left an app offline that should be running, Your Space retries its start. When Your Space finishes an interrupted removal, it records the release of the app’s knowledge bases against Your Space.
 
 ## Rename a knowledge base
 
