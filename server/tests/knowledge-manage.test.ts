@@ -223,6 +223,65 @@ describe("deleting a knowledge base", () => {
     expect(await names()).toEqual(["recipes"]);
   });
 
+  it("preserves a completed release when stopping the app fails, and retries stops independently", async () => {
+    const notes = await install("notes", ["course-notes"]);
+    const vault = await install("vault", []);
+    await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, notes));
+    runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "exited", knowledge: ["course-notes"] }]);
+    const stop = runtime.stop.bind(runtime);
+    runtime.stop = async (project) => {
+      if (project === "ys-notes") throw new RuntimeError("Cannot stop notes.", 503, "unavailable");
+      return stop(project);
+    };
+    const response = await remove("course-notes");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "stop_failed" });
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
+    expect(await t.db.select().from(appKnowledgeBase)).toHaveLength(0);
+    expect(mounted("notes")).toEqual([]);
+    expect(runtime.knowledge.has("course-notes")).toBe(true);
+    await t.db.update(app).set({ desired: "stopped" }).where(eq(app.id, vault));
+    await server.apps!.reconcile();
+    expect(runtime.calls.filter(call => call.method === "stop" && call.project === "ys-vault")).toHaveLength(1);
+    runtime.stop = stop;
+    await server.apps!.reconcile();
+    expect(runtime.calls.filter(call => call.method === "stop" && call.project === "ys-notes")).toHaveLength(1);
+    expect(await events("knowledge.revoked")).toHaveLength(1);
+  });
+
+  it("accepts only a fresh confirmation after an identified refusal", async () => {
+    runtime.running.set("foreign-worker", [{ name: "other", role: "app", state: "running", knowledge: ["recipes"] }]);
+    const result = await remove("recipes");
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ error: "in_use" });
+    expect(runtime.knowledge.has("recipes")).toBe(true);
+    expect(await events("knowledge.removal_refused")).toHaveLength(1);
+    expect(await events("knowledge.deleted")).toEqual([]);
+    runtime.running.delete("foreign-worker");
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}) } });
+    expect(runtime.calls.filter(call => call.method === "deleteKnowledge")).toHaveLength(1);
+    expect((await remove("recipes")).status).toBe(200);
+    expect(runtime.calls.filter(call => call.method === "deleteKnowledge")).toHaveLength(2);
+    expect(await events("knowledge.deleted")).toHaveLength(1);
+  });
+
+  it.each(["generic conflict", "wrong dispatch", "wrong generation"])("keeps the fence after %s", async (kind) => {
+    let attempts = 0;
+    runtime.deleteKnowledge = async (_name, generation, requestId) => {
+      attempts++;
+      if (kind === "generic conflict") throw new RuntimeError("Conflict.", 409, "engine_error");
+      return { deleted: false as const, generation: kind === "wrong generation" ? crypto.randomUUID() : generation,
+        requestId: kind === "wrong dispatch" ? crypto.randomUUID() : requestId, message: "Synthetic refusal" };
+    };
+    const first = await remove("recipes");
+    expect((await first.json()) as object).toMatchObject({ error: "removal_unverified" });
+    expect((await remove("recipes")).status).toBe(409);
+    expect(attempts).toBe(1);
+    expect(await events("knowledge.removal_refused")).toEqual([]);
+    expect(await events("knowledge.deleted")).toEqual([]);
+  });
+
   it("finishes when it is repeated after the storage was deleted and the record wasn't", async () => {
     const tag = await tagFor("recipes");
     await t.pool.query("create function interrupt_cleanup() returns trigger language plpgsql as $$ begin raise exception 'interrupted'; end $$");

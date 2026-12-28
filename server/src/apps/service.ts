@@ -886,6 +886,7 @@ export class AppsService {
     if (this.busy.has(row.id)) throw new AppError(409, "busy", `${row.title} is busy with another change.`);
     this.busy.add(row.id);
     let grant: typeof appKnowledgeBase.$inferSelect | undefined;
+    let released = false;
     try {
       const [current] = await this.db.select().from(app).where(eq(app.id, row.id));
       if (!current || current.state === "removed") return;
@@ -904,17 +905,21 @@ export class AppsService {
       const jobId = await this.createJob(row.id, "apply", take);
       try {
         await this.runJob(jobId, row.id, "apply", actorId);
+        const job = await this.job(jobId);
+        if (job.state !== "succeeded") throw new AppError(409, "in_use", job.error ?? "It couldn't be restarted.");
+        // A successful job verified the mounts and committed the revocation.
+        released = true;
       } finally {
         if (current.desired === "stopped") {
           await this.runtime.stop(`ys-${row.name}`);
           await this.refreshState(row.name);
         }
       }
-      const job = await this.job(jobId);
-      if (job.state !== "succeeded") throw new AppError(409, "in_use", job.error ?? "It couldn't be restarted.");
-      if ((await this.mountedKnowledge(row.name)).has(base.name)) throw new AppError(409, "in_use", "Its containers still have the folder.");
     } catch (error) {
-      if (grant) await this.db.insert(appKnowledgeBase).values(grant).onConflictDoNothing();
+      if (released) throw new AppError(409, "stop_failed", `${row.title} released ${base.name}, but Your Space could not confirm the app stopped. The files remain. Your Space will retry stopping the app.`);
+      if (grant && (await this.mountedKnowledge(row.name).catch(() => new Set<string>())).has(base.name)) {
+        await this.db.insert(appKnowledgeBase).values(grant).onConflictDoNothing();
+      }
       const message = error instanceof AppError || error instanceof RuntimeError ? error.message : "Your Space couldn't verify its folders.";
       throw new AppError(409, "in_use", `${row.title} couldn't release ${base.name}, so nothing was deleted. ${message}`);
     } finally {
@@ -1320,8 +1325,10 @@ export class AppsService {
       if (row.desired === "stopped" && running && row.kit?.knowledge) {
         this.busy.add(row.id);
         try {
-          const [current] = await this.db.select({ desired: app.desired }).from(app).where(eq(app.id, row.id));
-          if (current?.desired === "stopped") await this.runtime.stop(`ys-${row.name}`);
+          const [current] = await this.db.transaction((tx) => tx.select({ desired: app.desired, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update"));
+          if (current?.desired === "stopped" && current.updatedAt.getTime() === row.updatedAt.getTime()) await this.runtime.stop(`ys-${row.name}`);
+        } catch (error) {
+          log("warn", "knowledge.stop_retry_failed", { app: row.name, ...errorFields(error) });
         } finally {
           this.busy.delete(row.id);
         }

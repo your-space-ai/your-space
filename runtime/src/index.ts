@@ -92,9 +92,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return send(res, 200, { verified: true });
   }
   if (knowledge && method === "DELETE") {
-    const { generation } = ((await readBody(req)) ?? {}) as { generation?: unknown };
-    const deleted = await deleteKnowledge(validateKnowledgeName(knowledge[1]!), generation);
-    log("info", "knowledge.deleted", { name: knowledge[1], deleted: deleted.deleted });
+    const { generation, requestId } = ((await readBody(req)) ?? {}) as { generation?: unknown; requestId?: unknown };
+    const deleted = await deleteKnowledge(validateKnowledgeName(knowledge[1]!), generation, requestId);
+    log("info", deleted.deleted ? "knowledge.deleted" : "knowledge.removal_refused", { name: knowledge[1] });
     return send(res, 200, deleted);
   }
   if (method === "POST" && pathname === "/apply") {

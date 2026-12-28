@@ -34,8 +34,9 @@ export async function recordEvent(
   subjectUserId: string | null,
   subjectAppId: string | null = null,
   subjectKnowledgeBase: { id: string; name: string } | null = null,
+  eventId?: string,
 ): Promise<void> {
-  const [row] = await db.insert(event).values({ type, actorId, subjectUserId, subjectAppId }).returning({ id: event.id });
+  const [row] = await db.insert(event).values({ id: eventId, type, actorId, subjectUserId, subjectAppId }).returning({ id: event.id });
   if (subjectKnowledgeBase) await db.insert(eventKnowledgeBase).values({ eventId: row!.id, knowledgeBaseId: subjectKnowledgeBase.id, name: subjectKnowledgeBase.name });
 }
 

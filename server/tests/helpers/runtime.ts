@@ -136,14 +136,14 @@ export class FakeRuntime implements Runtime {
     return { verified: true as const };
   }
 
-  async deleteKnowledge(name: string, generation: string) {
+  async deleteKnowledge(name: string, generation: string, requestId: string) {
     this.calls.push({ method: "deleteKnowledge", project: name });
     if (this.failKnowledge) throw this.failKnowledge;
-    const users = [...this.running].filter(([, services]) => services.some((service) => service.knowledge?.includes(name))).map(([project]) => project.slice(3));
-    if (users.length) throw new RuntimeError(`The knowledge base ${name} is still mounted by ${users.join(", ")}, so it wasn't deleted.`, 409, "engine_error");
     await this.verifyKnowledge(name, generation);
+    const users = [...this.running].filter(([, services]) => services.some((service) => service.knowledge?.includes(name))).map(([project]) => project.slice(3));
+    if (users.length) return { requestId, generation, deleted: false as const, message: `The knowledge base ${name} is still mounted by ${users.join(", ")}, so it wasn't deleted.` };
     this.knowledge.delete(name);
-    return { deleted: true as const };
+    return { requestId, generation, deleted: true as const };
   }
 
   async checkPort(project: string, publish: { port: number; bind: string }) {
