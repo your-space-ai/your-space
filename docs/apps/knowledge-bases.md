@@ -77,6 +77,9 @@ the original volume is removed. A restart never starts or repeats that removal. 
 recorded the engine's acknowledgement but still lists the base, confirming again removes the
 stale entry. The original owner's deletion is recorded once.
 
+If the app could not release the folder and its mounts cannot be inspected, the original grant
+stays in place. A completed, audited release stays revoked even if a later step failed.
+
 If the runtime confirms that it refused this removal because the volume is in use, release the
 identified mount and confirm again. Your Space verifies the original volume again. If an app
 released the folder but could not stop, its grant stays revoked and Your Space retries the stop.
