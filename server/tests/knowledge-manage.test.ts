@@ -223,6 +223,41 @@ describe("deleting a knowledge base", () => {
     expect(await names()).toEqual(["recipes"]);
   });
 
+  it.each([false, true])("preserves the original grant on unknown release, unless the release was already audited (settled=%s)", async (audited) => {
+    const id = await install("notes", ["course-notes"]);
+    const original = await t.db.select().from(appKnowledgeBase).where(eq(appKnowledgeBase.appId, id));
+    const inventory = runtime.apps.bind(runtime);
+    const apply = runtime.apply.bind(runtime);
+    if (audited) {
+      await t.pool.query("create function fail_after_release() returns trigger language plpgsql as $$ begin if new.state = 'running' then raise exception 'interrupted after audit'; end if; return new; end $$");
+      await t.pool.query("create trigger interrupt_settlement before update on app for each row execute function fail_after_release()");
+    }
+    let remainingReads = 0;
+    runtime.apply = async (...args) => {
+      if (audited) {
+        await apply(...args);
+        remainingReads = 1;
+      } else {
+        remainingReads = -1;
+        throw new Error("Synthetic release failure");
+      }
+    };
+    runtime.apps = async () => {
+      if (remainingReads === -1) throw new RuntimeError("Inventory unavailable", 503, "unavailable");
+      if (remainingReads === 1) remainingReads = -1;
+      return inventory();
+    };
+    expect((await remove("course-notes")).status).toBe(409);
+    expect(await t.db.select().from(appKnowledgeBase).where(eq(appKnowledgeBase.appId, id))).toEqual(audited ? [] : original);
+    expect(await events("knowledge.revoked")).toHaveLength(audited ? 1 : 0);
+    expect(runtime.knowledge.has("course-notes")).toBe(true);
+    expect(runtime.calls.some((call) => call.method === "deleteKnowledge")).toBe(false);
+    runtime.apps = inventory;
+    runtime.apply = apply;
+    expect((await remove("course-notes")).status).toBe(200);
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" }]);
+  });
+
   it("preserves a completed release when stopping the app fails, and retries stops independently", async () => {
     const notes = await install("notes", ["course-notes"]);
     const vault = await install("vault", []);
@@ -251,11 +286,19 @@ describe("deleting a knowledge base", () => {
 
   it("accepts only a fresh confirmation after an identified refusal", async () => {
     runtime.running.set("foreign-worker", [{ name: "other", role: "app", state: "running", knowledge: ["recipes"] }]);
+    const dispatch = runtime.deleteKnowledge.bind(runtime);
+    let attempt: typeof event.$inferSelect | undefined;
+    runtime.deleteKnowledge = async (name, generation, requestId) => {
+      [attempt] = await t.db.select().from(event).where(eq(event.id, requestId));
+      return dispatch(name, generation, requestId);
+    };
     const result = await remove("recipes");
     expect(result.status).toBe(409);
     expect(await result.json()).toMatchObject({ error: "in_use" });
     expect(runtime.knowledge.has("recipes")).toBe(true);
     expect(await events("knowledge.removal_refused")).toHaveLength(1);
+    expect(attempt?.type).toBe("knowledge.removal_requested");
+    expect(await t.db.select().from(event).where(eq(event.id, attempt!.id))).toEqual([{ ...attempt, type: "knowledge.removal_refused" }]);
     expect(await events("knowledge.deleted")).toEqual([]);
     runtime.running.delete("foreign-worker");
     await server.close();
