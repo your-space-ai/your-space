@@ -329,6 +329,26 @@ function ReviewPanel(props: {
         </tbody>
       </table>
 
+      {review.volumes?.length > 0 ? (
+        <details>
+          <summary>Storage</summary>
+          <p>Remove app keeps these volumes. Delete data permanently erases their contents.</p>
+          {review.volumes.map((volume) => (
+            <section key={volume.name} aria-label={volume.name}>
+              <h3>{volume.name}</h3>
+              <ul>
+                {volume.consumers.map((use) => (
+                  <li key={JSON.stringify([use.service, use.target])}>
+                    <strong>{use.service}</strong> can {use.readOnly ? "read" : "read, create, change and delete"} files
+                    {use.subpath ? <> in <code>{use.subpath}</code></> : null} at <code>{use.target}</code>.
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </details>
+      ) : null}
+
       {review.adaptations.length > 0 ? (
         <>
           <h3>What Your Space changes</h3>

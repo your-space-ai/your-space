@@ -266,7 +266,7 @@ async function checkWithImages(spec: AppSpec, waitForCaddy = 0, placeholders = f
   }
   const ok = result.refusals.length === 0 && !images.some((image) => image.signIn);
   return {
-    answer: { ok, services: result.services, adaptations: result.adaptations, refusals: result.refusals, variables, images },
+    answer: { ok, services: result.services, volumes: result.volumes, adaptations: result.adaptations, refusals: result.refusals, variables, images },
     adapted: ok ? result.adapted : null,
   };
 }

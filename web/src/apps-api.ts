@@ -161,6 +161,7 @@ export interface PublicSetting {
 export type FileRead = { read: "anonymous" } | { read: "connection"; login: string };
 
 export interface Review {
+  volumes: { name: string; consumers: { service: string; target: string; readOnly: boolean; subpath?: string }[] }[];
   previewId: string;
   name: string;
   title: string;

@@ -1,0 +1,23 @@
+services:
+  writer:
+    image: busybox:1.37
+    command: ["sleep", "infinity"]
+    volumes:
+      - data:/data
+      - repositories:/repos
+  reader:
+    image: busybox:1.37
+    command: ["sleep", "infinity"]
+    volumes:
+      - repositories:/mirror:ro
+  maintenance:
+    image: busybox:1.37
+    profiles: ["maintenance"]
+    volumes:
+      - /srv/example/maintenance:/backup
+      - repositories:/archive:ro
+      - maintenance-cache:/cache
+volumes:
+  data:
+  repositories:
+  maintenance-cache:

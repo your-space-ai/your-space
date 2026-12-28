@@ -63,6 +63,7 @@ export interface ServiceSummary {
 
 export interface CheckResult {
   services: ServiceSummary[];
+  volumes: { name: string; consumers: { service: string; target: string; readOnly: boolean; subpath?: string }[] }[];
   adaptations: Adaptation[];
   refusals: Refusal[];
   /** The file to run, or null when anything was refused. */
@@ -393,6 +394,23 @@ function namedVolumes(service: Json): string[] {
   return service.volumes.filter((v): v is Json => isObject(v) && v.type === "volume" && typeof v.source === "string").map((v) => v.source as string);
 }
 
+/** The install review groups the included services' mounts by the volume they share. */
+function declaredVolumes(resolved: Json, services: Json): CheckResult["volumes"] {
+  const declared = isObject(resolved.volumes) ? resolved.volumes : {};
+  const volumes = new Map<string, CheckResult["volumes"][number]>();
+  for (const [service, definition] of Object.entries(services)) {
+    if (!isObject(definition) || !Array.isArray(definition.volumes)) continue;
+    for (const mount of definition.volumes) {
+      if (!isObject(mount) || mount.type !== "volume" || typeof mount.source !== "string" || typeof mount.target !== "string" || !Object.hasOwn(declared, mount.source)) continue;
+      const volume = volumes.get(mount.source) ?? { name: mount.source, consumers: [] };
+      const subpath = isObject(mount.volume) && typeof mount.volume.subpath === "string" ? mount.volume.subpath : undefined;
+      volume.consumers.push({ service, target: mount.target, readOnly: mount.read_only === true, ...(subpath && { subpath }) });
+      volumes.set(mount.source, volume);
+    }
+  }
+  return [...volumes.values()];
+}
+
 function publishedPorts(service: Json): { target: number; host: number }[] {
   const ports: { target: number; host: number }[] = [];
   for (const p of Array.isArray(service.ports) ? service.ports : []) {
@@ -529,7 +547,7 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
       dependsOn: dependsOn(s as Json),
     }));
 
-  if (refusals.length > 0) return { services: summaries, adaptations, refusals, adapted: null };
+  if (refusals.length > 0) return { services: summaries, volumes: declaredVolumes(resolved, services), adaptations, refusals, adapted: null };
 
   const proxy = `http://${EGRESS_SERVICE}:${EGRESS_PORT}`;
   const noProxy = ["localhost", "127.0.0.1", ...Object.keys(services)].join(",");
@@ -660,7 +678,7 @@ export function adapt(spec: AppSpec, resolved: Json, profiledServices: string[] 
     volumes: outVolumes,
     configs: { egress: { content: escapeDollars(egress) } },
   };
-  return { services: summaries, adaptations, refusals, adapted };
+  return { services: summaries, volumes: declaredVolumes(resolved, services), adaptations, refusals, adapted };
 }
 
 /** The engine's name for an app's lookup network on a range, such as `ys-notes_lookup_10.201.7.0-24`. */

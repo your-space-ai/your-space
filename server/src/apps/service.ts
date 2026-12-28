@@ -647,6 +647,7 @@ export class AppsService {
         p.source.read?.read === "connection" && p.source.repo.toLowerCase() !== kit.repo?.toLowerCase() ? p.source.repo : null,
       ok: p.check.ok,
       services: p.check.services,
+      volumes: p.check.volumes ?? [],
       // A Private image label on each image pulled with the image token (decision 7).
       images: p.check.images.map((i) => ({ ref: i.ref, digest: i.digest, runsHere: i.runsHere, private: i.private === true })),
       adaptations: p.check.adaptations,
