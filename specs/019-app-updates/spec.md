@@ -260,7 +260,7 @@ them (decision 6). Once 024 ships, each affected mapped volume also requires its
   the first time, or gets them at another path, needs the owner's OK.
 - **A volume the app stops using.** The app will look as if it lost that data, so the owner agrees
   to it first.
-- **A removed or changed mapped volume, once [journey 024](../024-app-volume-folders/spec.md) ships.** Before downtime the owner chooses **Keep on disk** or **Remove** for each old volume. A replacement mapping or changed access needs separate authorization. A confirmed removal can delete only the verified, unused old volume's contents after the update succeeds. The ordinary pre-update copy, skip option and coordinated rollback cover app data at either location.
+- **A removed or changed mapped volume, once [journey 024](../024-app-volume-folders/spec.md) ships.** Before downtime the owner chooses **Keep on disk** or **Remove** for each old volume. In that same review, each affected volume the candidate still needs requires a separately approved valid binding and access modes. Incomplete choices leave the current app running. A confirmed removal can delete only the verified, unused old volume's contents after the update succeeds. The ordinary pre-update copy, skip option and coordinated rollback cover app data at either location.
 
 Three things need nothing, because they give no access.
 
@@ -442,8 +442,7 @@ It prints the same review. With `--check` it stops there. Otherwise it asks befo
 applies with `--yes`, waits for the job and reports the result or the rollback. It reviews and
 applies in one run, so it applies what it printed. An update with anything under **Needs your OK**,
 or with a value to fill in, is not applied from the command line. The command says so and points to
-the app's page. An agent's Your Space key can't update an app, because updating changes what code
-runs.
+the app's page. Journey 024 proposes the same rule for a changed or removed mapped volume. The command reports the required choices and cannot apply them, even with `--yes`. An agent's Your Space key can't update an app, because updating changes what code runs.
 
 **Considered.** The draft had two commands and a digest that ties an apply to an earlier check. That
 is machinery of our own for a race that one run doesn't have.
