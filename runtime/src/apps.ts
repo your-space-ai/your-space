@@ -399,17 +399,13 @@ async function applyWith(spec: AppSpec, emit: Emit, claim: Claim): Promise<void>
 }
 
 /**
- * Removes the replacement containers that a start which failed part way left behind. Compose
- * replaces a container by creating the new one under a temporary name, the old container's short ID
- * before its own name, then stopping and removing the old one. Compose works on containers and
- * networks at once, so a start that Docker refuses, as for a network whose range is taken, can stop
- * after it created the replacement of the app's Caddy and stopped the old one. The next `up` then
- * reports success and leaves that replacement unstarted, so the app's port stays closed (seen with
- * Compose 5.8.0). A replacement that was never started holds nothing, so it is removed here and
- * `up` makes it again.
+ * Compose 5.8.0 can leave a replacement Caddy unstarted when Docker refuses a network. Its name
+ * still has the old container's short ID as a prefix, and another `up` can leave the port closed.
+ * Removing that replacement lets Compose recreate the Caddy without disturbing app containers or their volumes.
  */
 async function removeUnstartedReplacements(project: string): Promise<void> {
   for (const container of await projectContainers(project)) {
+    if (container.Labels["com.docker.compose.service"] !== PUBLISH_SERVICE) continue;
     if (container.State !== "created" || !container.Names.some((name) => /^\/[0-9a-f]{12}_/.test(name))) continue;
     await engine("DELETE", `/containers/${container.Id}`).catch(() => undefined);
   }

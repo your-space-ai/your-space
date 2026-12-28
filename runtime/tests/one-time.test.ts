@@ -353,11 +353,22 @@ describe("the range of an app's lookup network", () => {
     expect(subnets).toEqual(["10.201.0.0/24", "10.201.1.0/24", "10.201.2.0/24"]);
   });
 
-  it("removes a replacement container that a failed start left unstarted, before it starts the app, and nothing else", async () => {
-    const container = (name: string, state: string): ContainerSummary => ({ Id: `${name}-id`, Names: [`/${name}`], State: state, Status: state, Labels: { "com.docker.compose.project": "ys-tasks" } });
+  it("removes only an unstarted replacement for the app's Caddy before it starts the app", async () => {
+    const container = (name: string, state: string, service: string): ContainerSummary => ({
+      Id: `${name}-id`,
+      Names: [`/${name}`],
+      State: state,
+      Status: state,
+      Labels: { "com.docker.compose.project": "ys-tasks", "com.docker.compose.service": service },
+    });
     vi.mocked(engineModule.listContainers).mockImplementation(async (labels) =>
       labels.includes("com.docker.compose.project=ys-tasks")
-        ? [container("ys-tasks-ys-publish-1", "exited"), container("0123456789ab_ys-tasks-ys-publish-1", "created"), container("ys-tasks-s0-1", "created"), container("ba9876543210_ys-tasks-s0-1", "running")]
+        ? [
+            container("ys-tasks-ys-publish-1", "created", "ys-publish"),
+            container("0123456789ab_ys-tasks-ys-publish-1", "created", "ys-publish"),
+            container("ba9876543210_ys-tasks-ys-publish-1", "running", "ys-publish"),
+            container("0123456789ab_ys-tasks-s0-1", "created", "s0"),
+          ]
         : [],
     );
     const calls: string[] = [];
