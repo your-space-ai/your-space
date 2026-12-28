@@ -1,0 +1,7 @@
+# The notes fixture's kit for an app that is given fewer knowledge bases than the others.
+kit: 1
+source: {repo: ys-fixtures/notes, path: compose.yaml, commit: 4c6d4bc5a333fc45bb054a53ca6285bdd1c2fb8a}
+name: notes-three
+title: Notes three
+interface: {service: web, port: 8080}
+knowledge: {}

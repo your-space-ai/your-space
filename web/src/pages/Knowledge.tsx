@@ -1,10 +1,11 @@
 // Knowledge (journey 014) lists the owner's knowledge bases, which are folders of files Your Space
 // keeps, and creates new ones. A knowledge base's name is fixed once it is created.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../apps-api.ts";
 import { MoreDetail } from "../components/MoreDetail.tsx";
-import { folderName, knowledgeQuery } from "../knowledge-api.ts";
+import { folderName, knowledgeQuery, type KnowledgeBase } from "../knowledge-api.ts";
 
 export function Knowledge() {
   const knowledge = useQuery(knowledgeQuery);
@@ -14,10 +15,10 @@ export function Knowledge() {
     <main className="page" data-state="knowledge">
       <h1>Knowledge</h1>
       <p className="muted">
-        Folders of files that Your Space keeps for you.{" "}
+        Folders of files that you can share with your apps.{" "}
         <MoreDetail label="About knowledge bases">
           Each knowledge base is a folder with a name. Your Space stores its files on this machine, apart from any app, so removing an app never
-          removes them.
+          removes them. You share one with an app on that app's page. The app then reads and writes its files like any other folder.
         </MoreDetail>
       </p>
       {knowledge.isError ? (
@@ -32,12 +33,30 @@ export function Knowledge() {
           {list.map((base) => (
             <li key={base.name} data-knowledge={base.name}>
               <strong>{base.title}</strong> <code>{base.name}</code>
+              <p>{usedBy(base)}</p>
             </li>
           ))}
         </ul>
       ) : null}
       <Create />
     </main>
+  );
+}
+
+function usedBy(base: KnowledgeBase) {
+  if (base.apps.length === 0) return "Not shared with any app yet.";
+  return (
+    <>
+      Shared with{" "}
+      {base.apps.map((app, i) => (
+        <span key={app.name}>
+          {i > 0 ? ", " : null}
+          <Link to="/apps/$name" params={{ name: app.name }}>
+            {app.title}
+          </Link>
+        </span>
+      ))}
+    </>
   );
 }
 

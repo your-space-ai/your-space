@@ -34,7 +34,7 @@ const NAME = /^[a-z][a-z0-9-]{0,29}$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HOST = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
-const TOP_KEYS = new Set(["kit", "source", "name", "title", "interface", "pane", "env", "outbound", "limits"]);
+const TOP_KEYS = new Set(["kit", "source", "name", "title", "interface", "pane", "env", "outbound", "limits", "knowledge"]);
 /** The fields kits named settings in before `env` (2026-11-23). */
 const SETTINGS_FIELDS = new Set(["generate", "derive", "set", "secrets"]);
 const SOURCE_KEYS = new Set(["repo", "path", "commit"]);
@@ -204,7 +204,63 @@ export function parseKit(text: string): Kit {
       kit.limits[service] = entry;
     }
   }
+  if (data.knowledge !== undefined) kit.knowledge = parseKnowledge(data.knowledge, kit.interface?.service);
   return kit;
+}
+
+/** Where Your Space mounts the knowledge bases the owner gives an app, unless its kit names a path. */
+export const DEFAULT_KNOWLEDGE_PATH = "/knowledge";
+/** The most services of one app that can get knowledge bases. The runtime manager has the same limit. */
+const MAX_KNOWLEDGE_SERVICES = 20;
+/** Folders the container's kernel file systems are at, and the files Docker mounts in every container. */
+const SYSTEM_FOLDERS = ["/proc", "/sys", "/dev", "/etc/resolv.conf", "/etc/hosts", "/etc/hostname"];
+
+/** The system folder or file a path is at or in, if any. */
+export function reservedKnowledgePath(path: string): string | undefined {
+  return SYSTEM_FOLDERS.find((folder) => path === folder || path.startsWith(`${folder}/`));
+}
+
+/** A knowledge path as Your Space keeps it, which is absolute and normalised. */
+function knowledgePath(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.startsWith("/")) throw new KitError(`${field} must be an absolute path in the app's container, like /knowledge.`);
+  const parts = value.split("/").filter((part) => part !== "" && part !== ".");
+  if (parts.includes("..")) throw new KitError(`${field} can't name .., so it stays where the kit says.`);
+  const path = `/${parts.join("/")}`;
+  if (path === "/") throw new KitError(`${field} can't be /. Give a folder, like /knowledge.`);
+  if (parts.length > 8 || parts.some((part) => !/^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/.test(part))) {
+    throw new KitError(`${field} must be at most 8 folder names deep, each 1 to 64 letters, digits, dots, dashes and underscores, starting with a letter, digit or underscore.`);
+  }
+  const system = reservedKnowledgePath(path);
+  if (system) throw new KitError(`${field} can't be in ${system}, a system folder or file.`);
+  return path;
+}
+
+/**
+ * A kit's `knowledge` (journey 014). The app asks for knowledge bases, and the kit says which services
+ * get them and where. Without `services`, the interface service gets them at `path`. The answer always
+ * lists the services, so the rest of Your Space reads one shape.
+ *
+ * A field for an app that only reads (`readOnly`) is specified and not built yet, so it is refused
+ * here like any unknown field. It would be one more field on the answer, beside `mounts`.
+ */
+export function parseKnowledge(value: unknown, interfaceService: string | undefined): { mounts: { service: string; path: string }[] } {
+  if (!isObject(value)) throw new KitError("knowledge must be a mapping, like { path: /knowledge }, or {} for /knowledge.");
+  for (const key of Object.keys(value)) if (key !== "path" && key !== "services") throw new KitError(`knowledge has the unknown field ${key}.`);
+  const path = value.path === undefined ? DEFAULT_KNOWLEDGE_PATH : knowledgePath(value.path, "knowledge.path");
+  if (value.services === undefined) {
+    if (!interfaceService) throw new KitError("knowledge needs an interface, or services that say where the knowledge bases go.");
+    return { mounts: [{ service: interfaceService, path }] };
+  }
+  if (!isObject(value.services)) throw new KitError("knowledge.services must map a service to its path, like { web: /knowledge }.");
+  const entries = Object.entries(value.services);
+  if (entries.length < 1 || entries.length > MAX_KNOWLEDGE_SERVICES) throw new KitError(`knowledge.services must list 1 to ${MAX_KNOWLEDGE_SERVICES} services.`);
+  return {
+    mounts: entries.map(([service, own]) => {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(service)) throw new KitError(`knowledge.services has ${service}, which isn't a service's name.`);
+      // A service written with no path uses the kit's path, or the default.
+      return { service, path: own === null || own === undefined ? path : knowledgePath(own, `knowledge.services.${service}`) };
+    }),
+  };
 }
 
 export interface FoundKit {

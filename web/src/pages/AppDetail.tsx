@@ -5,6 +5,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { api, appQuery, errorMessage, ownTabLink, STATE_LABEL, withoutLookups, type AppDetail as Detail } from "../apps-api.ts";
 import { JobProgress } from "../components/JobProgress.tsx";
+import { KnowledgePicker } from "../components/KnowledgePicker.tsx";
 import { MoreDetail } from "../components/MoreDetail.tsx";
 import { PUBLISH_NOTE, publishBody, PublishFields, type PublishForm } from "../components/PublishFields.tsx";
 
@@ -51,6 +52,7 @@ export function AppDetail({ name }: { name: string }) {
       ) : (
         <>
           <Settings detail={d} onStarted={started("Applying settings")} />
+          {d.knowledge ? <Knowledge detail={d} onStarted={started("Applying knowledge bases")} /> : null}
           {d.interface ? <Publishing detail={d} onStarted={started("Applying publishing")} /> : null}
           <Outbound detail={d} onStarted={started("Updating internet access")} />
           <Advanced detail={d} onStarted={started("Applying limits")} />
@@ -240,6 +242,63 @@ function Settings({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { j
  * Publishing the app on a port of this machine, for the owner's own proxy or tunnel (decision
  * 2026-11-19). Your Space shows it in its pane at its link wherever it can (decision 2026-11-23).
  */
+/** The knowledge bases the app is given (journey 014). Saving recreates the services that get their folders. */
+function Knowledge({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { jobId: string }) => void }) {
+  const queryClient = useQueryClient();
+  const given = d.knowledge!.bases.map((base) => base.name);
+  const [selected, setSelected] = useState<string[] | null>(null);
+  const picked = selected ?? given;
+  const changed = picked.join(",") !== given.join(",");
+  const save = useMutation({
+    mutationFn: () => api<{ jobId: string | null }>("PUT", `/api/apps/${d.name}/knowledge`, { bases: picked }),
+    // The picks stay as saved, and the picker disabled, until the app's details show them.
+    onSuccess: async (r) => {
+      // There is no job when the app isn't running, because it gets the folders when it next starts.
+      if (r.jobId) onStarted({ jobId: r.jobId });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge"] });
+      await queryClient.invalidateQueries({ queryKey: ["apps", d.name] });
+      setSelected(null);
+    },
+  });
+  return (
+    <section className="card" aria-labelledby="knowledge-heading">
+      <h2 id="knowledge-heading">Knowledge</h2>
+      <p className="muted">
+        Choose the knowledge bases {d.title} can read and write.{" "}
+        <MoreDetail label="Where the app gets knowledge bases">
+          Each one you choose becomes a folder in{" "}
+          {d.knowledge!.mounts.map((mount, i) => (
+            <span key={mount.service} data-knowledge-mount={mount.service}>
+              {i > 0 ? ", " : null}
+              <code>{mount.path}</code> of the {mount.service} service
+            </span>
+          ))}
+          . A knowledge base called <code>course-notes</code> would be at <code>{d.knowledge!.mounts[0]!.path}/course-notes</code>.
+        </MoreDetail>
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <KnowledgePicker selected={picked} onChange={setSelected} disabled={save.isPending} />
+        {changed ? <p className="muted small">Saving restarts the parts of the app that use these folders. Its data is kept.</p> : null}
+        {save.isError ? (
+          <p className="notice error" role="alert">
+            {errorMessage(save.error)}
+          </p>
+        ) : null}
+        <div>
+          <button type="submit" disabled={!changed || save.isPending}>
+            Save knowledge bases
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function Publishing({ detail: d, onStarted }: { detail: Detail; onStarted: (r: { jobId: string }) => void }) {
   const queryClient = useQueryClient();
   const [on, setOn] = useState(Boolean(d.publish));

@@ -54,6 +54,7 @@ outbound:                     # starter hosts, approved when the install is conf
   - api.openai.com
 limits:
   web: { memory: 1536M, cpus: 1 }
+knowledge: { path: /knowledge }  # asks for knowledge bases; the path is optional
 ```
 
 **The environment** (decision 2026-11-23). `env` is the app's whole environment: every variable
@@ -113,4 +114,31 @@ one, such as a branch, a tag or a short commit; the message names the missing fi
 adds `source.commit`. Unknown fields are refused, in `source` too, so a kit written for a newer
 format doesn't half-apply. A Compose file given where a kit belongs is refused with a message that
 explains kits. A kit can't change the Docker adapter's rules: it can only name the app's environment,
-hosts, limits and the interface.
+hosts, limits, the interface and where it gets knowledge bases.
+
+**Knowledge** (journey 014). `knowledge` asks for the owner's knowledge bases, which are folders of
+files that belong to Your Space and not to any app. The review says so, and an install gives the app
+none. The owner chooses them on the installed app's page, and Your Space mounts each at
+`<path>/<name>`, read-write, one folder for each knowledge base even when there is only one.
+
+- `knowledge: {}` and `knowledge: { path: /knowledge }` give the folders to the interface service,
+  so a kit that writes one of them needs an `interface`. `path` defaults to `/knowledge`.
+- `services` maps a service of the app's Compose file to the path where that service gets the
+  folders, as in `services: { web: /knowledge, worker: /data/knowledge }`. With it, only the listed
+  services get them, and the kit needs no `interface`. A service written with no value uses `path`.
+  It lists 1 to 20 services. Each must be a service in the pinned Compose file and can't be one of
+  Your Space's own services in the app, which the review checks.
+- A path is absolute, isn't `/`, names no `..`, and isn't in `/proc`, `/sys` or `/dev`, or at or
+  under `/etc/resolv.conf`, `/etc/hosts` or `/etc/hostname`, the files Docker mounts in every
+  container. It is at most 8 folders deep, and each folder is 1 to 64 letters, digits, dots, dashes
+  and underscores, starting with a letter, digit or underscore. Your Space keeps it normalised, so
+  `/data/vault/` is `/data/vault`.
+- A listed service can't mount anything of its own at or inside its path, which the review refuses.
+- Any other field in `knowledge` is refused. That includes `readOnly`, which journey 014 specifies
+  and Your Space doesn't accept yet.
+- Files an app writes beside the mounted folders are in the container's own files, and are lost when
+  the container is recreated. A kit whose app keeps files at that folder's root puts the path inside
+  one of the app's volumes.
+- A kit without `knowledge` gets no mounts and can't be given knowledge bases. Older Your Space
+  versions refuse `knowledge` as an unknown field, so the kit format needs no new version, and
+  `kit: 1` and `kit: 2` both take it.

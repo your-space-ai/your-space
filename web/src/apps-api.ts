@@ -182,6 +182,8 @@ export interface Review {
   publishPort: number | null;
   pane: boolean;
   retained: boolean;
+  /** The services that would get knowledge bases, when the app's kit asks for knowledge. */
+  knowledge: { mounts: { service: string; path: string }[] } | null;
   warning: string;
 }
 
@@ -228,6 +230,8 @@ export interface AppDetail {
   limits: Record<string, { memory: number; cpus: number }>;
   settings: PublicSetting[];
   outbound: { host: string; source: "kit" | "owner"; createdAt: string }[];
+  /** The knowledge bases the app is given and the services that get them, when its kit asks for knowledge. */
+  knowledge: { mounts: { service: string; path: string }[]; bases: { name: string; title: string }[] } | null;
   requests: { id: string; host: string; state: "pending" | "dismissed"; attempts: number; firstSeen: string; lastSeen: string }[];
   job: Job | null;
   installedAt: string;

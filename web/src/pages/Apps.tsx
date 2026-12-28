@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { api, ApiError, appsQuery, errorMessage, ownTabLink, shortDigest, STATE_LABEL, type AppList, type FileRead, type Review } from "../apps-api.ts";
 import { JobProgress } from "../components/JobProgress.tsx";
+import { MoreDetail } from "../components/MoreDetail.tsx";
 import { PUBLISH_NOTE, publishBody, PublishFields, type PublishForm } from "../components/PublishFields.tsx";
 import { DeleteData } from "./AppDetail.tsx";
 
@@ -378,6 +379,25 @@ function ReviewPanel(props: {
         </>
       ) : null}
 
+      {review.knowledge ? (
+        <section aria-labelledby="review-knowledge-heading">
+          <h3 id="review-knowledge-heading">Knowledge</h3>
+          <p>
+            {review.title} can use the knowledge bases you share with it. It starts with none, and you choose them on the app's page after it is
+            installed.{" "}
+            <MoreDetail label="Where the app gets knowledge bases">
+              Each knowledge base you share becomes a folder the app can read and write, in{" "}
+              {review.knowledge.mounts.map((mount, i) => (
+                <span key={mount.service}>
+                  {i > 0 ? ", " : null}
+                  <code>{mount.path}</code> of its {mount.service} service
+                </span>
+              ))}
+              .
+            </MoreDetail>
+          </p>
+        </section>
+      ) : null}
       <h3>Internet access</h3>
       {review.outbound.length > 0 ? (
         <>

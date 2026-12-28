@@ -1,10 +1,18 @@
-// Journey 014: the owner creates a knowledge base on the Knowledge page, and Your Space makes a
-// volume of its own for it, with a folder set up for any app to write in.
-import { expect, test } from "@playwright/test";
+// Journey 014: the owner creates knowledge bases on the Knowledge page and shares them with installed
+// apps on each app's page. Your Space keeps the files in volumes of its own, and the apps given a
+// knowledge base read and write the same files.
+import { expect, test, type Page } from "@playwright/test";
 import { createOwner, docker, resetStack, sql } from "./helpers/stack.ts";
 import { setPassword, signIn } from "./helpers/ui.ts";
 
+test.describe.configure({ mode: "serial" });
+
 const PROJECT = "ys-e2e";
+const kit = (app: string) => `https://github.com/ys-fixtures/catalog/blob/main/apps/ys-fixtures/${app}.yaml`;
+const ONE = "ys-notes-one-web-1";
+const TWO = "ys-notes-two-web-1";
+const TWO_WORKER = "ys-notes-two-worker-1";
+const THREE = "ys-notes-three-web-1";
 
 /** A knowledge base's volume on the engine, found by its labels. Its name, or "" when there is none. */
 async function knowledgeVolume(name: string): Promise<string> {
@@ -12,9 +20,55 @@ async function knowledgeVolume(name: string): Promise<string> {
   return (await docker(["volume", "ls", "-q", ...filters.flatMap((f) => ["--filter", f])], false)).stdout.trim();
 }
 
-// A reset removes every volume that carries the installation's label, so it removes the knowledge
-// bases an earlier run left too.
+/** Runs a shell command in an app's container, as the user the app runs as. A command that fails fails the test. */
+async function inApp(container: string, script: string): Promise<string> {
+  return (await docker(["exec", container, "sh", "-c", script], false)).stdout.trim();
+}
+
+const containerId = async (container: string) => (await docker(["inspect", container, "--format", "{{.Id}}"], false)).stdout.trim();
+
+async function waitForJob(page: Page): Promise<void> {
+  const job = page.locator("section.job");
+  await expect(job).toHaveAttribute("data-job-state", /succeeded|failed/, { timeout: 120_000 });
+  expect(await job.getAttribute("data-job-state"), (await job.textContent()) ?? "").toBe("succeeded");
+}
+
+async function createBase(page: Page, name: string, title: string): Promise<void> {
+  await page.goto("/knowledge");
+  await page.getByLabel("Name").fill(name);
+  await page.getByLabel("Title").fill(title);
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.locator(`[data-knowledge="${name}"]`)).toContainText(title);
+}
+
+/** Installs a fixture app. The review says it can use knowledge bases and offers none to pick. */
+async function install(page: Page, app: string): Promise<void> {
+  await page.goto("/apps");
+  await page.getByLabel("Link to the app's kit").fill(kit(app));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  const knowledge = page.getByRole("region", { name: "Knowledge", exact: true });
+  await expect(knowledge).toContainText("can use the knowledge bases you share with it");
+  await expect(knowledge.getByRole("checkbox")).toHaveCount(0);
+  await page.getByRole("button", { name: "Install" }).click();
+  await waitForJob(page);
+}
+
+/** Gives the app exactly these knowledge bases on its page, by their titles. */
+async function share(page: Page, app: string, titles: string[]): Promise<void> {
+  await page.goto(`/apps/${app}`);
+  const knowledge = page.getByRole("region", { name: "Knowledge", exact: true });
+  // The list of knowledge bases loads after the page, and `all` doesn't wait for it.
+  await expect(knowledge.locator("[data-knowledge-choice]").first()).toBeVisible();
+  for (const choice of await knowledge.locator("[data-knowledge-choice]").all()) {
+    await choice.getByRole("checkbox").setChecked(titles.includes(((await choice.textContent()) ?? "").trim()));
+  }
+  await knowledge.getByRole("button", { name: "Save knowledge bases" }).click();
+  await waitForJob(page);
+}
+
 test.beforeAll(async () => {
+  // A reset removes every volume that carries the installation's label, so it removes the knowledge
+  // bases an earlier run left too.
   await resetStack();
 });
 
@@ -39,6 +93,7 @@ test("the owner creates a knowledge base, and Your Space keeps its files in a vo
   await page.getByRole("button", { name: "Create" }).click();
   const list = page.getByRole("list", { name: "Knowledge bases" });
   await expect(list.locator('[data-knowledge="course-notes"]')).toContainText("Course notes");
+  await expect(list.locator('[data-knowledge="course-notes"]')).toContainText("Not shared with any app yet.");
   await expect(page.getByLabel("Name")).toHaveValue("");
 
   // The same name again is refused, in words, and nothing is added.
@@ -68,8 +123,79 @@ test("the owner creates a knowledge base, and Your Space keeps its files in a vo
     "select a.kind || ' ' || k.name from event e join actor a on a.id = e.actor_id join event_knowledge_base k on k.event_id = e.id where e.type = 'knowledge.created'",
   );
   expect(recorded).toEqual(["human course-notes"]);
+});
 
-  // A knowledge base is still there after a reload.
-  await page.reload();
-  await expect(list.locator('[data-knowledge="course-notes"]')).toBeVisible();
+test("apps given a knowledge base share its files, in every service their kit lists", async ({ page }) => {
+  test.setTimeout(480_000);
+  await signIn(page, "sam");
+  await expect(page).toHaveURL(/\/$/);
+  await createBase(page, "recipes", "Recipes");
+
+  // An install gives no knowledge base.
+  await install(page, "notes-one");
+  expect(await inApp(ONE, "ls /knowledge 2>/dev/null | wc -l")).toBe("0");
+  await install(page, "notes-two");
+  await install(page, "notes-three");
+
+  // The first and third get Course notes. The second gets both.
+  await share(page, "notes-one", ["Course notes"]);
+  await share(page, "notes-two", ["Course notes", "Recipes"]);
+  await share(page, "notes-three", ["Recipes"]);
+
+  // A file one app writes is in the other, which runs as another user, and that app's file is here.
+  await inApp(ONE, "echo 'Week 1: cells' > /knowledge/course-notes/week-1.md");
+  expect(await inApp(TWO, "id -u")).toBe("1234");
+  expect(await inApp(TWO, "cat /knowledge/course-notes/week-1.md")).toBe("Week 1: cells");
+  await inApp(TWO, "echo 'Week 2: tissues' > /knowledge/course-notes/week-2.md && echo 'Lentil soup' > /knowledge/recipes/soup.md");
+  expect(await inApp(ONE, "cat /knowledge/course-notes/week-2.md")).toBe("Week 2: tissues");
+
+  // The worker service the second app's kit lists has the same files, at its own path.
+  expect(await inApp(TWO_WORKER, "cat /data/knowledge/course-notes/week-1.md /data/knowledge/recipes/soup.md")).toBe("Week 1: cells\nLentil soup");
+  // The first app's kit lists no worker, so its worker gets nothing.
+  expect(await inApp("ys-notes-one-worker-1", "ls /knowledge /data/knowledge 2>/dev/null | wc -l")).toBe("0");
+
+  // An app has only the knowledge bases it was given.
+  expect(await inApp(ONE, "ls /knowledge")).toBe("course-notes");
+  expect(await inApp(THREE, "ls /knowledge")).toBe("recipes");
+  expect(await inApp(THREE, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
+
+  // The app's page says where the folders are, behind the info icon, for each listed service.
+  await page.goto("/apps/notes-two");
+  const knowledge = page.getByRole("region", { name: "Knowledge", exact: true });
+  await expect(knowledge.getByLabel("Course notes")).toBeChecked();
+  await knowledge.getByRole("button", { name: "Where the app gets knowledge bases" }).click();
+  await expect(knowledge.locator('[data-knowledge-mount="web"]')).toContainText("/knowledge");
+  await expect(knowledge.locator('[data-knowledge-mount="worker"]')).toContainText("/data/knowledge");
+
+  // The Knowledge page names the apps each knowledge base is shared with.
+  await page.goto("/knowledge");
+  await expect(page.locator('[data-knowledge="course-notes"]')).toContainText("Shared with Notes one, Notes two");
+  await expect(page.locator('[data-knowledge="recipes"]')).toContainText("Shared with Notes three, Notes two");
+
+  // Taking one away recreates only the services that had the folder, and the files stay for the others.
+  const workerBefore = await containerId("ys-notes-one-worker-1");
+  const webBefore = await containerId(ONE);
+  await share(page, "notes-one", []);
+  expect(await inApp(ONE, "ls /knowledge 2>/dev/null | wc -l")).toBe("0");
+  expect(await containerId(ONE)).not.toBe(webBefore);
+  expect(await containerId("ys-notes-one-worker-1")).toBe(workerBefore);
+  expect(await inApp(TWO, "cat /knowledge/course-notes/week-1.md")).toBe("Week 1: cells");
+
+  // Each change is recorded against the owner.
+  const granted = await sql(
+    "select a.kind || ' ' || p.name || ' ' || k.name from event e join actor a on a.id = e.actor_id join app p on p.id = e.subject_app_id join event_knowledge_base k on k.event_id = e.id where e.type = 'knowledge.granted' order by p.name, k.name",
+  );
+  expect(granted).toEqual(["human notes-one course-notes", "human notes-three recipes", "human notes-two course-notes", "human notes-two recipes"]);
+  const revoked = await sql(
+    "select a.kind || ' ' || p.name || ' ' || k.name from event e join actor a on a.id = e.actor_id join app p on p.id = e.subject_app_id join event_knowledge_base k on k.event_id = e.id where e.type = 'knowledge.revoked'",
+  );
+  expect(revoked).toEqual(["human notes-one course-notes"]);
+
+  // Removing an app and deleting its data leaves the knowledge bases and their files.
+  await page.goto("/apps/notes-three");
+  await page.getByRole("button", { name: "Remove app", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
+  await waitForJob(page);
+  expect(await knowledgeVolume("recipes")).not.toBe("");
+  expect(await inApp(TWO, "cat /knowledge/recipes/soup.md")).toBe("Lentil soup");
 });

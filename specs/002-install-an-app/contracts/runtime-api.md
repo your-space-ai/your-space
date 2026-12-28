@@ -17,9 +17,21 @@ An **app spec**, sent with every request that resolves or applies an app:
   "interface": { "service": "web", "port": 3000 },
   "limits": { "web": { "memory": 1073741824, "cpus": 1 } },
   "egress": ["api.openai.com"],
-  "publish": { "port": 3000, "bind": "127.0.0.1", "frame": true }
+  "publish": { "port": 3000, "bind": "127.0.0.1", "frame": true },
+  "knowledge": { "mounts": [{ "service": "web", "path": "/knowledge" }], "bases": ["course-notes"] }
 }
 ```
+
+`knowledge` (optional, journey 014) mounts the knowledge bases the owner gave the app, by name, at
+`<path>/<name>` in each listed service, read-write, with `nocopy` so an image's files are never
+copied into one. Each is the external volume `ys-knowledge.<installation>.<name>`. `/apply` first
+checks that each is this installation's own, and a missing one, or one Your Space didn't make,
+stops the apply with a message. `mounts` lists 1 to 20 services, each once, with a path that follows
+the [kit format's rules](kit-format.md). `bases` lists at most 100 names, each once. `/check` takes
+the mounts with no bases, so the review refuses a listed service the file doesn't have, one of Your
+Space's own services, and a file whose listed service mounts anything of its own at or inside its
+path. An app's file can never name a knowledge base's volume, as a key, a volume's `name` or a
+mount's source, with or without `knowledge`.
 
 `publish` (optional, decision 2026-11-19) adds `ys-publish`, a Caddy of Your Space's that runs Your
 Space's own Caddy's image with `deploy/published.caddyfile`. It listens on `bind:port` of this
@@ -73,7 +85,7 @@ sends it to `/check` or `/apply` (2026-11-24).
 | `POST /apply` | app spec | NDJSON stream: `{ "step": "pull", "image" }`, `{ "step": "start" }`, …, then `{ "done": true }` or `{ "error": "…" }`, with `"code": "sign_in"` when a registry asked for a sign-in to download an image, or refused the one given; a published port something else took since it was checked gives an error naming it. While the app runs, a one-time service that finished and is unchanged isn't started again |
 | `POST /apps/{project}/down` | | Removes containers, networks and the anonymous volumes the containers mounted; keeps named volumes |
 | `DELETE /apps/{project}/volumes` | | Removes the app's volumes |
-| `GET /apps` | | `[{ project, app, services: [{ name, role, state, health, exitCode, oomKilled, outdated, framing }] }]` for every app this installation manages; `role` is `app`, `egress` or `publish`; `outdated` marks a `publish` service that doesn't run Your Space's Caddy's current image, or lets another origin than that Caddy's frame the app; `framing`, on a `publish` service that runs and lets that Caddy's origin frame the app, is its container's ID, shortened to 12 characters, which changes whenever the service is recreated |
+| `GET /apps` | | `[{ project, app, services: [{ name, role, state, health, exitCode, oomKilled, outdated, framing, knowledge }] }]` for every app this installation manages; `role` is `app`, `egress` or `publish`; `outdated` marks a `publish` service that doesn't run Your Space's Caddy's current image, or lets another origin than that Caddy's frame the app; `framing`, on a `publish` service that runs and lets that Caddy's origin frame the app, is its container's ID, shortened to 12 characters, which changes whenever the service is recreated |
 | `GET /apps/{project}/interface?id=&service=&port=` | | `{ address }` with the exact installed service's current IPv4 on the app's sealed bridge. Journey 005 uses this private socket endpoint before agent dispatch. The runtime checks the app row UUID, workspace installation, Compose project and service, declared interface port, running container ID and membership of the labeled network. An absent, ambiguous or mismatched endpoint is refused. |
 | `GET /apps/{project}/logs?service=&tail=` | | `{ lines: [...] }` |
 | `GET /apps/{project}/stats` | | `{ services: [{ name, memory, memoryLimit, cpuPercent }] }` |
