@@ -471,15 +471,17 @@ refusal says who stopped the call (decision 17).
 
 The open choices are the rule format (23a), matching (23b), the switch (23d), the first version's
 controls and its suggested placeholders (both in 23e), discovery (23f) and limits (23g).
-Section 23c applies the existing access lifetime. Section 23h describes the upgrade.
+Section 23c restates who owns access. The proposed controls in 23e cover what happens to saved
+rules when access changes. Section 23h describes the upgrade.
 
 ### 23a. What a rule is made of
 
 **Recommended, not yet confirmed.** A rule is a method and a path pattern. The method is `POST`,
 `PATCH`, `PUT` or `DELETE`, or any write. The pattern is a path under the app's API, in which a
 segment can be a placeholder that matches any one segment, and the pattern can end in a wildcard that
-matches everything below. `DELETE /rest/records/:id` asks before any one record is deleted, and
-`POST /rest/settings/*` asks before anything under settings is created.
+matches everything below. `DELETE /rest/records/:id` matches a delete request for one record.
+`POST /rest/settings/*` matches a post to a descendant such as `/rest/settings/notifications`.
+A post to the collection itself would need the separate path `/rest/settings`.
 
 The proposal uses the built-in Node.js 26 `URLPattern` pathname matcher for these three forms.
 The API root and every segment the owner keeps as "this one" are literal, including punctuation
@@ -508,11 +510,9 @@ case-sensitive app treats separately. The owner needs separate rules where an ap
 
 ### 23c. Whose the rules are
 
-**Decided (2026-12-01), restated.** The rules belong to the agent's access to the app, as the answer
-does (decision 16). Replacing the app's API key and rotating the agent's key keep them. Removing the
-agent's access to the app deletes them, and access given again later starts with none. Read only
-blocks every write and drops waiting writes. Rules on the same grant apply again when the owner
-restores Read and write.
+**Decided (2026-12-01).** Access belongs to the agent and app and survives rotation of either key
+(decision 16). Removing access ends the grant. Read only blocks every write and drops waiting
+writes (decision 20). On 2026-12-03 the owner chose approval rules scoped to that agent and app.
 
 ### 23d. Ask before every write
 
@@ -544,6 +544,9 @@ way.
   including its root. Removing that rule turns off the switch and preserves individual rules.
   The owner can remove each rule under the agent's App access. An edit opened before access was
   removed cannot change rules on a later grant.
+  We recommend keeping saved rules when either key changes or the owner selects Read only.
+  Restoring Read and write on the same grant would reactivate those rules. Removing access would
+  delete them, so a later grant would start with no rules. These choices await owner confirmation.
 
 The screen says "Ask me first" and shows a rule as an action and an address, such as "Delete ·
 /rest/records/any". Activity uses the observed method and one placeholder per segment the owner
@@ -682,13 +685,13 @@ Delivered with the first deliverable unless marked later.
   Your Space deletes Activity that has passed the limit within a minute. To be built. The same
   section sets how long a write waits and how long an approved write's reply is kept (decision 21).
 
-- **FR-017**: The proposed first version of decision 23 awaits owner confirmation. The owner keeps
-  approval rules for each agent and app. A rule selects a method or any write, and a pathname
-  pattern under the app's API in the forms described in 23a. A write whose method and decoded path
-  match a rule waits for the owner. Rules stay through a change of either key and are deleted with
-  the agent's access to the app. The owner can add a rule from an eligible Activity entry, choose
-  placeholders below the API root, use the every-write switch and remove rules from App access.
-  Only the owner sees the rules.
+- **FR-017**: The proposed first version of decision 23 awaits owner confirmation. An Activity
+  rule keeps the observed write method. The owner can keep individual path segments literal or
+  make them single-segment placeholders below the fixed API root. Only the every-write switch
+  covers all write methods and the whole API, including its root. The first version has no
+  control for adding a custom trailing wildcard. A write whose method and decoded path match a
+  rule waits for the owner. Rules follow the proposed lifetime in 23e. Only the owner sees the
+  rules and can remove them under App access.
 
 ## Sources
 
