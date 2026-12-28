@@ -145,6 +145,8 @@ const ADD_IMAGE_TOKEN = "on Your Space's GitHub page, or with docker compose exe
 /** Thrown inside a job's first step when a save changed nothing, so no job is recorded. */
 class NothingChanged extends Error {}
 
+const INTERRUPTED = "The change was interrupted by a restart of Your Space.";
+
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
@@ -993,11 +995,12 @@ export class AppsService {
   private async finishKnowledge(row: AppRow, services: ServiceState[], running: boolean): Promise<boolean> {
     const mounts = services.some((service) => service.knowledge?.length);
     if (!row.kit?.knowledge && !mounts) return false;
-    const removing = row.desired === "removed" && mounts;
+    const interrupted = row.stateReason === INTERRUPTED;
+    const removing = row.desired === "removed" && (mounts || interrupted);
     const granted = (await this.grants(row.id)).map((base) => base.name);
     const differs = this.knowledgeDiffers(row, services, running, granted);
     // An app that isn't running keeps the folders its stopped containers have until it next starts.
-    const act = removing || (running && row.desired === "running" && (differs.extra || differs.missing));
+    const act = removing || (row.desired === "running" && (interrupted || (running && (differs.extra || differs.missing))));
     if (!act) {
       this.finishing.delete(row.id);
       return false;
@@ -1006,14 +1009,17 @@ export class AppsService {
     // requests stay current.
     const waiting = this.finishing.get(row.id);
     if (waiting && Date.now() < waiting.at) return false;
-    // The app may have changed while the grants were read. A job that started meanwhile holds it,
-    // and an app removed or asked to be removed meanwhile must not be applied.
-    const [current] = await this.db.select({ state: app.state, desired: app.desired }).from(app).where(eq(app.id, row.id));
-    if (this.busy.has(row.id) || !current || current.state === "removed" || current.desired !== row.desired) return true;
-    const wait = waiting?.wait ?? FINISH_RETRY_MS;
-    this.finishing.set(row.id, { at: Date.now() + wait, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) });
-    log("info", removing ? "knowledge.finishing_removal" : "knowledge.finishing_change", { app: row.name });
-    await this.startJob(row.id, removing ? "remove" : "apply").catch(() => undefined);
+    try {
+      await this.startJob(row.id, removing ? "remove" : "apply", undefined, async (tx) => {
+        const [current] = await tx.select({ desired: app.desired, state: app.state, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update");
+        if (!current || current.state === "removed" || current.desired !== row.desired || current.updatedAt.getTime() !== row.updatedAt.getTime()) throw new NothingChanged();
+      });
+      const wait = waiting?.wait ?? FINISH_RETRY_MS;
+      this.finishing.set(row.id, { at: Date.now() + wait, wait: Math.min(wait * 2, FINISH_RETRY_MAX_MS) });
+      log("info", removing ? "knowledge.finishing_removal" : "knowledge.finishing_change", { app: row.name });
+    } catch (error) {
+      if (!(error instanceof NothingChanged || (error instanceof AppError && error.code === "busy"))) throw error;
+    }
     return true;
   }
 
@@ -1021,6 +1027,15 @@ export class AppsService {
   private async mountedKnowledge(name: string): Promise<Set<string>> {
     const services = (await this.runtime.apps()).find((report) => report.app === name)?.services ?? [];
     return new Set(services.flatMap((service) => service.knowledge ?? []));
+  }
+
+  private async recordedMounts(appId: string): Promise<string[]> {
+    const latest = await this.db.selectDistinctOn([eventKnowledgeBase.knowledgeBaseId], { name: knowledgeBase.name, type: event.type })
+      .from(event).innerJoin(eventKnowledgeBase, eq(event.id, eventKnowledgeBase.eventId))
+      .innerJoin(knowledgeBase, eq(eventKnowledgeBase.knowledgeBaseId, knowledgeBase.id))
+      .where(and(eq(event.subjectAppId, appId), inArray(event.type, ["knowledge.granted", "knowledge.revoked"])))
+      .orderBy(eventKnowledgeBase.knowledgeBaseId, desc(event.createdAt));
+    return latest.filter((entry) => entry.type === "knowledge.granted").map((entry) => entry.name);
   }
 
   /**
@@ -1101,6 +1116,7 @@ export class AppsService {
         // A removal also ends access to a knowledge base the app's containers still mount without a
         // grant, as after a change that couldn't be applied.
         const mountedBefore = await this.mountedKnowledge(row.name);
+        if (row.kit?.knowledge) for (const name of await this.recordedMounts(appId)) mountedBefore.add(name);
         await this.runtime.down(`ys-${row.name}`);
         // A removed app has no knowledge bases, so it starts with none if it is installed again. Each
         // one it had is recorded as taken away, in the same step as the removal.
@@ -1127,6 +1143,7 @@ export class AppsService {
         const pending: Promise<void>[] = [];
         // What the app's containers mount before the apply says what the apply takes away.
         const mountedBefore = row.kit?.knowledge ? await this.mountedKnowledge(row.name) : undefined;
+        if (mountedBefore) for (const name of await this.recordedMounts(appId)) mountedBefore.add(name);
         await this.runtime.apply(spec, (event) => {
           if (event.step === "check") pending.push(this.step(jobId, "Checking the app's file against Your Space's rules."));
           if (event.step === "pull" && event.image) {
@@ -1196,12 +1213,12 @@ export class AppsService {
       .update(installJob)
       .set({ state: "failed", error: "Interrupted by a restart of Your Space. Start the app again.", finishedAt: new Date() })
       .where(eq(installJob.state, "running"))
-      .returning({ appId: installJob.appId });
-    for (const { appId } of interrupted) {
+      .returning({ appId: installJob.appId, kind: installJob.kind });
+    for (const { appId, kind } of interrupted) {
       await this.db
         .update(app)
-        .set({ state: "failed", stateReason: "The change was interrupted by a restart of Your Space.", updatedAt: new Date() })
-        .where(and(eq(app.id, appId), inArray(app.state, ["installing", "starting"])));
+        .set({ state: "failed", stateReason: INTERRUPTED, updatedAt: new Date() })
+        .where(and(eq(app.id, appId), or(inArray(app.state, ["installing", "starting"]), and(sql`${app.kit}->'knowledge' is not null`, ne(app.state, "removed"), sql`${kind} in ('apply', 'remove')`))));
     }
   }
 

@@ -191,19 +191,29 @@ describe("the regular check of the apps", () => {
     expect((await events("knowledge.revoked")).map((e) => e.knowledgeBase)).toEqual(["course-notes"]);
   });
 
-  it("keeps the app's state current between two tries", async () => {
+  it("keeps the failed change visible between two tries", async () => {
     await give(["course-notes"]);
     await savedWithoutApply([]);
     runtime.failApply = "The engine stopped answering.";
     await check();
-    // The first try failed, which marks the app failed, and the next try waits a minute. The app's
-    // services still run, and the check goes on to say so and doesn't skip the app while it waits.
+    // The old containers still run with the previous grant while the retry waits.
     expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("failed");
     const before = applies();
     await server.apps!.reconcile();
     await settled();
     expect(applies()).toBe(before);
-    expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("running");
+    expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("failed");
+  });
+
+  it("records the detached mount when a restart interrupted settlement", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    runtime.running.delete("ys-notes");
+    await t.db.update(app).set({ state: "failed", stateReason: "The change was interrupted by a restart of Your Space." }).where(eq(app.name, "notes"));
+    await check();
+    await check();
+    expect(mounted()).toEqual([]);
+    expect((await events("knowledge.revoked")).map((e) => e.knowledgeBase)).toEqual(["course-notes"]);
   });
 
   it("finishes a removal the owner asked for, and records what it takes away against Your Space", async () => {
