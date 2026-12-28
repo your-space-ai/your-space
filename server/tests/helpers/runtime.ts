@@ -89,6 +89,11 @@ export class FakeRuntime implements Runtime {
   }
 
 
+  async stop(project: string) {
+    this.calls.push({ method: "stop", project });
+    this.running.set(project, (this.running.get(project) ?? []).map((service) => ({ ...service, state: "exited" })));
+  }
+
   async down(project: string) {
     this.calls.push({ method: "down", project });
     this.running.delete(project);

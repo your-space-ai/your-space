@@ -356,6 +356,7 @@ const applyingProjects = new Map<string, readonly string[]>();
 /** Pulls what is missing, starts the app, and connects Your Space's proxy to its network. */
 export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
   if (applyingProjects.has(spec.project) || removing.has(spec.project)) throw new EngineError("The app is busy with another change. Try again.", 409);
+  if (spec.knowledge?.bases.some((name) => volumeChanges.has(name))) throw new EngineError("A knowledge base is being changed. Try again.", 409);
   applyingProjects.set(spec.project, spec.knowledge?.bases ?? []);
   try {
     await applyProject(spec, emit);
@@ -895,6 +896,7 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
  */
 export function deleteKnowledge(name: string): Promise<{ deleted: boolean }> {
   return changeVolume(name, async () => {
+    if ([...applyingProjects.values()].some((bases) => bases.includes(name))) throw new EngineError(`An app is still applying ${name}. Try again when it finishes.`, 409);
     if (!(await knowledgeOf(name))) return { deleted: false };
     const volume = knowledgeVolume(INSTALLATION, name);
     await removeLeftInits(volume);

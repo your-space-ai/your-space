@@ -127,6 +127,7 @@ export interface Runtime {
   engine(): Promise<EngineInfo>;
   check(spec: AppSpec): Promise<CheckAnswer>;
   apply(spec: AppSpec, onEvent: (event: ApplyEvent) => void): Promise<void>;
+  stop(project: string): Promise<void>;
   down(project: string): Promise<void>;
   deleteVolumes(project: string): Promise<void>;
   apps(): Promise<{ project: string; app: string; services: ServiceState[] }[]>;
@@ -228,6 +229,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
       if (failure) throw new RuntimeError(failure, 502, code ?? "apply_failed");
       if (!done) throw new RuntimeError("The runtime manager stopped before the app started.", 502, "apply_interrupted");
     },
+    stop: async (project) => void (await json("POST", `${p(project)}/stop`, undefined, socketPath)),
     down: async (project) => void (await json("POST", `${p(project)}/down`, undefined, socketPath)),
     deleteVolumes: async (project) => void (await json("DELETE", `${p(project)}/volumes`, undefined, socketPath)),
     apps: () => json("GET", "/apps", undefined, socketPath),
