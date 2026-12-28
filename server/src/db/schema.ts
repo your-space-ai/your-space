@@ -184,6 +184,7 @@ export const app = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     /** Each removal gives kept-data confirmations a new identity, even when the installation ID stays the same. */
     removalId: uuid("removal_id"),
+    deletionPending: boolean("deletion_pending").notNull().default(false),
     removedAt: timestamp("removed_at", { withTimezone: true }),
   },
   (t) => [

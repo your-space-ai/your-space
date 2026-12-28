@@ -1,5 +1,5 @@
 {
-  "id": "7d3b97ac-39b6-42cf-ab0c-5d26c1a9254d",
+  "id": "c144d305-a18f-4d54-ab44-297be8a77f1a",
   "prevId": "151aee17-63ee-4a6b-8bb4-99507653a318",
   "version": "7",
   "dialect": "postgresql",
@@ -1244,6 +1244,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "deletion_pending": {
+          "name": "deletion_pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "removed_at": {
           "name": "removed_at",

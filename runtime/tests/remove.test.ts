@@ -175,3 +175,29 @@ it("keeps every named volume when another container holds the second one", async
   await expect(deleteVolumes("ys-tasks")).rejects.toThrow("still uses");
   expect(events).toEqual([]);
 });
+
+it.each([409, null])("reports partial deletion without exposing the engine response (%s)", async (status) => {
+  vi.mocked(engineModule.listContainers).mockResolvedValue([]);
+  vi.mocked(engineModule.engineJson).mockResolvedValueOnce({ Volumes: [{ Name: "first" }, { Name: "second" }] }).mockResolvedValueOnce([]);
+  const sensitive = "/synthetic/private/folder";
+  const remove = vi.mocked(engineModule.engine)
+    .mockResolvedValueOnce({ status: 204, body: "" })
+    .mockImplementationOnce(async () => {
+      if (status === null) throw new Error(sensitive);
+      return { status, body: sensitive };
+    });
+  const warning = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const first = deleteVolumes("ys-tasks");
+    const retry = deleteVolumes("ys-tasks");
+    expect(retry).toBe(first);
+    await expect(first).rejects.toThrow("could not finish deleting");
+    expect(remove.mock.calls.slice(-2).map(([method, path]) => [method, path])).toEqual([["DELETE", "/volumes/first"], ["DELETE", "/volumes/second"]]);
+    expect(warning).toHaveBeenCalledTimes(1);
+    const [message] = warning.mock.calls[0]!;
+    expect(JSON.parse(String(message))).toMatchObject({ event: "app.volume_deletion_failed", project: "ys-tasks", completed: 1, total: 2, engineStatus: status });
+    expect(message).not.toContain(sensitive);
+  } finally {
+    warning.mockRestore();
+  }
+});

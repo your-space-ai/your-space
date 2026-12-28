@@ -69,6 +69,8 @@ never shown in the pane.
 
 Each retained entry and each removed app’s details also include `removal`. The value identifies
 the removal the owner reviewed. Reinstalling and removing the app again gives it a new value.
+A retained entry's `deletionPending` flag prevents reuse while deletion is running or its outcome is
+unknown. The owner can retry the same removal. A holder refusal on the first preflight permits reuse.
 
 ## Commands
 

@@ -124,6 +124,7 @@ export interface AppSummary {
 
 export interface RetainedApp {
   removal: string;
+  deletionPending: boolean;
   name: string;
   title: string;
   repo: string;

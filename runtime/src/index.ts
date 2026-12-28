@@ -22,17 +22,12 @@ import {
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
+import { log } from "./log.ts";
 import { engineInfo, EngineError } from "./engine.ts";
 
 import { SOCKET_PATH as SOCKET } from "./socket.ts";
 /** The server runs as node (1000), which must be able to use the socket. */
 const SERVER_UID = 1000;
-
-function log(level: string, event: string, fields: Record<string, unknown> = {}): void {
-  const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
-  if (level === "error" || level === "warn") console.error(line);
-  else console.log(line);
-}
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
   let size = 0;
@@ -58,7 +53,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 function failure(res: ServerResponse, error: unknown): void {
   if (error instanceof SpecError) return send(res, 400, { error: "refused", message: error.message });
   if (error instanceof EngineError) {
-    return send(res, error.status, { error: error.status === 503 ? "engine_unreachable" : "engine_error", message: error.message });
+    return send(res, error.status, { error: error.code === "volumes_in_use" ? error.code : error.status === 503 ? "engine_unreachable" : "engine_error", message: error.message });
   }
   log("error", "runtime.unhandled", { errorName: (error as Error)?.name });
   send(res, 500, { error: "internal_error", message: "Something went wrong in the runtime manager." });
