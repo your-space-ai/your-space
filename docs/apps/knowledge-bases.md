@@ -45,8 +45,9 @@ user may not be able to change that file.
 If the app can't be restarted with the new folders, its page shows it as failed with the reason, and
 your choice stays saved. Your Space then finishes the change by itself. About every 15 seconds it
 compares the folders the app's running parts have with the knowledge bases you gave it, and restarts
-those parts when they differ. If that fails, it tries again after a minute, then waits twice as long
-each time, up to an hour. The same happens when Your Space itself stops or restarts in the middle of
+those parts when they differ. If an earlier change detached a folder before Your Space could record
+the revocation, the next successful check records it once. After a failed attempt ends, Your Space
+waits a minute before retrying, then twice as long each time, up to an hour. The same happens when Your Space itself stops or restarts in the middle of
 a change. You can also choose **Start** on the app's page to try at once.
 
 An app the owner stopped gets its saved folders when it next starts. If an interrupted change left an app offline that should be running, Your Space retries its start. When Your Space finishes an interrupted removal, it records the release of the app’s knowledge bases against Your Space.
