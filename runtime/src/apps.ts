@@ -1,6 +1,5 @@
 // What the runtime manager does with apps: check, apply, stop, remove, and report.
 import { randomUUID } from "node:crypto";
-import { log } from "./log.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
@@ -43,6 +42,7 @@ import {
   type ContainerSummary,
   type ImageCheck,
 } from "./engine.ts";
+import { log } from "./log.ts";
 import { inPool, lookupLayout, LookupPoolError, lookupPool, mergeDenials, parseLookupDenials, pickRange } from "./lookup.ts";
 
 export const INSTALLATION = process.env.YS_INSTALLATION || "your-space";

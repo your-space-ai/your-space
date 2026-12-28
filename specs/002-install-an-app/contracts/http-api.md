@@ -24,7 +24,7 @@ Errors use journey 001's shape `{ "error": "<code>", "message": "…" }`.
 | `POST /api/apps/{name}/requests/{id}/approve` | | `202 { jobId }` |
 | `POST /api/apps/{name}/requests/{id}/dismiss` | | `204` |
 | `POST /api/apps/{name}/remove` | | `202 { jobId }`; data is kept |
-| `DELETE /api/apps/{name}/data` | `{ confirm: "<name>", removal }` | `204`; only for a removed app. Supply the opaque `removal` value from the retained entry or the removed app’s details. A client with a missing or stale value receives `409 stale_removal` and must refresh before asking for confirmation again. |
+| `DELETE /api/apps/{name}/data` | `{ confirm: "<name>", removal }` | `204`; only for a removed app. Supply the opaque `removal` value from the retained entry or the removed app’s details. A client with a missing or stale value receives `409 stale_removal` and must refresh before asking for confirmation again. A concurrent deletion for this app returns `409 deletion_pending`. If the app still has containers or any container still holds one of its volumes, preflight returns `409 volumes_in_use` before this attempt erases anything. |
 | `GET /api/apps/{name}/open?return=/path` | | `302` to the app's handoff, or to sign-in. `return` must start with a single `/`; anything else (a scheme, `//`, a backslash) becomes `/`. Sent with `Referrer-Policy: no-referrer` |
 | `GET /api/jobs/{id}` | | `{ id, state, steps, error }` |
 | `GET /api/engine` | | `{ reachable, version, arch, cpus, memory, connection, apps: [{ name, memory, cpuPercent }] }` |
@@ -69,7 +69,8 @@ never shown in the pane.
 
 Each retained entry and each removed app’s details also include `removal`. The value identifies
 the removal the owner reviewed. Reinstalling and removing the app again gives it a new value.
-A retained entry's `deletionPending` flag prevents reuse while deletion is running or its outcome is
+While a retained entry's `deletionPending` flag is set, `POST /api/kits/preview` for that app
+returns `409 deletion_pending`. Reuse stays blocked while deletion is running or its outcome is
 unknown. The owner can retry the same removal. A holder refusal on the first preflight permits reuse.
 
 ## Commands
