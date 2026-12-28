@@ -127,6 +127,7 @@ export interface Runtime {
   engine(): Promise<EngineInfo>;
   check(spec: AppSpec): Promise<CheckAnswer>;
   apply(spec: AppSpec, onEvent: (event: ApplyEvent) => void): Promise<void>;
+  stop(project: string): Promise<void>;
   down(project: string): Promise<void>;
   deleteVolumes(project: string): Promise<void>;
   apps(): Promise<{ project: string; app: string; services: ServiceState[] }[]>;
@@ -136,7 +137,10 @@ export interface Runtime {
   /** Whether the app can be published on bind:port of this machine; `by` names a container that uses it. */
   checkPort(project: string, publish: { port: number; bind: string }): Promise<{ inUse: boolean; by?: string }>;
   /** Creates a knowledge base's storage, or keeps this installation's own that has its name. */
-  createKnowledge(name: string): Promise<{ created: boolean }>;
+  createKnowledge(name: string): Promise<{ created: boolean; generation?: string }>;
+  verifyKnowledge(name: string, generation: string): Promise<{ verified: true }>;
+  /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
+  deleteKnowledge(name: string, generation: string, requestId: string): Promise<{ generation: string; requestId: string } & ({ deleted: true } | { deleted: false; message: string })>;
 }
 
 function call(method: string, path: string, body?: unknown, onLine?: (line: string) => void, socketPath = RUNTIME_SOCKET, deadlineMs?: number): Promise<{ status: number; text: string }> {
@@ -226,6 +230,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
       if (failure) throw new RuntimeError(failure, 502, code ?? "apply_failed");
       if (!done) throw new RuntimeError("The runtime manager stopped before the app started.", 502, "apply_interrupted");
     },
+    stop: async (project) => void (await json("POST", `${p(project)}/stop`, undefined, socketPath)),
     down: async (project) => void (await json("POST", `${p(project)}/down`, undefined, socketPath)),
     deleteVolumes: async (project) => void (await json("DELETE", `${p(project)}/volumes`, undefined, socketPath)),
     apps: () => json("GET", "/apps", undefined, socketPath),
@@ -235,5 +240,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     denials: (project) => json("GET", `${p(project)}/denials`, undefined, socketPath),
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
+    verifyKnowledge: (name, generation) => json("GET", `/knowledge/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
+    deleteKnowledge: (name, generation, requestId) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation, requestId }, socketPath),
   };
 }

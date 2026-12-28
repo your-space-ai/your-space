@@ -7,6 +7,7 @@ import {
   apply,
   check,
   createKnowledge,
+  deleteKnowledge,
   checkPort,
   connectProxyToAll,
   deleteVolumes,
@@ -19,8 +20,10 @@ import {
   logs,
   SpecError,
   stats,
+  stop,
   stopAll,
   validateKnowledgeName,
+  verifyKnowledge,
   validatePortCheck,
   validateSpec,
 } from "./apps.ts";
@@ -83,6 +86,17 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     log("info", "knowledge.created", { name, created: created.created });
     return send(res, 200, created);
   }
+  const knowledge = /^\/knowledge\/([a-z0-9-]{1,40})$/.exec(pathname);
+  if (knowledge && method === "GET") {
+    await verifyKnowledge(validateKnowledgeName(knowledge[1]!), url.searchParams.get("generation"));
+    return send(res, 200, { verified: true });
+  }
+  if (knowledge && method === "DELETE") {
+    const { generation, requestId } = ((await readBody(req)) ?? {}) as { generation?: unknown; requestId?: unknown };
+    const deleted = await deleteKnowledge(validateKnowledgeName(knowledge[1]!), generation, requestId);
+    log("info", deleted.deleted ? "knowledge.deleted" : "knowledge.removal_refused", { name: knowledge[1] });
+    return send(res, 200, deleted);
+  }
   if (method === "POST" && pathname === "/apply") {
     const spec = validateSpec(await readBody(req));
     // Progress as one JSON object per line; the last line says whether it worked.
@@ -105,6 +119,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (match) {
     const project = match[1]!;
     const action = match[2] ?? "";
+    if (method === "POST" && action === "/stop") return (await stop(project), send(res, 200, { ok: true }));
     if (method === "POST" && action === "/down") return (await down(project), send(res, 200, { ok: true }));
     if (method === "DELETE" && action === "/volumes") return (await deleteVolumes(project), send(res, 200, { ok: true }));
     if (method === "GET" && action === "/stats") return send(res, 200, await stats(project));

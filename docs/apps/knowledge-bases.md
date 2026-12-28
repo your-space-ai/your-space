@@ -52,6 +52,44 @@ a change. You can also choose **Start** on the app's page to try at once.
 
 An app the owner stopped gets its saved folders when it next starts. If an interrupted change left an app offline that should be running, Your Space retries its start. When Your Space finishes an interrupted removal, it records the release of the app’s knowledge bases against Your Space.
 
+## Rename a knowledge base
+
+On the **Knowledge** page, choose **Rename** beside the knowledge base, type the new title and choose
+**Save title**. Only the title changes. The name stays the same, so its folder in your apps and its
+files are untouched, and no app restarts.
+
+## Delete a knowledge base
+
+Deleting a knowledge base deletes its files from this machine, and they can't be brought back.
+
+1. On the **Knowledge** page, choose **Delete** beside the knowledge base. Your Space names the apps
+   it is shared with.
+2. Type the knowledge base's name and choose **Delete knowledge base**.
+
+Your Space first takes the knowledge base away from every app that has it, which restarts the parts
+of those apps that use it. If a stopped app still mounts the folder, Your Space starts the app without the folder and stops it again.
+
+If an app can't let go of the knowledge base, nothing is deleted, that app keeps it, and the message
+names the app. Fix what stops the app from restarting, then delete again. The files remain until
+the original volume is removed. A restart never starts or repeats that removal. If Your Space
+recorded the engine's acknowledgement but still lists the base, confirming again removes the
+stale entry. The original owner's deletion is recorded once.
+
+If the app could not release the folder and its mounts cannot be inspected, the original grant
+stays in place. A completed, audited release stays revoked even if a later step failed.
+
+If the runtime confirms that it refused this removal because the volume is in use, release the
+identified mount and confirm again. Your Space verifies the original volume again. If an app
+released the folder but could not stop, its grant stays revoked and Your Space retries the stop.
+
+If Your Space reports that the outcome is unknown, the entry stays and retries leave storage
+alone. The operator can check the original engine and disk, inspect its volume names and
+generation labels, and compare the base's database ID with its linked `knowledge.removal_requested`
+and `knowledge.deleted` events. Only a recorded acknowledgement permits the normal metadata
+cleanup. An absent volume, an offline disk, a replacement, or an older volume without a generation
+cannot prove removal. If the operator cannot verify the outcome, keep the entry. There is no
+manual completion action in this release.
+
 ## For kit authors
 
 A kit asks for knowledge with one line. The app's interface service then gets each knowledge base
@@ -78,13 +116,14 @@ has the full rules.
 ## Where the files are
 
 Your Space keeps each knowledge base in a Docker volume of its own on the machine that runs your
-apps, named `ys-knowledge.<installation>.<name>`. The files in it are not encrypted. They stay until
-the knowledge base is deleted, and nothing deletes one yet. The backup that
+apps, named `ys-knowledge.<installation>.<name>.<generation>`. The files in it are not encrypted. They stay until
+the knowledge base is deleted. The backup that
 [an upgrade takes](../operate/index.md) holds the database only, so it doesn't include these files,
 which stay in their volume like your apps' data.
 
 What Your Space records in its database is the knowledge base's name and title, who created it and
-when, which apps you shared it with, and each time you shared it or took it away. Its log records
+when, which apps you shared it with, and each time you shared it, took it away, renamed it or
+deleted it. The record of a deleted knowledge base keeps its name. Its log records
 the name when one is created. Neither holds any file or file name.
 
 ## If creating one fails

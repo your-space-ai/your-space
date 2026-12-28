@@ -27,6 +27,7 @@ export class FakeRuntime implements Runtime {
   stopping = false;
   /** The knowledge bases' storage, by name. */
   knowledge = new Set<string>();
+  generations = new Map<string, string>();
   /** A refusal for the next createKnowledge, as when the engine can't make the volume. */
   failKnowledge: RuntimeError | undefined;
   /** Per project, the spec its containers run, from its last apply that succeeded. */
@@ -89,6 +90,11 @@ export class FakeRuntime implements Runtime {
   }
 
 
+  async stop(project: string) {
+    this.calls.push({ method: "stop", project });
+    this.running.set(project, (this.running.get(project) ?? []).map((service) => ({ ...service, state: "exited" })));
+  }
+
   async down(project: string) {
     this.calls.push({ method: "down", project });
     this.running.delete(project);
@@ -119,7 +125,25 @@ export class FakeRuntime implements Runtime {
     if (this.failKnowledge) throw this.failKnowledge;
     const created = !this.knowledge.has(name);
     this.knowledge.add(name);
-    return { created };
+    if (created) this.generations.set(name, crypto.randomUUID());
+    return { created, generation: this.generations.get(name) };
+  }
+
+  /** Like the engine, a volume that any container mounts, running or stopped, isn't deleted. */
+  async verifyKnowledge(name: string, generation: string) {
+    if (this.failKnowledge) throw this.failKnowledge;
+    if (!this.knowledge.has(name) || this.generations.get(name) !== generation) throw new RuntimeError("Cannot verify the original volume.", 409, "engine_error");
+    return { verified: true as const };
+  }
+
+  async deleteKnowledge(name: string, generation: string, requestId: string) {
+    this.calls.push({ method: "deleteKnowledge", project: name });
+    if (this.failKnowledge) throw this.failKnowledge;
+    await this.verifyKnowledge(name, generation);
+    const users = [...this.running].filter(([, services]) => services.some((service) => service.knowledge?.includes(name))).map(([project]) => project.slice(3));
+    if (users.length) return { requestId, generation, deleted: false as const, message: `The knowledge base ${name} is still mounted by ${users.join(", ")}, so it wasn't deleted.` };
+    this.knowledge.delete(name);
+    return { requestId, generation, deleted: true as const };
   }
 
   async checkPort(project: string, publish: { port: number; bind: string }) {

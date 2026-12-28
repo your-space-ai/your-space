@@ -84,3 +84,8 @@ Adds `subject_app_id uuid null → app (on delete set null)` and the types `app.
 Install previews and pass handoff codes are kept in the server's memory (30 minutes and 60 seconds).
 Passes are signed cookies. The adapted Compose file is rebuilt from the stored file, kit, pins,
 settings and limits each time an app is applied, so secret values are never stored in it.
+
+A knowledge removal attempt uses its dispatch UUID as its event ID. A verified refusal for that
+attempt changes its type from `knowledge.removal_requested` to `knowledge.removal_refused`. Its
+ID, actor, time and linked base remain unchanged. A fresh owner attempt has a separate ID. An
+uncertain attempt retains its requested status, and a confirmed deletion has its own event.

@@ -72,6 +72,10 @@ export type EventType =
   | "app.removed"
   | "app.data_deleted"
   | "knowledge.created"
+  | "knowledge.retitled"
+  | "knowledge.removal_refused"
+  | "knowledge.removal_requested"
+  | "knowledge.deleted"
   | "knowledge.granted"
   | "knowledge.revoked";
 

@@ -24,7 +24,7 @@ An **app spec**, sent with every request that resolves or applies an app:
 
 `knowledge` (optional, journey 014) mounts the knowledge bases the owner gave the app, by name, at
 `<path>/<name>` in each listed service, read-write, with `nocopy` so an image's files are never
-copied into one. Each is the external volume `ys-knowledge.<installation>.<name>`. `/apply` first
+copied into one. Each is the external volume `ys-knowledge.<installation>.<name>.<generation>`. `/apply` first
 checks that each is this installation's own, and a missing one, or one Your Space didn't make,
 stops the apply with a message. `mounts` lists 1 to 20 services, each once, with a path that follows
 the [kit format's rules](kit-format.md). `bases` lists at most 100 names, each once. `/check` takes
@@ -91,7 +91,10 @@ sends it to `/check` or `/apply` (2026-11-24).
 | `GET /apps/{project}/stats` | | `{ services: [{ name, memory, memoryLimit, cpuPercent }] }` |
 | `GET /apps/{project}/denials` | | `{ hosts: [{ host, attempts, lastSeen }] }` from the egress proxy's log |
 | `POST /apps/{project}/port` | `{ publish: { port, bind } }` | `{ inUse, by? }`: whether the app can be published on `bind:port`. `by` names a running container that publishes it (the app's own Caddy doesn't count); otherwise a short-lived container of Your Space's Caddy's image tries to publish it, and `inUse` without `by` means another program uses it. 502 when the check itself fails, 503 when Your Space's Caddy isn't running |
-| `POST /knowledge` | `{ name }` | `{ created }`. Creates a knowledge base's volume (journey 014), named `ys-knowledge.<installation>.<name>` and labelled `ai.your-space.installation`, `ai.your-space.role=knowledge` and `ai.your-space.knowledge=<name>`, never with a Compose project's labels. A short-lived container of the runtime manager's own image then gives its folder to user and group 1000 with mode `2777`. A volume of that name that is this installation's already is kept with its files, its folder is set up again, and `created` is `false`. `409` when a volume of that name exists that Your Space didn't make. The name is 1 to 40 lowercase letters, digits and dashes, beginning and ending with a letter or digit. |
+| `POST /knowledge` | `{ name }` | `{ created, generation? }`. A new volume has a unique generation in its name and immutable label. An older volume without a generation can be kept and mounted. Deletion requires positive generation evidence. The runtime names the new volume `ys-knowledge.<installation>.<name>.<generation>` and labels it with `ai.your-space.installation`, `ai.your-space.role=knowledge` and `ai.your-space.knowledge=<name>`, never with a Compose project's labels. A short-lived container of the runtime manager's own image then gives its folder to user and group 1000 with mode `2777`. A volume of that name that is this installation's already is kept with its files, its folder is set up again, and `created` is `false`. `409` when a volume of that name exists that Your Space didn't make. The name is 1 to 40 lowercase letters, digits and dashes, beginning and ending with a letter or digit. |
+| `POST /apps/{project}/stop` | | `{ ok: true }`. Stops the project and preserves its containers and volumes. |
+| `GET /knowledge/{name}?generation={uuid}` | | `{ verified: true }` confirms the original labelled volume on the current engine. Missing storage, ambiguous matches and another generation are refused. |
+| `DELETE /knowledge/{name}` | `{ generation, requestId }` | Both outcomes echo the verified generation and dispatch ID. `deleted: false` with a message confirms the runtime refused the request before removal or the engine refused that exact volume as in use. `deleted: true` requires a positive engine acknowledgement for the original physical volume. The runtime checks the generation again after releasing setup containers and checking mounts. It refuses legacy, missing, in-use and replacement volumes. |
 | `POST /stop-all` | | Stops every managed app and refuses `/apply` until the runtime manager restarts |
 
 Errors: `{ "error": "<code>", "message": "…" }` with status 400 (the spec is refused), 404, 409

@@ -870,6 +870,75 @@ export class AppsService {
     };
   }
 
+  readonly deletingKnowledge = new Set<string>();
+
+  /** A lost removal acknowledgement keeps the base fenced after the server restarts. */
+  async removalDispatched(db: Pick<Db, "select">, ids: string[]) {
+    if (!ids.length) return false;
+    const rows = await db.select({ id: event.id }).from(eventKnowledgeBase)
+      .innerJoin(event, eq(event.id, eventKnowledgeBase.eventId))
+      .where(and(inArray(eventKnowledgeBase.knowledgeBaseId, ids), eq(event.type, "knowledge.removal_requested"))).limit(1);
+    return rows.length > 0;
+  }
+
+  /** The app stays reserved through verification and any restoration of the grant. */
+  async releaseKnowledge(row: AppRow, base: { id: string; name: string }, actorId: string): Promise<void> {
+    if (this.busy.has(row.id)) throw new AppError(409, "busy", `${row.title} is busy with another change.`);
+    this.busy.add(row.id);
+    let grant: typeof appKnowledgeBase.$inferSelect | undefined;
+    let previousEvent: string | undefined;
+    let released = false;
+    try {
+      const [current] = await this.db.select().from(app).where(eq(app.id, row.id));
+      if (!current || current.state === "removed") return;
+      if (current.desired === "removed") throw new AppError(409, "busy", "Its removal must finish first.");
+      const mounted = await this.mountedKnowledge(row.name);
+      const take = async (tx: Tx) => {
+        previousEvent = (await this.lastKnowledgeAccess(row.id, tx)).get(base.name)?.eventId;
+        [grant] = await tx.delete(appKnowledgeBase).where(and(eq(appKnowledgeBase.appId, row.id), eq(appKnowledgeBase.knowledgeBaseId, base.id))).returning();
+      };
+      if (!mounted.has(base.name)) {
+        await this.db.transaction(async (tx) => {
+          await take(tx);
+          if (grant) await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
+        });
+        return;
+      }
+      const jobId = await this.createJob(row.id, "apply", take);
+      try {
+        await this.runJob(jobId, row.id, "apply", actorId);
+        const job = await this.job(jobId);
+        if (job.state !== "succeeded") throw new AppError(409, "in_use", job.error ?? "It couldn't be restarted.");
+        // A successful job verified the mounts and committed the revocation.
+        released = true;
+      } finally {
+        if (current.desired === "stopped") {
+          await this.runtime.stop(`ys-${row.name}`);
+          await this.refreshState(row.name);
+        }
+      }
+    } catch (error) {
+      if (released) throw new AppError(409, "stop_failed", `${row.title} released ${base.name}, but Your Space could not confirm the app stopped. The files remain. Your Space will retry stopping the app.`);
+      if (grant) {
+        const original = grant;
+        const mounted = await this.mountedKnowledge(row.name).catch(() => undefined);
+        await this.db.transaction(async (tx) => {
+          const audit = (await this.lastKnowledgeAccess(row.id, tx)).get(base.name);
+          if (audit?.type === "knowledge.revoked" && audit.eventId !== previousEvent) return;
+          if (!mounted || mounted.has(base.name)) {
+            await tx.insert(appKnowledgeBase).values(original).onConflictDoNothing();
+          } else if (audit?.type !== "knowledge.revoked") {
+            await recordEvent(tx, "knowledge.revoked", actorId, null, row.id, base);
+          }
+        });
+      }
+      const message = error instanceof AppError || error instanceof RuntimeError ? error.message : "Your Space couldn't verify its folders.";
+      throw new AppError(409, "in_use", `${row.title} couldn't release ${base.name}, so nothing was deleted. ${message}`);
+    } finally {
+      this.busy.delete(row.id);
+    }
+  }
+
   /** Whether a job of the app is under way. */
   isBusy(appId: string): boolean {
     return this.busy.has(appId);
@@ -923,7 +992,8 @@ export class AppsService {
       if (current.desired !== row.desired || current.updatedAt.getTime() !== row.updatedAt.getTime()) {
         throw new AppError(409, "busy", "The app changed just now. Try again.");
       }
-      const wanted = names.length ? await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.name, names)) : [];
+      const wanted = names.length ? await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.name, names)).for("share") : [];
+      if (names.some((name) => this.deletingKnowledge.has(name)) || await this.removalDispatched(tx, wanted.map((base) => base.id))) throw new AppError(409, "busy", "A knowledge base is being deleted. Refresh and try again.");
       const unknown = names.filter((base) => !wanted.some((found) => found.name === base));
       if (unknown.length) throw new AppError(400, "unknown_knowledge_base", `There is no knowledge base called ${unknown.join(", ")}.`);
       const had = await tx.select({ id: appKnowledgeBase.knowledgeBaseId }).from(appKnowledgeBase).where(eq(appKnowledgeBase.appId, row.id));
@@ -1035,7 +1105,7 @@ export class AppsService {
   /** The last audited transition survives a runtime failure after Compose already detached a folder. */
   private async lastKnowledgeAccess(appId: string, db: Pick<Db, "selectDistinctOn"> = this.db) {
     const latest = await db.selectDistinctOn([eventKnowledgeBase.knowledgeBaseId], {
-      id: knowledgeBase.id, name: knowledgeBase.name, type: event.type,
+      id: knowledgeBase.id, name: knowledgeBase.name, type: event.type, eventId: event.id,
       regranted: sql<boolean>`${appKnowledgeBase.createdAt} > ${event.createdAt}`,
     })
       .from(event).innerJoin(eventKnowledgeBase, eq(event.id, eventKnowledgeBase.eventId))
@@ -1115,18 +1185,20 @@ export class AppsService {
     if (this.busy.has(appId)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
     this.busy.add(appId);
     try {
-      // `first` saves a change in the transaction that records the job, once the app is the job's.
-      // Neither is kept when the other fails.
-      const jobId = await this.db.transaction(async (tx) => {
-        await first?.(tx);
-        const inserted = await tx.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
-        return inserted[0]!.id;
-      });
+      const jobId = await this.createJob(appId, kind, first);
       return { jobId, done: this.runJob(jobId, appId, kind, by).finally(() => this.busy.delete(appId)) };
     } catch (error) {
       this.busy.delete(appId);
       throw error;
     }
+  }
+
+  private async createJob(appId: string, kind: "install" | "apply" | "remove", first?: (tx: Tx) => Promise<void>): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      await first?.(tx);
+      const [job] = await tx.insert(installJob).values({ appId, kind }).returning({ id: installJob.id });
+      return job!.id;
+    });
   }
 
   private async runJob(jobId: string, appId: string, kind: "install" | "apply" | "remove", by?: string): Promise<void> {
@@ -1282,6 +1354,18 @@ export class AppsService {
       if (this.busy.has(row.id)) continue;
       const services = reports.find((r) => r.app === row.name)?.services ?? [];
       const running = services.some((s) => s.role === "app" && (s.state === "running" || s.state === "restarting"));
+      if (row.desired === "stopped" && running && row.kit?.knowledge) {
+        this.busy.add(row.id);
+        try {
+          const [current] = await this.db.transaction((tx) => tx.select({ desired: app.desired, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update"));
+          if (current?.desired === "stopped" && current.updatedAt.getTime() === row.updatedAt.getTime()) await this.runtime.stop(`ys-${row.name}`);
+        } catch (error) {
+          log("warn", "knowledge.stop_retry_failed", { app: row.name, ...errorFields(error) });
+        } finally {
+          this.busy.delete(row.id);
+        }
+        continue;
+      }
       if (row.desired === "running" && !running && row.state !== "failed" && row.state !== "installing") {
         log("info", "apps.starting", { app: row.name });
         await this.startJob(row.id, "apply").catch(() => undefined);

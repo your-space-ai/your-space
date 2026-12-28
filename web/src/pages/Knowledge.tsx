@@ -2,14 +2,15 @@
 // keeps, and creates new ones. A knowledge base's name is fixed once it is created.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
-import { api, errorMessage } from "../apps-api.ts";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, errorMessage } from "../apps-api.ts";
 import { MoreDetail } from "../components/MoreDetail.tsx";
 import { folderName, knowledgeQuery, type KnowledgeBase } from "../knowledge-api.ts";
 
 export function Knowledge() {
   const knowledge = useQuery(knowledgeQuery);
   const list = knowledge.data?.knowledgeBases ?? [];
+  const [confirmationError, setConfirmationError] = useState("");
 
   return (
     <main className="page" data-state="knowledge">
@@ -26,20 +27,134 @@ export function Knowledge() {
           {errorMessage(knowledge.error)}
         </p>
       ) : null}
+      {confirmationError ? <p className="notice error" role="alert">{confirmationError}</p> : null}
       {knowledge.isPending ? <p className="muted">Loading…</p> : null}
       {knowledge.data && list.length === 0 ? <p className="muted">No knowledge base yet.</p> : null}
       {list.length > 0 ? (
         <ul className="app-list knowledge-list" aria-label="Knowledge bases">
           {list.map((base) => (
-            <li key={base.name} data-knowledge={base.name}>
-              <strong>{base.title}</strong> <code>{base.name}</code>
-              <p>{usedBy(base)}</p>
-            </li>
+            <Item key={base.deletionTag} base={base} onConfirmationError={setConfirmationError} />
           ))}
         </ul>
       ) : null}
       <Create />
     </main>
+  );
+}
+
+/** One knowledge base in the list, with its title's editor and its deletion. */
+function Item({ base, onConfirmationError }: { base: KnowledgeBase; onConfirmationError: (message: string) => void }) {
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<"shown" | "renaming" | "deleting">("shown");
+  const [title, setTitle] = useState(base.title);
+  const [typed, setTyped] = useState("");
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (mode === "shown" && returnFocus.current) {
+      deleteButton.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [mode]);
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["knowledge"] });
+    // An app's page shows its knowledge bases by title, and a deletion takes one from apps.
+    void queryClient.invalidateQueries({ queryKey: ["apps"] });
+  };
+  const done = async () => {
+    setMode("shown");
+    setTyped("");
+    await refresh();
+  };
+  const rename = useMutation({ mutationFn: () => api("PATCH", `/api/knowledge/${base.name}`, { title: title.trim() }), onSuccess: done });
+  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed, deletionTag: base.deletionTag }), onSuccess: done, onError: async (error) => {
+    if (error instanceof ApiError && error.code === "stale_confirmation") {
+      onConfirmationError(error.message);
+      setMode("shown");
+      setTyped("");
+    }
+    await refresh();
+  } });
+  const show = (next: "shown" | "renaming" | "deleting") => {
+    returnFocus.current = mode === "deleting" && next === "shown";
+    onConfirmationError("");
+    rename.reset();
+    remove.reset();
+    setTitle(base.title);
+    setTyped("");
+    setMode(next);
+  };
+
+  return (
+    <li data-knowledge={base.name}>
+      <strong>{base.title}</strong> <code>{base.name}</code>
+      <p>{usedBy(base)}</p>
+      {mode === "shown" ? (
+        <div className="actions">
+          <button type="button" className="secondary" onClick={() => show("renaming")}>
+            Rename
+          </button>
+          <button ref={deleteButton} type="button" className="secondary danger-outline" onClick={() => show("deleting")}>
+            Delete
+          </button>
+        </div>
+      ) : null}
+      {mode === "renaming" ? (
+        <form
+          aria-label={`Rename ${base.title}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            rename.mutate();
+          }}
+        >
+          <label>
+            New title
+            <small>The name, {base.name}, stays the same, so nothing changes in your apps.</small>
+            <input value={title} required maxLength={80} autoComplete="off" disabled={rename.isPending} onChange={(event) => setTitle(event.target.value)} />
+          </label>
+          {rename.isError ? (
+            <p className="notice error" role="alert">
+              {errorMessage(rename.error)}
+            </p>
+          ) : null}
+          <div className="actions">
+            <button type="submit" disabled={!title.trim() || rename.isPending}>
+              Save title
+            </button>
+            <button type="button" className="secondary" onClick={() => show("shown")}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
+      {mode === "deleting" ? (
+        <div role="alertdialog" aria-labelledby={`delete-${base.name}`} className="confirm">
+          <p id={`delete-${base.name}`}>
+            Delete {base.title}? Its files are deleted from this machine and can't be brought back.
+            {base.apps.length > 0
+              ? ` It is shared with ${base.apps.map((app) => app.title).join(", ")}. Your Space takes it away from ${base.apps.length === 1 ? "that app" : "those apps"} first, which restarts the parts that use it.`
+              : ""}
+          </p>
+          <label>
+            Type {base.name} to confirm
+            <input value={typed} autoComplete="off" disabled={remove.isPending} onChange={(event) => setTyped(event.target.value)} />
+          </label>
+          {remove.isError ? (
+            <p className="notice error" role="alert">
+              {errorMessage(remove.error)}
+            </p>
+          ) : null}
+          <div className="actions">
+            <button type="button" className="danger" onClick={() => remove.mutate()} disabled={typed !== base.name || remove.isPending}>
+              {remove.isPending ? "Deleting…" : "Delete knowledge base"}
+            </button>
+            <button type="button" className="secondary" autoFocus onClick={() => show("shown")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </li>
   );
 }
 
