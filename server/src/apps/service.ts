@@ -1085,10 +1085,8 @@ export class AppsService {
   }
 
   /**
-   * For apps shown at their link in the pane: the short ID of each one's Caddy while it runs and lets
-   * Your Space frame the app, as the runtime manager reports it. The pane frames the link only then,
-   * with the ID in its address, so that a page the browser cached before, such as the app's refusal to
-   * be framed, is never reused. Missing while a change is applied, or the runtime manager is down.
+   * The runtime manager reports a published app's Caddy ID only while the Caddy runs and lets
+   * Your Space frame the app. The pane waits for that ID before it opens the app's plain link.
    */
   async framing(names: string[]): Promise<Map<string, string>> {
     const framing = new Map<string, string>();

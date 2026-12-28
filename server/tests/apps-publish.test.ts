@@ -211,7 +211,7 @@ describe("publishing an app", () => {
     const list = (await (await api("/api/apps")).json()) as any;
     expect(list.apps[0].publish).toEqual(detail.publish);
     expect(list.apps[0].origin).toBe("https://linked.tail1234.ts.net");
-    // Its Caddy lets Your Space frame it, so the pane frames the link with that Caddy's ID.
+    // The list includes the Caddy's ID once the pane can frame the app at its link.
     expect(list.apps[0].framing).toMatch(/^\d{12}$/);
   });
 
@@ -223,7 +223,7 @@ describe("publishing an app", () => {
     const services = runtime.running.get("ys-linked")!;
     runtime.running.set("ys-linked", services.map((s) => (s.role === "publish" ? { name: s.name, role: s.role, state: s.state } : s)));
     expect(await framing()).toBeNull();
-    // Recreated with the rule, it has a new ID, so a page cached before isn't reused.
+    // The runtime manager reports the new Caddy's ID after the framing rule takes effect.
     const applied = await send("/api/apps/linked/publish", { publish: {} }, "PUT");
     expect((await waitForJob(((await applied.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
     const after = await framing();

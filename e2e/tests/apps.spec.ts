@@ -14,6 +14,7 @@ const kit = (app: string) => `https://github.com/ys-fixtures/catalog/blob/main/a
 const WHOAMI = kit("whoami");
 const PROBE = kit("probe");
 const NOFRAME = kit("noframe");
+const FULLADDRESS = kit("fulladdress");
 const REQUIRED = kit("required");
 const ENVFILE = kit("envfile");
 const HOSTFILES = kit("hostfiles");
@@ -435,8 +436,8 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   await expect(page.getByRole("region", { name: "Status" }).getByRole("link", { name: "Open", exact: true })).toHaveAttribute("href", /\/open\/whoami$/);
   await page.goto("/open/whoami");
   const pane = page.locator('section[data-pane="whoami"]');
-  // At an address that carries the ID of the app's Caddy, so the browser never shows a page cached before.
-  await expect(pane.locator('[data-testid="app-pane"]')).toHaveAttribute("src", /^http:\/\/127\.0\.0\.1:18781\/\?ys-pane=[0-9a-f]{12}$/);
+  // At the app's plain address, with nothing of Your Space's added to it.
+  await expect(pane.locator('[data-testid="app-pane"]')).toHaveAttribute("src", "http://127.0.0.1:18781/");
   await expect(page.frameLocator('[data-testid="app-pane"]').locator("body")).toContainText("Host: 127.0.0.1:18781", { timeout: 30_000 });
   // At its link the app is on another origin again, and passkeys go to that one.
   await expect(pane.locator('[data-testid="app-pane"]')).toHaveAttribute("allow", passkeysFor("http://127.0.0.1:18781"));
@@ -462,6 +463,15 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
   await page.goto("/open/noframe");
   await expect(page.frameLocator('[data-testid="app-pane"]').getByRole("heading", { name: "Refuses to be framed" })).toBeVisible({ timeout: 30_000 });
 
+  // An app whose page builds a request's address from the page's full address works in its pane as it
+  // does in its own tab. With anything after the path of the pane's address, the request would reach
+  // the app's front page instead, and the page would report wrong credentials.
+  const full = await serverCommand("install-app", [FULLADDRESS, "--publish", "--port", "18784", "--link", "http://127.0.0.1:18784"]);
+  expect(full.code, full.stderr).toBe(0);
+  await page.goto("/open/fulladdress");
+  await expect(page.locator('section[data-pane="fulladdress"] [data-testid="app-pane"]')).toHaveAttribute("src", "http://127.0.0.1:18784/", { timeout: 30_000 });
+  await expect(page.frameLocator('[data-testid="app-pane"]').getByRole("heading", { name: "Signed in" })).toBeVisible({ timeout: 30_000 });
+
   // No switch takes it out of the pane: "Show inside Your Space" left with the alpha scope (decision
   // 2026-11-23), and Your Space frames a published app wherever it can.
   await page.goto("/apps/noframe");
@@ -481,16 +491,18 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
     agent.destroy();
   }
 
-  // It goes again, with its data, so the journeys after this one find the apps they expect.
-  await page.goto("/apps/noframe");
-  await page.getByRole("button", { name: "Remove app", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
-  await waitForJob(page);
-  await page.goto("/apps");
-  await page.getByRole("button", { name: "Delete data of noframe" }).click();
-  await page.getByRole("alertdialog").getByLabel("Type noframe to confirm").fill("noframe");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete data" }).click();
-  await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
+  // Later journeys expect both published fixtures and their data to be gone.
+  for (const name of ["noframe", "fulladdress"]) {
+    await page.goto(`/apps/${name}`);
+    await page.getByRole("button", { name: "Remove app", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
+    await waitForJob(page);
+    await page.goto("/apps");
+    await page.getByRole("button", { name: `Delete data of ${name}` }).click();
+    await page.getByRole("alertdialog").getByLabel(`Type ${name} to confirm`).fill(name);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete data" }).click();
+    await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
+  }
 
   // Stopping publishing closes the port, and the app is still at its own address.
   await page.goto("/apps/whoami");
