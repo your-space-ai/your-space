@@ -10,8 +10,9 @@ one app are there in the other.
 A knowledge base belongs to Your Space and not to any app, so removing an app, or deleting an app's
 data, never removes it.
 
-Keeping a knowledge base in sync with a folder in Google Drive is planned and described in the
-[knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md).
+Keeping a knowledge base in sync with a folder in Google Drive starts with
+[connecting Google Drive](../operate/google-drive.md). The syncing itself is planned and described
+in the [knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md).
 
 ## Create a knowledge base
 

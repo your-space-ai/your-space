@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, errorMessage } from "../apps-api.ts";
+import { GoogleDriveConnection } from "../components/GoogleDriveConnection.tsx";
 import { MoreDetail } from "../components/MoreDetail.tsx";
 import { folderName, knowledgeQuery, type KnowledgeBase } from "../knowledge-api.ts";
 
@@ -38,6 +39,7 @@ export function Knowledge() {
         </ul>
       ) : null}
       <Create />
+      <GoogleDriveConnection />
     </main>
   );
 }

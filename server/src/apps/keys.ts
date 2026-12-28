@@ -69,6 +69,9 @@ export async function moveSettingsToDataKey(db: Db, keys: Keys): Promise<Moved> 
         ["agent_app_key", "id", "key"],
         ["source_credential", "id", "token"],
         ["registry_credential", "id", "token"],
+        // The Google sign-in's client secret and token (journey 014), so replacing the data key doesn't stop a sync.
+        ["google_connection", "id", "client_secret"],
+        ["google_connection", "id", "token"],
       ] as const) {
         let cursor = "00000000-0000-0000-0000-000000000000";
         for (;;) {

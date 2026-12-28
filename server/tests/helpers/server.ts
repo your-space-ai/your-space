@@ -28,6 +28,8 @@ export interface AppsOptions {
   runtime: Runtime;
   /** Stands in for GitHub. */
   fetch: typeof fetch;
+  /** Stands in for Google's sign-in, token and Drive endpoints. */
+  google?: { auth: string; token: string; about: string };
 }
 
 /** A fetch for tests that don't stand in for GitHub: nothing reaches the real one. */
@@ -55,6 +57,7 @@ export async function startServer(
         publicUrl,
         dataKey: TEST_DATA_KEY,
         fetch: options.apps.fetch,
+        google: options.apps.google,
         github: { api: "https://api.github.test", raw: "https://raw.github.test" },
         credentials: github,
         registries: github,
