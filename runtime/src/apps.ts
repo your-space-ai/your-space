@@ -926,21 +926,26 @@ export async function verifyKnowledge(name: string, generation: unknown): Promis
  * refusal names the apps, so nothing is deleted from under an app. A setup container left on the
  * volume is removed first. Only the engine’s positive removal acknowledgement confirms deletion.
  */
-export function deleteKnowledge(name: string, generation: unknown): Promise<{ deleted: true }> {
+export function deleteKnowledge(name: string, generation: unknown, requestId: unknown) {
+  if (typeof requestId !== "string" || !UUID.test(requestId)) throw new SpecError("Deletion needs its dispatch ID.");
+  if (typeof generation !== "string" || !UUID.test(generation)) throw new SpecError("Deletion needs the original volume generation.");
   return changeVolume(name, async () => {
-    if ([...applyingProjects.values()].some((bases) => bases.includes(name))) throw new EngineError(`An app is still applying ${name}. Try again when it finishes.`, 409);
     await verifyKnowledge(name, generation);
+    if ([...applyingProjects.values()].some((bases) => bases.includes(name))) {
+      return { deleted: false as const, requestId, generation, message: `An app is still applying ${name}. Try again when it finishes.` };
+    }
     const volume = `${knowledgeVolume(INSTALLATION, name)}.${generation}`;
     await removeLeftInits(volume);
     const users = await mountedBy(volume);
     if (users.length > 0) {
       const apps = [...new Set(users.map((c) => c.Labels["ai.your-space.app"]).filter((app): app is string => !!app))].sort();
-      throw new EngineError(`The knowledge base ${name} is still mounted${apps.length ? ` by ${apps.join(", ")}` : " by a container that isn't an app of Your Space"}, so it wasn't deleted.`, 409);
+      return { deleted: false as const, requestId, generation, message: `The knowledge base ${name} is still mounted${apps.length ? ` by ${apps.join(", ")}` : " by a container that isn't an app of Your Space"}, so it wasn't deleted.` };
     }
     await verifyKnowledge(name, generation);
     const answer = await engine("DELETE", `/volumes/${encodeURIComponent(volume)}`, undefined, undefined, {}, AbortSignal.timeout(KNOWLEDGE_ENGINE_TIMEOUT_MS));
-    if (answer.status !== 204) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`, answer.status === 409 ? 409 : 502);
-    return { deleted: true };
+    if (answer.status === 409) return { deleted: false as const, requestId, generation, message: `Docker refused to remove the volume for ${name} because it is in use.` };
+    if (answer.status !== 204) throw new EngineError(`Deleting the knowledge base ${name} failed: ${answer.body.trim().slice(0, 300)}`);
+    return { deleted: true as const, requestId, generation };
   });
 }
 

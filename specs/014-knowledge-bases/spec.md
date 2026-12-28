@@ -239,7 +239,8 @@ the review changed a detail, the bullet says so with the date.
   After a recorded acknowledgement, the owner's retry only removes the stale row. The deletion is
   audited once against the confirming owner. If dispatch was recorded but its outcome is unknown,
   Your Space retains the row and requests operator verification. Missing or inaccessible storage,
-  another generation and a reused name cannot establish success. A retry never creates a volume.
+  another generation and a reused name cannot establish success. Only a confirmed refusal for the same
+  dispatch and original volume permits a fresh owner confirmation and another identity check. A retry never creates a volume.
 - **Finishing after a restart (2026-11-26).** When Your Space stops or restarts before an apply
   ends, it finishes the change once it is back. Each time it checks its apps, at start once the
   runtime manager answers and about every 15 seconds after, it compares what the runtime manager
@@ -549,6 +550,8 @@ Local knowledge bases.
   records that acknowledgement, before PostgreSQL removes the row. Restart preserves the stale
   listing. Confirm again and check that only the row disappears and exactly one owner deletion
   event exists. A replacement base with the same name survives an old confirmation.
+- Keep the original volume mounted. Check that the runtime confirms its refusal for that dispatch,
+  the files survive and no retry runs automatically. Release the mount and explicitly confirm again.
 - Interrupt the request after dispatch so that success is unknown, with the original volume
   present and with it absent. Restart and retry. Both retain the row and report uncertainty.
   Substitute inaccessible storage or a replacement volume. Neither proves removal. No retry

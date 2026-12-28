@@ -77,7 +77,7 @@ A job left `running` when the server starts is marked failed with "Interrupted b
 
 Adds `subject_app_id uuid null → app (on delete set null)` and the types `app.installed`,
 `app.settings_changed`, `app.limits_changed`, `app.publish_changed`, `app.outbound_approved`, `app.outbound_removed`,
-`app.request_dismissed`, `app.removed` and `app.data_deleted`.
+`app.request_dismissed`, `app.removal_requested`, `app.removed` and `app.data_deleted`. An owner request records removal intent. Completed removal records the original requester once the containers are gone.
 
 ## Not stored
 

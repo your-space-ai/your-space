@@ -1,6 +1,6 @@
 // Knowledge bases (journey 014): named folders of files that belong to Your Space, not to any app,
 // kept in volumes the runtime manager makes. The owner creates them on the Knowledge page.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import { app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../db/schema.ts";
@@ -90,7 +90,7 @@ export class KnowledgeBases {
   }
 
   /** A dispatch record survives a lost response. Only an acknowledged removal can release the row. */
-  private async deletionState(row: { id: string; name: string }, dispatchAs?: string) {
+  private async deletionState(row: { id: string; name: string }, dispatch?: { id: string; actorId: string }) {
     return this.db.transaction(async (tx) => {
       const [present] = await tx.select({ id: knowledgeBase.id }).from(knowledgeBase).where(eq(knowledgeBase.id, row.id)).for("update");
       if (!present) return "finished";
@@ -102,7 +102,7 @@ export class KnowledgeBases {
         return "finished";
       }
       if (receipts.length) throw new AppError(409, "removal_unverified", "Your Space could not verify that the original volume was removed. Ask the operator to verify the original storage. Your Space will keep this entry.");
-      if (dispatchAs) await recordEvent(tx, "knowledge.removal_requested", dispatchAs, null, null, row);
+      if (dispatch) await recordEvent(tx, "knowledge.removal_requested", dispatch.actorId, null, null, row, dispatch.id);
       return "present";
     });
   }
@@ -133,11 +133,17 @@ export class KnowledgeBases {
       if (busy.length) throw new AppError(409, "busy", `${busy.map((target) => target.title).join(", ")} ${busy.length === 1 ? "is" : "are"} busy with another change. Try again when it finishes.`);
       for (const target of involved) await this.apps.releaseKnowledge(target, row, actorId);
       await this.sync?.disconnect(name, actorId);
-      if (await this.deletionState(row, actorId) === "finished") return { name };
-      const removal = await this.apps.runtime.deleteKnowledge(name, row.id).catch(() => {
+      const requestId = randomUUID();
+      if (await this.deletionState(row, { id: requestId, actorId }) === "finished") return { name };
+      const removal = await this.apps.runtime.deleteKnowledge(name, row.id, requestId).catch(() => {
         throw new AppError(503, "removal_unverified", "The volume removal outcome is unknown. Your Space will keep the entry. Ask the operator to verify the original storage.");
       });
-      if (removal.deleted !== true) throw new AppError(409, "removal_unverified", "The runtime could not confirm removal of the original volume. Ask the operator to verify the original storage.");
+      const matches = removal?.requestId === requestId && removal.generation === row.id;
+      if (matches && removal.deleted === false) {
+        await this.db.update(event).set({ type: "knowledge.removal_refused" }).where(and(eq(event.id, requestId), eq(event.type, "knowledge.removal_requested")));
+        throw new AppError(409, "in_use", removal.message);
+      }
+      if (!matches || removal.deleted !== true) throw new AppError(409, "removal_unverified", "The runtime could not confirm removal of the original volume. Ask the operator to verify the original storage.");
       await this.db.transaction((tx) => recordEvent(tx, "knowledge.deleted", actorId, null, null, row));
       await this.deletionState(row);
     } finally {

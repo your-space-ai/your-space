@@ -140,7 +140,7 @@ export interface Runtime {
   createKnowledge(name: string): Promise<{ created: boolean; generation?: string }>;
   verifyKnowledge(name: string, generation: string): Promise<{ verified: true }>;
   /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
-  deleteKnowledge(name: string, generation: string): Promise<{ deleted: true }>;
+  deleteKnowledge(name: string, generation: string, requestId: string): Promise<{ generation: string; requestId: string } & ({ deleted: true } | { deleted: false; message: string })>;
   /** The knowledge bases whose sync container runs, and whether the sync uses the tests' fixture remote. */
   syncService(): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
   /** Runs a sync container for exactly these knowledge bases. */
@@ -247,7 +247,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
     verifyKnowledge: (name, generation) => json("GET", `/knowledge/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
-    deleteKnowledge: (name, generation) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation }, socketPath),
+    deleteKnowledge: (name, generation, requestId) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation, requestId }, socketPath),
     syncService: () => json("GET", "/sync", undefined, socketPath),
     ensureSync: (knowledgeBases) => json("PUT", "/sync", { knowledgeBases }, socketPath),
     removeSyncState: async (name) => void (await json("DELETE", `/sync/${encodeURIComponent(name)}/state`, undefined, socketPath)),
