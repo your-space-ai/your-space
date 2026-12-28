@@ -105,7 +105,8 @@ wrapper over the same actions.
   commit, through GitHub's REST API: the commits and contents endpoints, which need **Contents:
   read** ([GitHub App permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps),
   [fine-grained token permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)).
-  The contents API returns a file's text with the `application/vnd.github.raw+json` media type
+  Journey 019 also compares commits when a newer kit differs. The contents API returns a file's
+  text with the `application/vnd.github.raw+json` media type
   ([repository contents](https://docs.github.com/en/rest/repos/contents)). The existing limits
   hold: 256 KiB, UTF-8, exact 40-character commits. One other request is allowed: asking GitHub
   which account a token belongs to (`GET /user`), when the owner connects or adds the image token
@@ -131,10 +132,11 @@ wrapper over the same actions.
   image token. It authorizes Your Space to fetch files and pull images; it doesn't grant an
   installed app anything (constitution principle IV: "Repository access
   does not grant an app access to workspace resources").
-- **R7. Only on request.** The connection is used only while the owner reviews or installs, and for
-  the account check in R2 when the owner connects or checks its state. Nothing
-  polls GitHub in the background, consistent with the no-telemetry rule
-  ([spec map](../README.md#rules-every-spec-follows)).
+- **R7. Only on request.** The connection is used while the owner reviews or installs an app and
+  for the account check in R2 when the owner connects or checks its state. [Journey 019](../019-app-updates/spec.md)
+  also permits the connection for owner-triggered update checks, reviews and applying an update.
+  Its first build slice implements checking and reviewing. Nothing polls GitHub while nobody uses
+  Your Space ([spec map](../README.md#rules-every-spec-follows)).
 - **R8. Docs.** The install guide gets a "Private kits" section with the connect steps in the
   dashboard and with the server command, what each token can read, the classic token's limits, and
   how to delete the tokens at GitHub. The architecture overview's install path names the private

@@ -145,6 +145,12 @@ export interface Provenance {
   compose: FileRead | null;
 }
 
+export interface KitUpdateCheck {
+  at: string;
+  commit: string | null;
+  error: string | null;
+}
+
 export const app = pgTable(
   "app",
   {
@@ -159,6 +165,9 @@ export const app = pgTable(
     compose: text("compose").notNull(),
     kit: jsonb("kit").$type<StoredKit>(),
     kitSource: text("kit_source"),
+    kitTracking: jsonb("kit_tracking").$type<{ installation: string; link: string; branch: string | null; digest: string }>(),
+    limitOverrides: jsonb("limit_overrides").$type<Record<string, { memory?: boolean; cpus?: boolean }>>(),
+    updateCheck: jsonb("update_check").$type<KitUpdateCheck>(),
     /** Null for an app installed before journey 015. */
     provenance: jsonb("provenance").$type<Provenance>(),
     /** Each image's pinned digest; `private` marks one pulled with the registry credential (journey 015, R9). */
@@ -206,6 +215,7 @@ export const appSetting = pgTable(
     secret: boolean("secret").notNull().default(false),
     generated: boolean("generated").notNull().default(false),
     publishedDefault: text("published_default"),
+    ownerChanged: boolean("owner_changed"),
   },
   (t) => [primaryKey({ columns: [t.appId, t.name] })],
 );

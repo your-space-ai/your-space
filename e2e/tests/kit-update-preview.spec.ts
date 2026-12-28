@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+import { compose, createOwner, resetStack } from "./helpers/stack.ts";
+import { installReviewed, reviewKit, setPassword, signIn } from "./helpers/ui.ts";
+
+test("the owner checks a changed kit and reviews it without changing the installed app", async ({ page }) => {
+  test.setTimeout(420_000);
+  await resetStack();
+  const owner = await createOwner();
+  await setPassword(page, owner.url);
+  await signIn(page, owner.username);
+  await reviewKit(page, "https://github.com/ys-fixtures/update-kit/blob/main/kit.yaml");
+  await installReviewed(page);
+  await page.getByRole("link", { name: "Details of Fixture journal" }).click();
+  const status = page.getByRole("region", { name: "Status" });
+  await expect(status.getByText("Up to date with its kit.")).toBeVisible();
+  await compose(["exec", "-T", "github", "node", "-e", "fetch('http://localhost:8080/_stand-in/advance-kit', {method:'POST'}).then(r => process.exit(r.ok ? 0 : 1))"]);
+  await page.reload();
+  await expect(status.getByText("Up to date with its kit.")).toBeVisible();
+  await status.getByRole("button", { name: "Check for update" }).click();
+  await expect(status.getByText("Update available")).toBeVisible();
+  await status.getByRole("button", { name: "See what changes" }).click();
+  await expect(status.getByRole("heading", { name: "Needs your OK" })).toBeVisible();
+  await expect(status.getByLabel("JOURNAL_TITLE", { exact: true })).toBeDisabled();
+  await status.getByRole("button", { name: "Details for index.example.test" }).click();
+  await expect(status.getByRole("tooltip").filter({ hasText: "index.example.test" })).toBeVisible();
+  await expect(status.getByRole("heading", { name: "What stays" })).toBeVisible();
+  const detail = await (await page.request.get("/api/apps/kit-watch-fixture")).json();
+  expect(detail.outbound).toEqual([]);
+  expect(detail.settings).toEqual([]);
+  expect(detail.state).toBe("running");
+  await page.goto("/apps");
+  await expect(page.locator('[data-app="kit-watch-fixture"]').getByText("Update available")).toBeVisible();
+});

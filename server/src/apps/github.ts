@@ -72,6 +72,8 @@ export interface SourceFile {
   text: string;
   /** The same file at its commit, for the record. */
   pinnedLink: string;
+  /** A tag or commit follows the default branch when the owner checks for updates. */
+  branch?: string | null;
   /** How it was read from GitHub; a file given on this machine wasn't. */
   read?: FileRead;
 }
@@ -215,14 +217,65 @@ async function resolveRef(fetcher: Fetch, endpoints: GithubEndpoints, link: File
   throw new SourceError(`Your Space can't find ${link.repo}, or that branch, tag or commit in it, on public GitHub.`, "not_found");
 }
 
+/** An installed kit stays at its original repository even when public GitHub redirects a transferred repository. */
+export function atOriginalLocation(fetcher: Fetch): Fetch {
+  return (url, init) => fetcher(url, { ...init, redirect: "manual" });
+}
+
+/** GitHub's exact branch ref keeps a deleted branch from resolving to a tag of the same name. */
+async function branchTip(repo: string, branch: string, endpoints: GithubEndpoints, fetcher: Fetch, credential?: SourceCredential) {
+  const response = await get(fetcher, `${endpoints.api}/repos/${repo}/commits/${encodeURIComponent("heads/" + branch)}`, "application/vnd.github.sha", credential);
+  if (response.status === 404 || response.status === 422) return null;
+  if (!response.ok) {
+    if (credential) throw refusal(response, repo, credential);
+    throw new SourceError(rateLimited(response) ? "GitHub is limiting requests. Try again later." : `GitHub answered ${response.status} for the kit's branch.`);
+  }
+  const commit = (await response.text()).trim();
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new SourceError("GitHub returned an invalid branch commit.");
+  return commit;
+}
+
+async function trackedBranch(repo: string, ref: string, endpoints: GithubEndpoints, fetcher: Fetch, credential?: SourceCredential) {
+  if (ref === "HEAD" || /^[0-9a-f]{40}$/.test(ref)) return null;
+  return await branchTip(repo, ref, endpoints, fetcher, credential) ? ref : null;
+}
+
+/** Reads only the installed file at its branch tip. A null branch follows the repository's default. */
+export async function latestKitFile(repo: string, path: string, branch: string | null, endpoints: GithubEndpoints, fetcher: Fetch, credential?: SourceCredential) {
+  const tip = branch ? await branchTip(repo, branch, endpoints, fetcher, credential) : null;
+  if (branch && !tip) {
+    // The default ref distinguishes a missing branch from a private repository hidden by GitHub.
+    await resolveRef(fetcher, endpoints, { repo, rest: ["HEAD", path] }, credential);
+    throw new SourceError(`The kit's branch ${branch} no longer exists.`, "no_ref");
+  }
+  const commit = tip ?? (await resolveRef(fetcher, endpoints, { repo, rest: ["HEAD", path] }, credential)).commit;
+  const link = pinnedLink(repo, path, commit);
+  return credential ? readWith(credential, repo, branch ?? "HEAD", path, commit, link, endpoints, fetcher)
+    : readResolvedFile(repo, branch ?? "HEAD", path, commit, link, endpoints, fetcher);
+}
+
+export async function descendsFrom(repo: string, installed: string, candidate: string, endpoints: GithubEndpoints, fetcher: Fetch, credential?: SourceCredential) {
+  const result = await get(fetcher, `${endpoints.api}/repos/${repo}/compare/${installed}...${candidate}?per_page=1`, "application/vnd.github+json", credential);
+  if (!result.ok) {
+    if (result.status === 404) throw new SourceError("GitHub could not establish that the kit’s branch continues the installed version.");
+    if (credential) throw refusal(result, repo, credential);
+    throw new SourceError(`GitHub answered ${result.status} when comparing the kit commits.`);
+  }
+  const status = (await result.json().catch(() => null) as { status?: string } | null)?.status ?? "";
+  if (!["ahead", "behind", "diverged", "identical"].includes(status)) throw new SourceError("GitHub could not compare the kit commits.");
+  return status === "ahead";
+}
+
 /**
  * The file at a link, read anonymously from public GitHub. A repository GitHub doesn't show without a
  * token, as a private one, fails with the miss `not_found`; only then may the connection be used (R1).
  */
-export async function fetchSource(link: string, endpoints: GithubEndpoints = githubEndpoints(), fetcher: Fetch = fetch): Promise<SourceFile> {
+export async function fetchSource(link: string, endpoints: GithubEndpoints = githubEndpoints(), fetcher: Fetch = fetch, track = false): Promise<SourceFile> {
   const parsed = parseLink(link);
   const { ref, path, commit } = await resolveRef(fetcher, endpoints, parsed);
-  return readResolvedFile(parsed.repo, ref, path, commit, link.trim(), endpoints, fetcher);
+  const branch = track ? await trackedBranch(parsed.repo, ref, endpoints, fetcher) : undefined;
+  const file = await readResolvedFile(parsed.repo, ref, path, commit, link.trim(), endpoints, fetcher);
+  return track ? { ...file, branch } : file;
 }
 
 /**
@@ -235,10 +288,13 @@ export async function fetchSourceWith(
   link: string,
   endpoints: GithubEndpoints = githubEndpoints(),
   fetcher: Fetch = fetch,
+  track = false,
 ): Promise<SourceFile> {
   const parsed = parseLink(link);
   const { ref, path, commit } = await resolveRef(fetcher, endpoints, parsed, credential);
-  return readWith(credential, parsed.repo, ref, path, commit, link.trim(), endpoints, fetcher);
+  const branch = track ? await trackedBranch(parsed.repo, ref, endpoints, fetcher, credential) : undefined;
+  const file = await readWith(credential, parsed.repo, ref, path, commit, link.trim(), endpoints, fetcher);
+  return track ? { ...file, branch } : file;
 }
 
 /**

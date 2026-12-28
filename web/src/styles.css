@@ -198,6 +198,7 @@ button.more-detail-button[aria-expanded="true"] {
 
 .more-detail:not([data-dismissed="true"]):hover .more-detail-text,
 .more-detail:not([data-dismissed="true"]) .more-detail-button:focus-visible + .more-detail-text,
+.more-detail:not([data-dismissed="true"]) .more-detail-text:focus-within,
 .more-detail-text[data-open="true"] {
   visibility: visible;
 }

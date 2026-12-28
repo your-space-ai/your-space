@@ -1,0 +1,9 @@
+kit: 1
+name: kit-watch-fixture
+title: Fixture journal
+source: {repo: ys-fixtures/records, path: compose.yaml, commit: 8e3a5567d1132aa331031fd81cc9a4e2b29aeb72}
+interface: {service: app, port: 8080}
+env:
+  JOURNAL_TITLE: {ask: true, secret: false}
+outbound:
+  - index.example.test

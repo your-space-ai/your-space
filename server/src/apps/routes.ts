@@ -72,6 +72,8 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   const name = (req: Request) => String(req.params.name);
   const body = (req: Request) => (req.body ?? {}) as Record<string, unknown>;
 
+  router.post("/apps/:name/update/check", owner(async (req, res) => void res.json(await apps.checkUpdate(name(req), body(req).onlyIfDue === true))));
+  router.post("/apps/:name/update/preview", owner(async (req, res) => void res.json(await apps.previewUpdate(name(req), body(req).commit))));
   router.get("/apps", owner(async (_req, res) => void res.json(await apps.list())));
 
   // An app is reviewed from its kit's link at POST /api/kits/preview (repositories/kits.ts), which

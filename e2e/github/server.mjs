@@ -40,6 +40,10 @@ const PRIVATE = new Map([
 ]);
 // Tokens deleted at the stand-in, as an owner deletes one at GitHub: GitHub refuses them from then on.
 const deleted = new Set();
+const updateRepo = "ys-fixtures/update-kit";
+const firstKit = fixtureCommit(updateRepo);
+const secondKit = fixtureCommit(updateRepo + "-next");
+let latestKit = firstKit;
 
 const json = (res, status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
 
@@ -48,6 +52,10 @@ createServer(async (req, res) => {
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const authorization = req.headers.authorization ?? "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : null;
+  if (req.method === "POST" && url.pathname === "/_stand-in/advance-kit") {
+    latestKit = secondKit;
+    return res.writeHead(204).end();
+  }
   // Not GitHub's: the browser tests delete a token here, from inside the stack.
   if (req.method === "POST" && url.pathname === "/_stand-in/delete-token") {
     let body = "";
@@ -66,14 +74,16 @@ createServer(async (req, res) => {
   }
   if (parts[0] === "repos" && parts.length >= 4) {
     const repo = `${parts[1]}/${parts[2]}`;
-    const commit = fixtureCommit(repo);
+    const commit = repo === updateRepo ? latestKit : fixtureCommit(repo);
     const hidden = PRIVATE.has(repo) && !PRIVATE.get(repo).includes(token);
     if (!commit || hidden) return json(res, 404, { message: "Not Found" });
+    if (repo === updateRepo && parts[3] === "compare" && parts[4] === firstKit + "..." + secondKit) return json(res, 200, { status: "ahead" });
     // GET /repos/<owner>/<repo>/commits?per_page=1 and /repos/<owner>/<repo>/commits/<ref>
     if (parts[3] === "commits") {
       if (parts.length === 4 && url.searchParams.get("per_page") === "1") return json(res, 200, [{ sha: commit }]);
       const ref = parts.slice(4).join("/");
-      if (ref === "main" || ref === commit) return res.writeHead(200, { "Content-Type": "text/plain" }).end(commit);
+      if (repo === updateRepo && ref === firstKit) return res.end(firstKit);
+      if (ref === "main" || ref === "heads/main" || ref === "HEAD" || ref === commit) return res.writeHead(200, { "Content-Type": "text/plain" }).end(commit);
       return json(res, 422, { message: `No commit found for SHA: ${ref}` });
     }
     // GET /repos/<owner>/<repo>/contents/<path>?ref=<commit>, as raw text.
@@ -84,6 +94,7 @@ createServer(async (req, res) => {
   }
   // GET /<owner>/<repo>/<commit>/<path>: raw files of public repositories only.
   const [owner, repo, commit, ...path] = parts;
+  if (`${owner}/${repo}` === updateRepo && commit === secondKit) return serveFile(res, [owner, repo + "-next", ...path]);
   if (!owner || !repo || path.length === 0 || PRIVATE.has(`${owner}/${repo}`) || commit !== fixtureCommit(`${owner}/${repo}`)) return res.writeHead(404).end();
   return serveFile(res, [owner, repo, ...path]);
 }).listen(8080);

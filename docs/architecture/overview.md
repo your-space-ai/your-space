@@ -109,12 +109,17 @@ The signed-in dashboard arranges installed app panes in a resizable grid. A name
   in: the engine's registry sign-in, Docker's `X-Registry-Auth` on that lookup alone. The install
   downloads that image the same way, for that image alone, and no Docker config file is written.
   Other registries are only read without signing in.
+- **Checking an installed app’s kit (019).** Opening the app’s page or choosing **Check for update**
+  asks the app manager to read the installed kit’s file. A changed file triggers a GitHub commit
+  comparison. The server saves the result for the Apps list. Choosing **See what changes** reads
+  the candidate at that exact commit and asks the runtime to check its pinned Compose file and
+  images. Reading a private source uses the same owner connection as installation.
 - **Connecting GitHub (015):** the owner pastes a fine-grained token, Contents read on the
   repositories they choose, on the GitHub page or into the `github` server command → the server asks
   GitHub's API which account it belongs to (`GET /user`) → stores it encrypted under the data key,
   and moves it with everything else when the data key is replaced. The server asks again only when
-  the owner opens the page or checks its status, and uses the token otherwise only to review or
-  install a private kit or Compose file. The optional image token, a classic token with only
+  the owner opens the page or checks its status, and uses the token when the owner reviews or installs a private kit or Compose file, checks an installed
+  kit for an update or reviews the update. The optional image token, a classic token with only
   `read:packages`, is added the same way; GitHub's answer lists its scopes, and any other scope
   refuses it before it is stored.
 - **An app reaching the internet:** app → its egress proxy → approved host, or a denial the
@@ -148,6 +153,8 @@ aligned box borders. Rationale belongs in the decision record, not here.
 ```text
 Authorized agent on host → setup CLI → Docker workspace → private owner claim
 Kit link or directory → public GitHub at pinned commits → install preview
+Installed kit → branch check → cached result in Apps
+Owner opens update review → checked kit commit → Compose and image review
 Private kit or Compose file → GitHub connection (commits + contents API) → install preview
 Private image on ghcr.io → image token → runtime manager signs the engine in → pinned pull
 Private kit file → server command (install-app --kit -) → install preview

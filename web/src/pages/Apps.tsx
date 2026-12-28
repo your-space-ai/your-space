@@ -39,6 +39,7 @@ function AppTable({ list }: { list: AppList }) {
               <li key={app.name} data-app={app.name} data-app-state={app.state}>
                 <div>
                   <strong>{app.title}</strong> <span className={`state state-${app.state}`}>{STATE_LABEL[app.state]}</span>
+                  {app.updateAvailable ? <span className="badge">Update available</span> : null}
                   {app.pendingRequests > 0 ? (
                     <span className="badge" title="Access requests waiting">
                       {app.pendingRequests} access request{app.pendingRequests === 1 ? "" : "s"}

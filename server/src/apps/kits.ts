@@ -295,7 +295,7 @@ export async function kitFromLink(
   endpoints: GithubEndpoints = githubEndpoints(),
   fetcher: typeof fetch = fetch,
 ): Promise<FoundKit & { file: SourceFile }> {
-  return kitFromSource(await fetchSource(link, endpoints, fetcher));
+  return kitFromSource(await fetchSource(link, endpoints, fetcher, true));
 }
 
 /** The kit in a file read from GitHub at its exact commit, however it was read. */
