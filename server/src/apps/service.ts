@@ -875,6 +875,15 @@ export class AppsService {
 
   readonly deletingKnowledge = new Set<string>();
 
+  /** A lost removal acknowledgement keeps the base fenced after the server restarts. */
+  async removalDispatched(db: Pick<Db, "select">, ids: string[]) {
+    if (!ids.length) return false;
+    const rows = await db.select({ id: event.id }).from(eventKnowledgeBase)
+      .innerJoin(event, eq(event.id, eventKnowledgeBase.eventId))
+      .where(and(inArray(eventKnowledgeBase.knowledgeBaseId, ids), eq(event.type, "knowledge.removal_requested"))).limit(1);
+    return rows.length > 0;
+  }
+
   /** The app stays reserved through verification and any restoration of the grant. */
   async releaseKnowledge(row: AppRow, base: { id: string; name: string }, actorId: string): Promise<void> {
     if (this.busy.has(row.id)) throw new AppError(409, "busy", `${row.title} is busy with another change.`);
@@ -970,7 +979,7 @@ export class AppsService {
         throw new AppError(409, "busy", "The app changed just now. Try again.");
       }
       const wanted = names.length ? await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.name, names)).for("share") : [];
-      if (names.some((name) => this.deletingKnowledge.has(name))) throw new AppError(409, "busy", "A knowledge base is being deleted. Refresh and try again.");
+      if (names.some((name) => this.deletingKnowledge.has(name)) || await this.removalDispatched(tx, wanted.map((base) => base.id))) throw new AppError(409, "busy", "A knowledge base is being deleted. Refresh and try again.");
       const unknown = names.filter((base) => !wanted.some((found) => found.name === base));
       if (unknown.length) throw new AppError(400, "unknown_knowledge_base", `There is no knowledge base called ${unknown.join(", ")}.`);
       const had = await tx.select({ id: appKnowledgeBase.knowledgeBaseId }).from(appKnowledgeBase).where(eq(appKnowledgeBase.appId, row.id));

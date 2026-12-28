@@ -75,6 +75,7 @@ export type EventType =
   | "google.removed"
   | "knowledge.created"
   | "knowledge.retitled"
+  | "knowledge.removal_requested"
   | "knowledge.deleted"
   | "knowledge.granted"
   | "knowledge.revoked";

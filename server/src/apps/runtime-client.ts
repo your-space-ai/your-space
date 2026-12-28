@@ -137,9 +137,10 @@ export interface Runtime {
   /** Whether the app can be published on bind:port of this machine; `by` names a container that uses it. */
   checkPort(project: string, publish: { port: number; bind: string }): Promise<{ inUse: boolean; by?: string }>;
   /** Creates a knowledge base's storage, or keeps this installation's own that has its name. */
-  createKnowledge(name: string): Promise<{ created: boolean }>;
+  createKnowledge(name: string): Promise<{ created: boolean; generation?: string }>;
+  verifyKnowledge(name: string, generation: string): Promise<{ verified: true }>;
   /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
-  deleteKnowledge(name: string): Promise<{ deleted: boolean }>;
+  deleteKnowledge(name: string, generation: string): Promise<{ deleted: true }>;
 }
 
 function call(method: string, path: string, body?: unknown, onLine?: (line: string) => void, socketPath = RUNTIME_SOCKET, deadlineMs?: number): Promise<{ status: number; text: string }> {
@@ -239,6 +240,7 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     denials: (project) => json("GET", `${p(project)}/denials`, undefined, socketPath),
     checkPort: (project, publish) => json("POST", `${p(project)}/port`, { publish }, socketPath),
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
-    deleteKnowledge: (name) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, undefined, socketPath),
+    verifyKnowledge: (name, generation) => json("GET", `/knowledge/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
+    deleteKnowledge: (name, generation) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation }, socketPath),
   };
 }

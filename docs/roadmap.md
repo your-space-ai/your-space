@@ -200,7 +200,7 @@ Each branch puts the work on `main` beside the checks and plans for that part of
 
   **Agreed (2026-11-25), revised (2026-12-02):** [Knowledge bases](architecture/decisions.md#knowledge-bases). Not scheduled for a release yet. The owner reviewed the specification on 2026-12-01 and 2026-12-02, and the build follows its plan. [Knowledge base journey](https://github.com/your-space-ai/your-space/blob/main/specs/014-knowledge-bases/spec.md)
 
-  - [ ] Create local knowledge bases, rename them and delete them.
+  - [ ] Create local knowledge bases, rename them and delete them. The owner confirmed on 2026-12-27 that removal of the original volume completes file deletion. Recovery of the listing requires a recorded acknowledgement.
   - [ ] Give knowledge bases to installed apps on their pages, mounted at `<path>/<name>` in the services the kit's `knowledge` lists, read-write or read-only for a kit that says its app only reads, and finish an interrupted change after a restart.
   - [ ] Connect Google Drive with the operator's own OAuth client, and see which Google account is connected.
   - [ ] Keep a knowledge base in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space runs it, starts each sync and shows its result.
