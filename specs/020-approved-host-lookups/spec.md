@@ -59,7 +59,9 @@ kit's starter hosts and on the app's page for every other host.
   state, logs and limits.
 - **Apps installed earlier.** An app installed before this change gets lookups the next time it is
   restarted or changed, and its page says so until then (decision 4). That first time restarts the
-  app's containers once and keeps its data.
+  app's containers once and keeps its data. The current Caddy renewal can trigger this restart
+  during an upgrade for a running published app. The owner has yet to decide whether to accept
+  that exception ([section 6](#6-apps-installed-before-this-change)).
 - **Every supported engine.** Lookups work the same on every Docker Engine and Compose version Your
   Space supports. There is no setting for the owner unless the address range Your Space uses for
   lookups collides with the machine's own DNS server, which
@@ -465,10 +467,10 @@ The owner decided the second network, and confirmed the numbers and rules below 
   asks Compose to change the network.
 - **After the owner changes the pool,** an app whose range lies outside the new pool gets a new
   range from it at its next apply. The network's name carries its range, so the new range is a
-  network of another name beside the old one. Compose creates it before it touches a container,
-  the app's containers move to it and restart once, and the runtime removes the old network only
-  after a start has succeeded. A move that Docker refuses, as when another network took the range
-  first, fails before any container is touched and leaves the app as it was. A start that fails
+  network of another name beside the old one. Compose creates it before it moves any of the app's
+  own containers, they move to it and restart once, and the runtime removes the old network only
+  after a start has succeeded. A move that Docker refuses, as when a network made outside Your Space
+  took the range first, fails before any of the app's own containers is touched. A start that fails
   later is like any failed start today. Compose may already have recreated some containers on the
   new network, the app shows as failed, and both networks exist. The next apply keeps the network
   whose range lies in the pool, finishes the move, and removes the other one, and every successful
@@ -477,9 +479,19 @@ The owner decided the second network, and confirmed the numbers and rules below 
   apply of the same app. The runtime knows an app's lookup network
   by the labels Compose and Your Space put on it, and never by its name. Restarting the app is the
   whole recovery for an owner who had to change the pool.
-- **Two applies at once.** Docker refuses a network on a range another network holds, and Compose
-  then stops before it touches a container, as the spike showed. The runtime takes the next free
-  range and tries again, a few times at most.
+- **Two applies at once.** The runtime chooses ranges one at a time, and a range it chose counts as
+  taken until that apply ends, so two apps of one installation never choose the same range. Docker
+  learns of a range only when Compose creates the network, seconds after the choice, so without
+  this rule apps that start together all read the same networks and choose the same range. That
+  happened in the reported upgrade on 2026-12-06, when four of eight running published apps failed
+  to renew. Trying again after Docker's refusal didn't fix it, because the apps that lost chose
+  together again.
+- **A network made outside Your Space on the chosen range.** Docker refuses the app's network, and
+  the runtime takes the next free range and tries again, a few times at most. Compose works on
+  networks and containers at once, so by then it may have stopped the app's Caddy and created its
+  replacement without starting it (seen with Compose 5.8.0), and the next `up` leaves that
+  replacement unstarted. Before each `up`, the runtime removes an unstarted replacement for
+  `ys-publish`. The app's own containers wait for the network.
 - **No free range.** The apply fails before it changes anything, and its message says that Your
   Space found no free address range for the app's lookups and names the setting that chooses
   another pool.
@@ -552,11 +564,17 @@ apps.
 - **Nothing else moves.** The app's `app` network keeps its identity and its range, Your Space's
   Caddy stays attached to it, and the proxy's container and the app's volumes stay as they are.
 
-Decision 4 chooses when that first apply happens. The recommendation is to leave it to the app's
-next apply for any reason, and to say on the app's page until then that restarting the app turns on
-lookups of its approved hosts. An update of Your Space then still leaves every app running, as
-journey 002 promises. The other option adds a rule to the regular check that applies each such app
-once after an update, which gives every app lookups at once and restarts every app at the update.
+The owner confirmed decision 4 on 2026-12-01. The app gets lookups at its next apply. Until then
+its page says that restarting it turns on lookups of its approved hosts. The owner chose this
+timing so that running apps stay up through updates, as journey 002 promises.
+
+The update of 2026-12-06 exposed a conflict for running published apps. The regular check renews
+an outdated Caddy by applying the whole app. On Engine 29.6.2 with Compose 5.8.0, the first such
+apply after upgrading to lookups recreated the app's own containers and its Caddy and kept
+`ys-egress`. An update that changed only the Caddy image recreated only the Caddy and closed the
+published port briefly. An apply with identical definitions recreated nothing. A stopped app gets
+the new Caddy when it starts. The [decision record](../../docs/architecture/decisions.md#approved-host-lookups)
+keeps the proposed exception open pending the owner's decision.
 
 ## 7. Approving and Removing Hosts
 

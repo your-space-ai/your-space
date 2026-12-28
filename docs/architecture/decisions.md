@@ -163,7 +163,19 @@ Established projects that reserve an address for an infrastructure container, su
 
 **Built (2026-11-30).** The runtime manager writes the second network and the responder in `runtime/src/adapter.ts` and chooses the range in `runtime/src/lookup.ts` and `runtime/src/apps.ts`, and each carries a comment that gives this reasoning. The responder's image is CoreDNS at a version and digest fixed in the code, so an apply looks nothing up in its registry and pulls the image only the first time an app needs it. A refused lookup is logged by the responder and becomes an access request, merged with the proxy's refusals.
 
-**Awaiting the owner's confirmation.** Three choices in that journey are recommendations and not yet decisions. They are that the responder runs in a container of its own from the unmodified CoreDNS image, that a refused lookup becomes an access request, and that an app installed earlier gets lookups at its next apply and not at an update of Your Space.
+**Owner decisions (2026-12-01).** The owner confirmed decisions 1, 2 and 4 in the approved host
+lookups journey. The responder runs in its own container from the unmodified CoreDNS image. A
+refused lookup becomes an access request. An app installed before lookups gets them at its next
+apply, such as a restart, settings change or host approval. Decision 4 preserves the
+[journey 002](https://github.com/your-space-ai/your-space/blob/main/specs/002-install-an-app/spec.md)
+requirement that running apps stay up through a Your Space update.
+
+**Open decision for published apps.** The server currently renews a running published app's
+outdated Caddy by applying the whole app. On the first upgrade to a build with lookups, that apply
+restarts the app's own containers to attach them to the lookup network. A stopped app gets the
+new Caddy when it next starts. The owner still needs to decide whether to accept this exception
+to decision 4 or require renewal of only `ys-publish` using the app's existing Compose file. With
+Caddy-only renewal, the app would get lookups at its next ordinary apply.
 
 ### Knowledge bases
 
@@ -1256,9 +1268,11 @@ its own to the app as it needs them.
   its own. A visitor who reaches the port from anywhere else can't choose the address and scheme
   the app sees. A proxy that connects from a public address isn't trusted either: the app then sees
   the proxy's address and `http`.
-- When Your Space is updated, and for an app the forwarder published, the server recreates the
-  app's `ys-publish` once, and only that container. The port check, the start-time error and the
-  owner's choice of port stay as they were.
+- The publishing decision calls for the server to replace only `ys-publish` when a running app
+  has an outdated Caddy or still uses the old port forwarder. The server currently applies the
+  whole app to do this. [Approved host lookups](#approved-host-lookups) records the open decision
+  about the resulting restart. The port check, the start-time error and the owner's choice of
+  port stay as they were.
 
 **Decision update (2026-11-20):** Your Space is the owner's own dashboard, so a published app opens
 inside Your Space's pane, at its link, rather than in a tab of its own. Many apps forbid being

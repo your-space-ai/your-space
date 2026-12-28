@@ -144,6 +144,8 @@ describe("publishing an app", () => {
       ...plainKit("third"),
       "ys-fixtures/fourth/compose.yaml": COMPOSE,
       ...plainKit("fourth"),
+      "ys-fixtures/frame-retry/compose.yaml": COMPOSE,
+      ...plainKit("frame-retry"),
       "ys-fixtures/nopane/compose.yaml": COMPOSE,
       "ys-fixtures/catalog/apps/ys-fixtures/nopane.yaml": NOPANE_KIT,
     });
@@ -179,6 +181,11 @@ describe("publishing an app", () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     throw new Error("A job didn't finish.");
+  }
+
+  function nextRenewal(id: string): number | undefined {
+    const { renewals } = server.apps as unknown as { renewals: Map<string, { next: number }> };
+    return renewals.get(id)?.next;
   }
 
   async function install(link: string, publish?: unknown): Promise<Response> {
@@ -355,6 +362,37 @@ describe("publishing an app", () => {
     expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(before + 1);
   });
 
+  it("records framing after a failed renewal succeeds on retry, so a server restart skips the apply", async () => {
+    const installed = await install(kitLink("frame-retry"), { port: 8107, link: "https://frame-retry.example.com" });
+    expect((await waitForJob(((await installed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    const [row] = await t.db.update(app).set({ frame: false }).where(eq(app.name, "frame-retry")).returning({ id: app.id });
+    const saved = () => t.db.select({ frame: app.frame, state: app.state }).from(app).where(eq(app.id, row!.id));
+    const applies = () => runtime.calls.filter((c) => c.method === "apply" && c.spec?.project === "ys-frame-retry").length;
+    const first = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(first);
+    try {
+      runtime.failApply = "The renewal failed";
+      await server.apps!.reconcile();
+      await vi.waitFor(() => expect(nextRenewal(row!.id)).toBe(first + 60_000));
+      expect(await saved()).toEqual([{ frame: false, state: "failed" }]);
+      expect(applies()).toBe(2);
+
+      runtime.failApply = undefined;
+      now.mockReturnValue(first + 60_000);
+      await server.apps!.reconcile();
+      await vi.waitFor(async () => expect(await saved()).toEqual([{ frame: true, state: "running" }]));
+      expect(applies()).toBe(3);
+
+      const restarted = new AppsService(t.db, runtime, { publicUrl: server.publicUrl, dataKey: TEST_DATA_KEY });
+      await restarted.reconcile();
+      await waitForIdle();
+      expect(applies()).toBe(3);
+    } finally {
+      runtime.failApply = undefined;
+      now.mockRestore();
+    }
+  });
+
   it("keeps the framing rules of an app whose kit says it can't run in a pane", async () => {
     const installed = await install(kitLink("nopane"), { port: 8106, link: "https://nopane.example.com" });
     expect((await waitForJob(((await installed.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
@@ -429,5 +467,53 @@ describe("publishing an app", () => {
     await server.apps!.reconcile();
     await waitForIdle();
     expect(applies()).toBe(before + 1);
+  });
+
+  it("tries a renewal that failed again from the regular check, after longer and longer waits, until it works", async () => {
+    const applies = () => runtime.calls.filter((c) => c.method === "apply").length;
+    const mark = (outdated: boolean) => runtime.running.set("ys-nopane", runtime.running.get("ys-nopane")!.map((s) => (s.role === "publish" ? { ...s, outdated } : s)));
+    const outdated = () => mark(true);
+    const [{ id }] = await t.db.select({ id: app.id }).from(app).where(eq(app.name, "nopane"));
+    const state = async () => ((await (await api("/api/apps/nopane")).json()) as { state: string }).state;
+    /** A regular check some time later, and the renewal it may have started, to its end. */
+    const checkAfter = async (ms: number) => {
+      clock += ms;
+      await server.apps!.reconcile();
+      await waitForIdle();
+      // The renewal records its result just after its job ends, and the clock moves only then.
+      await vi.waitFor(() => expect(nextRenewal(id!) === Infinity && runtime.failApply !== undefined).toBe(false));
+    };
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      outdated();
+      runtime.failApply = "Pool overlaps with other one on this address space";
+      const before = applies();
+      await checkAfter(0);
+      expect(applies()).toBe(before + 1);
+      // The app still runs on the Caddy it had, and the next check says so again.
+      expect(await state()).toBe("failed");
+      await checkAfter(15_000);
+      expect(await state()).toBe("running");
+      expect(applies()).toBe(before + 1);
+      // One minute after the first failure it is tried again, then two minutes after the second. The
+      // failed start left a Caddy that doesn't show as outdated, and the renewal is still owed.
+      mark(false);
+      await checkAfter(45_000);
+      expect(applies()).toBe(before + 2);
+      await checkAfter(60_000);
+      expect(applies()).toBe(before + 2);
+      runtime.failApply = undefined;
+      await checkAfter(60_000);
+      expect(applies()).toBe(before + 3);
+      expect(await state()).toBe("running");
+      // A renewal that worked isn't repeated, even if the Caddy still shows as outdated.
+      outdated();
+      await checkAfter(24 * 60 * 60_000);
+      expect(applies()).toBe(before + 3);
+    } finally {
+      runtime.failApply = undefined;
+      now.mockRestore();
+    }
   });
 });
