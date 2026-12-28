@@ -1284,13 +1284,15 @@ framed; some send `X-Frame-Options: DENY`. Each published app therefore has a se
 - The pane frames the link only once `ys-publish` actually lets Your Space frame the app, and at an
   address that names that `ys-publish`, so a refusal the browser cached before, as while the change
   was being applied, is never shown. `ys-publish` keeps passing the app's caching headers on
-  unchanged. (Superseded in part 2026-12-08: the pane frames the plain link. Your Space adds nothing
-  to an app's address, because the app's pages can read their address and build their requests from
-  it. An app that did so sent every request in its pane to its front page, and its password
-  reset form, sent as a plain GET, then put the reset code and the new password into the app's own log. Waiting for `ys-publish` still keeps the pane from
-  loading a refusal while a change is applied. A refusal the browser cached from an earlier
-  `ys-publish`, as after Your Space moves to another address on the same site, can show in the pane
-  until the browser's copy expires, and "Open in its own tab" still works.)
+  unchanged.
+
+  **Open proposal (2026-12-08).** The owner has yet to decide whether to drop the ID from the
+  address. The pane would still wait for `ys-publish` before framing the app at its plain link.
+  One app built requests from its full address, so the tag sent those requests to its front page.
+  Its password reset form then submitted a plain GET that put the reset code and new password in
+  the app's own log. At the plain link, the browser could reuse a cached refusal from an earlier
+  `ys-publish`, for example after Your Space moves to another address on the same site. The owner
+  could still use "Open in its own tab" until the cached copy expires.
 - Changing the setting applies the app again, which recreates only its `ys-publish`, like any other
   change to how it is published. When Your Space moves to another address, the server renews every
   `ys-publish` that lets the old origin frame its app, as it does after an update. Like the port and

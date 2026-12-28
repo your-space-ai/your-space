@@ -491,16 +491,18 @@ test("the owner publishes an app on a port of this machine, for their own proxy 
     agent.destroy();
   }
 
-  // It goes again, with its data, so the journeys after this one find the apps they expect.
-  await page.goto("/apps/noframe");
-  await page.getByRole("button", { name: "Remove app", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
-  await waitForJob(page);
-  await page.goto("/apps");
-  await page.getByRole("button", { name: "Delete data of noframe" }).click();
-  await page.getByRole("alertdialog").getByLabel("Type noframe to confirm").fill("noframe");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete data" }).click();
-  await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
+  // Later journeys expect both published fixtures and their data to be gone.
+  for (const name of ["noframe", "fulladdress"]) {
+    await page.goto(`/apps/${name}`);
+    await page.getByRole("button", { name: "Remove app", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove app", exact: true }).click();
+    await waitForJob(page);
+    await page.goto("/apps");
+    await page.getByRole("button", { name: `Delete data of ${name}` }).click();
+    await page.getByRole("alertdialog").getByLabel(`Type ${name} to confirm`).fill(name);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete data" }).click();
+    await expect(page.getByRole("heading", { name: "Kept data" })).toHaveCount(0);
+  }
 
   // Stopping publishing closes the port, and the app is still at its own address.
   await page.goto("/apps/whoami");
