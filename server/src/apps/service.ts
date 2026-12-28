@@ -145,6 +145,7 @@ const ADD_IMAGE_TOKEN = "on Your Space's GitHub page, or with docker compose exe
 /** Thrown inside a job's first step when a save changed nothing, so no job is recorded. */
 class NothingChanged extends Error {}
 
+const UNVERIFIED = "Your Space could not confirm the knowledge folders after the change. It will check again.";
 const INTERRUPTED = "The change was interrupted by a restart of Your Space.";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -1019,10 +1020,10 @@ export class AppsService {
     if (running && row.desired === "running" && granted.length > 0) {
       for (const mount of row.kit?.knowledge?.mounts ?? []) {
         if (!Object.hasOwn(row.limits, mount.service)) continue;
-        const container = services.find((service) => service.name === mount.service);
-        if (!container) missing = true;
-        // A container that keeps restarting counts too. It may need the folder to start at all.
-        else if ((container.state === "running" || container.state === "restarting") && granted.some((name) => !(container.knowledge ?? []).includes(name))) missing = true;
+        const containers = services.filter((service) => service.name === mount.service);
+        if (!containers.length || containers.some((container) =>
+          (container.state === "running" || container.state === "restarting") && granted.some((name) => !container.knowledge?.includes(name))
+        )) missing = true;
       }
     }
     return { extra, missing };
@@ -1039,7 +1040,7 @@ export class AppsService {
   private async finishKnowledge(row: AppRow, services: ServiceState[], running: boolean): Promise<boolean> {
     const mounts = services.some((service) => service.knowledge?.length);
     if (!row.kit?.knowledge && !mounts) return false;
-    const interrupted = row.stateReason === INTERRUPTED;
+    const interrupted = row.stateReason === INTERRUPTED || row.stateReason === UNVERIFIED;
     const removing = row.desired === "removed" && (mounts || interrupted);
     const granted = (await this.grants(row.id)).map((base) => base.name);
     const differs = this.knowledgeDiffers(row, services, running, granted);
@@ -1205,9 +1206,16 @@ export class AppsService {
         });
         await Promise.all(pending);
         await this.db.update(app).set({ state: "starting", updatedAt: new Date() }).where(eq(app.id, appId));
-        // The records are written before the state is read again, so a failure to read it loses none.
-        if (row.kit?.knowledge) await this.settleKnowledge(appId, mountedBefore, by);
-        await this.refreshState(row.name);
+        const services = (await this.runtime.apps().catch((error) => {
+          if (row.kit?.knowledge) throw new AppError(503, "knowledge_unverified", UNVERIFIED);
+          throw error;
+        })).find((report) => report.app === row.name)?.services ?? [];
+        if (row.kit?.knowledge) {
+          const differs = this.knowledgeDiffers(row, services, true, spec.knowledge?.bases ?? []);
+          if (differs.extra || differs.missing) throw new AppError(409, "knowledge_unverified", UNVERIFIED);
+          await this.settleKnowledge(appId, mountedBefore, by);
+        }
+        await this.refreshState(row.name, services);
       }
       await this.db.update(installJob).set({ state: "succeeded", finishedAt: new Date() }).where(eq(installJob.id, jobId));
     } catch (error) {
@@ -1268,9 +1276,9 @@ export class AppsService {
     }
   }
 
-  private async refreshState(name: string): Promise<void> {
-    const report = (await this.runtime.apps()).find((a) => a.app === name);
-    const { state, reason } = stateFromServices(report?.services ?? []);
+  private async refreshState(name: string, reported?: ServiceState[]): Promise<void> {
+    const services = reported ?? (await this.runtime.apps()).find((a) => a.app === name)?.services ?? [];
+    const { state, reason } = stateFromServices(services);
     await this.db.update(app).set({ state, stateReason: reason, updatedAt: new Date() }).where(and(eq(app.name, name), ne(app.state, "removed")));
   }
 
