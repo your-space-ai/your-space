@@ -222,6 +222,60 @@ describe("the regular check of the apps", () => {
     expect((await t.db.select({ state: app.state }).from(app).where(eq(app.name, "notes")))[0]!.state).toBe("failed");
   });
 
+  it("settles a detached grant after another failed recovery and a server restart", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "running", knowledge: [] }]);
+    await t.db.update(app).set({ state: "failed", stateReason: "The change was interrupted by a restart of Your Space." }).where(eq(app.name, "notes"));
+    runtime.failApply = "The engine stopped answering.";
+    await check();
+    expect(await events("knowledge.revoked")).toEqual([]);
+    await server.close();
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}) } });
+    runtime.failApply = undefined;
+    await check();
+    await check();
+    const [system] = await t.db.select().from(actor).where(eq(actor.kind, "operator"));
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: system!.id, knowledgeBase: "course-notes" }]);
+    expect((await t.db.select().from(app).where(eq(app.name, "notes")))[0]!.state).toBe("running");
+  });
+
+  it("waits a full minute after a long recovery fails", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    const apply = runtime.apply.bind(runtime);
+    runtime.failApply = "Synthetic failure";
+    vi.spyOn(runtime, "apply").mockImplementationOnce(async (...args) => {
+      vi.setSystemTime(start + 90_000);
+      return apply(...args);
+    });
+    await check();
+    const before = applies();
+    vi.setSystemTime(start + 149_999);
+    await check();
+    expect(applies()).toBe(before);
+    vi.setSystemTime(start + 150_000);
+    await check();
+    expect(applies()).toBe(before + 1);
+  });
+
+  it("does not carry a removed app's backoff into a reinstall that needs recovery", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    runtime.failApply = "Synthetic failure";
+    await check();
+    runtime.failApply = undefined;
+    await jobOf(await send("/api/apps/notes/remove", {}));
+    const id = await appId();
+    // A retained-data reinstall reuses its app row and can fail before its first verified inventory.
+    await t.db.update(app).set({ desired: "running", state: "failed", stateReason: "The change was interrupted by a restart of Your Space." }).where(eq(app.id, id));
+    const before = applies();
+    await check();
+    expect(applies()).toBe(before + 1);
+  });
+
   it("records the detached mount when a restart interrupted settlement", async () => {
     await give(["course-notes"]);
     await savedWithoutApply([]);
