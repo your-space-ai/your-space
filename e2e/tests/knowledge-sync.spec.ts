@@ -164,6 +164,21 @@ test("disconnecting removes the sync and leaves the files on both sides", async 
   await page.goto("/knowledge");
   const before = await listing(() => inRemote("find . -type f"));
   const image = (await docker(["inspect", SYNC, "--format", "{{.Image}}"], false)).stdout.trim();
+  await page.getByLabel("Name", { exact: true }).fill("other-notes");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const other = page.locator('[data-knowledge="other-notes"]');
+  await other.getByRole("button", { name: "Sync with Google Drive" }).click();
+  await other.getByLabel("Link of the Google Drive folder").fill("second-fixture-folder");
+  await other.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(other.getByRole("button", { name: "Disconnect from Drive" })).toBeVisible({ timeout: 180_000 });
+  for (const base of ["course-notes", "other-notes"]) {
+    const container = `${PROJECT}-sync-rclone-${base}-1`;
+    const mounts = JSON.parse((await docker(["inspect", container, "--format", "{{json .Mounts}}"], false)).stdout) as { Name: string; Destination: string }[];
+    expect(mounts.filter((mount) => mount.Destination.startsWith("/knowledge/"))).toEqual([
+      expect.objectContaining({ Name: `ys-knowledge.${PROJECT}.${base}`, Destination: `/knowledge/${base}` }),
+    ]);
+    expect(mounts.find((mount) => mount.Destination === "/state")?.Name).toBe(`ys-sync-state.${PROJECT}.${base}`);
+  }
   await item(page).getByRole("button", { name: "Disconnect from Drive" }).click();
   const dialog = item(page).getByRole("alertdialog");
   await expect(dialog).toContainText("The files here and in Drive stay as they are.");
@@ -176,4 +191,5 @@ test("disconnecting removes the sync and leaves the files on both sides", async 
   const remote = await docker(["run", "--rm", "--network", "none", "--userns", "host", "--entrypoint", "/bin/sh", "-v", `${FIXTURE}:/remote`, image, "-c", `cd /remote/${FOLDER} && find . -type f`], false);
   expect(remote.stdout.trim().split("\n").sort().join(" ")).toBe(before);
   expect(await inApp("cat /knowledge/course-notes/week-1.md")).toBe("Week 1: cells");
+  expect((await docker(["inspect", `${PROJECT}-sync-rclone-other-notes-1`, "--format", "{{.State.Running}}"], false)).stdout.trim()).toBe("true");
 });

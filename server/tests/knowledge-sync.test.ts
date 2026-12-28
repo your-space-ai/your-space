@@ -4,7 +4,9 @@
 // behaviour and isn't tested here.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { folderIdOf } from "../src/apps/knowledge-sync.ts";
+import { GoogleDrive } from "../src/apps/google-drive.ts";
+import { moveSettingsToDataKey } from "../src/apps/keys.ts";
+import { folderIdOf, KnowledgeSync } from "../src/apps/knowledge-sync.ts";
 import { RcError } from "../src/apps/rclone.ts";
 import { RuntimeError } from "../src/apps/runtime-client.ts";
 import { encrypt } from "../src/apps/settings.ts";
@@ -241,6 +243,18 @@ describe("connecting a knowledge base to a Drive folder", () => {
     await tick();
     const [row] = await t.db.select().from(knowledgeSync);
     expect(row).toMatchObject({ result: "failed", message: "Inventory unavailable" });
+  });
+
+  it("creates the remote and runs again after rotating the data key", async () => {
+    await signedIn();
+    await connect("course-notes");
+    const nextKey = "n".repeat(43);
+    expect((await moveSettingsToDataKey(t.db, { dataKey: nextKey, previousDataKey: TEST_DATA_KEY })).unreadable).toBe(0);
+    const google = new GoogleDrive(t.db, { publicUrl: server.publicUrl, dataKey: nextKey });
+    await new KnowledgeSync(server.apps!, google, rclone, 60_000).tick();
+    const rc = rclone("course-notes");
+    expect(rc.of("config/create")[0]?.parameters).toMatchObject({ token: TOKEN });
+    expect(rc.of("sync/bisync")).toHaveLength(1);
   });
 
   it("is refused for one that already syncs", async () => {
