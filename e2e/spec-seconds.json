@@ -9,6 +9,7 @@
     "github.spec.ts": { "chromium": 15, "others": 15 },
     "google-drive.spec.ts": { "chromium": 30, "others": 30 },
     "knowledge.spec.ts": { "chromium": 300, "others": 300 },
+    "knowledge-sync.spec.ts": { "chromium": 150, "others": 150 },
     "kit-link.spec.ts": { "chromium": 26, "others": 26 },
     "logs.spec.ts": { "chromium": 23, "others": 23 },
     "pane-layouts.spec.ts": { "chromium": 9, "others": 9 },

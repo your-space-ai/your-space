@@ -8,6 +8,7 @@ import type { Runtime } from "../../src/apps/runtime-client.ts";
 import { AppsService } from "../../src/apps/service.ts";
 import type { Db } from "../../src/db/client.ts";
 import { GithubConnection } from "../../src/github-connection.ts";
+import type { RcFor } from "../../src/apps/rclone.ts";
 import { TEST_DATA_KEY, TEST_SECRET } from "./env.ts";
 
 export interface TestServer {
@@ -30,6 +31,9 @@ export interface AppsOptions {
   fetch: typeof fetch;
   /** Stands in for Google's sign-in, token and Drive endpoints. */
   google?: { auth: string; token: string; about: string };
+  /** Stands in for each knowledge base's rclone. */
+  rclone?: RcFor;
+  syncIntervalMs?: number;
 }
 
 /** A fetch for tests that don't stand in for GitHub: nothing reaches the real one. */
@@ -58,6 +62,8 @@ export async function startServer(
         dataKey: TEST_DATA_KEY,
         fetch: options.apps.fetch,
         google: options.apps.google,
+        rclone: options.apps.rclone,
+        syncIntervalMs: options.apps.syncIntervalMs,
         github: { api: "https://api.github.test", raw: "https://raw.github.test" },
         credentials: github,
         registries: github,

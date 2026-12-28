@@ -106,7 +106,7 @@ const CLIENT_ID = /^[A-Za-z0-9._-]{8,200}$/;
 const CLIENT_SECRET = /^[\x21-\x7e]{8,200}$/;
 
 /** How a sign-in ended, which the Knowledge page turns into a sentence. */
-export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "no_account" | "unreadable";
+export type SignInOutcome = "connected" | "expired" | "denied" | "refused" | "no_drive" | "no_account" | "unreadable" | "workers_unavailable";
 
 export class GoogleDrive {
   private readonly signIns = new SignIns();
@@ -177,6 +177,7 @@ export class GoogleDrive {
       const signedOut = { clientId, clientSecret: secret, token: null, accountEmail: null, accountName: null, connectedAt: null, updatedAt: new Date() };
       await tx.insert(googleConnection).values({ ...signedOut, createdBy: actorId }).onConflictDoUpdate({ target: googleConnection.single, set: signedOut });
       await recordEvent(tx, "google.client_saved", actorId, null);
+      await this.beforeCredentialCommit?.();
     });
     // A sign-in under way was started for the client as it was, so it ends here.
     this.signIns.clear();
@@ -184,8 +185,25 @@ export class GoogleDrive {
     return this.status();
   }
 
-  /** Forgets the client, the secret, the token and the account. */
+  /** The client and the token, for the remote the server creates in a knowledge base's rclone. Undefined until signed in. */
+  async credentials(): Promise<{ clientId: string; clientSecret: string; token: string } | undefined> {
+    const row = await this.connection();
+    if (!row?.token) return undefined;
+    try {
+      return { clientId: row.clientId, clientSecret: decrypt(this.config.dataKey, row.clientSecret), token: decrypt(this.config.dataKey, row.token) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Set once a new sign-in is saved, so each knowledge base's rclone takes the new token. */
+  beforeCredentialCommit: (() => Promise<void>) | undefined;
+  /** How many knowledge bases sync through this sign-in. */
+  synced: (() => Promise<number>) | undefined;
+
+  /** Forgets the client, the secret, the token and the account. Refused while a knowledge base syncs through them. */
   async forget(actorId: string): Promise<void> {
+    if (((await this.synced?.()) ?? 0) > 0) throw new AppError(409, "in_use", "A knowledge base still syncs with Google Drive. Disconnect it first.");
     await this.db.transaction(async (tx) => {
       const removed = await tx.delete(googleConnection).returning({ id: googleConnection.id });
       if (removed.length) await recordEvent(tx, "google.removed", actorId, null);
@@ -286,8 +304,13 @@ export class GoogleDrive {
         .returning({ id: googleConnection.id });
       if (updated.length === 0) return false;
       await recordEvent(tx, "google.connected", pending.actorId, null);
+      await this.beforeCredentialCommit?.();
       return true;
+    }).catch((error: unknown) => {
+      if (error instanceof AppError && error.code === "workers_unavailable") return "workers_unavailable" as const;
+      throw error;
     });
+    if (saved === "workers_unavailable") return saved;
     if (!saved) return "expired";
     log("info", "google.connected", { kind: pending.kind });
     return "connected";

@@ -195,14 +195,18 @@ Once Your Space works, delete the copy you kept:
 
 ## Restarts and Your Data
 
-Everything Your Space itself keeps is in three Docker volumes (two more, `ys-runtime` and
-`ys-agent-edge`, hold only sockets and nothing durable):
+Everything Your Space itself keeps is in three Docker volumes (three more, `ys-runtime`,
+`ys-agent-edge` and `ys-sync`, hold only sockets and nothing durable):
 
 | Volume | What it holds |
 | --- | --- |
 | `ys-postgres` | The database: your account, password hash, workspace, and sessions |
 | `ys-secrets` | The generated auth secret, database password and data key. Keep it with `ys-postgres` |
 | `ys-caddy-data` | Caddy's HTTPS certificates |
+
+Each knowledge base has a volume of its own for its files, named `ys-knowledge.<installation>.<name>`,
+and one that syncs with Google Drive has a second, `ys-sync-state.<installation>.<name>`, with
+rclone's working files. Losing the second only means choosing **Resync** once.
 
 `docker volume ls` lists them as `your-space_ys-postgres`, `your-space_ys-secrets`, and
 `your-space_ys-caddy-data`. Nothing else is kept in the containers, so they can be removed and

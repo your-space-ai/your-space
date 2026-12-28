@@ -115,6 +115,8 @@ async function reconcile(): Promise<void> {
 }
 void reconcile();
 const reconcileTimer = setInterval(() => void reconcile(), RECONCILE_INTERVAL_MS);
+// Each synced knowledge base syncs on a timer (journey 014). rclone has none of its own.
+apps.sync?.start();
 const server: Server = app.listen(PORT, "0.0.0.0", () => {
   // Which setup the .env produced, so `docker compose logs server` shows it.
   log("info", "server.listening", { port: PORT, setup: config.mode, address: config.publicUrl });
@@ -123,6 +125,7 @@ const server: Server = app.listen(PORT, "0.0.0.0", () => {
 function shutdown(signal: string): void {
   log("info", "server.stopping", { signal });
   clearInterval(reconcileTimer);
+  apps.sync?.stop();
   gateServer.close();
   server.close(() => {
     void pool.end().finally(() => process.exit(0));

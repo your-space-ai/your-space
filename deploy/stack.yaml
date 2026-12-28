@@ -64,6 +64,9 @@ services:
       - ys-agent-edge:/run/ys-agent:ro
       # The runtime manager's socket: the only way the server reaches apps' containers.
       - ys-runtime:/run/ys-runtime
+      # The sockets of the knowledge bases' sync containers (journey 014). Each container mounts only
+      # its own folder of this volume, and the server is the only one that mounts all of it.
+      - ys-sync:/run/ys-sync
     depends_on:
       secrets:
         condition: service_completed_successfully
@@ -102,6 +105,9 @@ services:
       # The pool each app's lookup network takes its address range from (journey 020). Empty means
       # 10.201.0.0/16. Set another private range when this machine's own DNS server is inside it.
       YS_LOOKUP_POOL: ${YS_LOOKUP_POOL:-}
+      # The image of the knowledge bases' sync (journey 014), which is stock rclone 1.75.2 pinned to
+      # its digest for every processor it is published for. No .env changes it.
+      YS_SYNC_IMAGE: rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
     volumes:
       - ${YS_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ys-runtime:/run/ys-runtime
@@ -147,5 +153,7 @@ volumes:
   ys-agent-edge:
   # The runtime manager's socket. Holds nothing durable.
   ys-runtime:
+  # The sockets of the knowledge bases' sync containers. Holds nothing durable.
+  ys-sync:
   # The generated auth secret and database password. Keep it with ys-postgres.
   ys-secrets:

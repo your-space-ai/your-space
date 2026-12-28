@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adapt, KNOWLEDGE_PREFIX, knowledgeLabels, knowledgeVolume, type AppSpec } from "../src/adapter.ts";
 import { anonymousVolumes, createKnowledge, deleteKnowledge, deleteVolumes, INSTALLATION, isKnowledge, knowledgeInit, SpecError, validateKnowledgeName, validateSpec } from "../src/apps.ts";
+import { ensureSyncService, removeSyncState, syncProject, syncStateVolume, syncWorker } from "../src/sync.ts";
 import * as engineModule from "../src/engine.ts";
 import type { ContainerSummary } from "../src/engine.ts";
 
@@ -241,6 +242,44 @@ const REQUEST = "9f2f091b-7beb-45d5-aa74-187be4d6eb4d";
 const LEGACY = knowledgeVolume(INSTALLATION, "notes");
 const NOTES = `${LEGACY}.${GENERATION}`;
 vi.mock("node:crypto", async (original) => ({ ...(await original<typeof import("node:crypto")>()), randomUUID: () => "5163c4ca-e751-45b5-8f6b-c3ed1f9a2836" }));
+
+describe("a sync worker's original volume", () => {
+  const labels = { "ai.your-space.role": "knowledge-sync", "ai.your-space.knowledge": "notes", "ai.your-space.installation": INSTALLATION, "com.docker.compose.project": syncProject() };
+  const worker: ContainerSummary = { Id: "sync-worker", Labels: labels, Names: [], State: "running", Status: "Up", Mounts: [{ Type: "volume", Name: NOTES, Destination: "/knowledge/notes" }] };
+  beforeEach(() => {
+    volumes.set(NOTES, { ...knowledgeLabels(INSTALLATION, "notes"), "ai.your-space.knowledge-generation": GENERATION });
+    containers.push(structuredClone(worker));
+  });
+
+  it("verifies the server's generation against the volume and the actual running mount", async () => {
+    expect(await syncWorker("notes", GENERATION)).toEqual({ running: true });
+    await expect(syncWorker("notes", REQUEST)).rejects.toThrow("original knowledge volume");
+    volumes.set(LEGACY, knowledgeLabels(INSTALLATION, "notes"));
+    await expect(syncWorker("notes", GENERATION)).rejects.toThrow("More than one volume");
+    expect(calls.every((call) => call.startsWith("GET "))).toBe(true);
+  });
+
+  it.each(["wrong source", "wrong destination", "extra mount", "duplicate worker"])("refuses %s before starting, stopping or deleting anything", async (problem) => {
+    const found = containers.find((entry) => entry.Id === "sync-worker")!;
+    if (problem === "wrong source") found.Mounts![0]!.Name = LEGACY;
+    if (problem === "wrong destination") found.Mounts![0]!.Destination = "/knowledge/elsewhere";
+    if (problem === "extra mount") found.Mounts!.push({ Type: "bind", Destination: "/knowledge/extra" });
+    if (problem === "duplicate worker") containers.push({ ...worker, Id: "other" });
+    await expect(syncWorker("notes", GENERATION)).rejects.toThrow("worker's mount");
+    await expect(ensureSyncService([{ name: "notes", generation: GENERATION }], true)).rejects.toThrow("worker's mount");
+    await expect(removeSyncState("notes", GENERATION)).rejects.toThrow("worker's mount");
+    expect(calls.every((call) => call.startsWith("GET "))).toBe(true);
+    expect(volumes.has(NOTES)).toBe(true);
+  });
+
+  it("keeps working files from an unverified generation and the container that uses them", async () => {
+    const state = syncStateVolume("notes");
+    volumes.set(state, { ...labels, "ai.your-space.role": "knowledge-sync-state", "ai.your-space.knowledge-generation": REQUEST });
+    await expect(removeSyncState("notes", GENERATION)).rejects.toThrow("didn't make it");
+    expect(calls.every((call) => call.startsWith("GET "))).toBe(true);
+    expect(volumes.has(state)).toBe(true);
+  });
+});
 
 describe("a knowledge base's volume", () => {
   it("is Your Space's and knowledge, never an app's or a Compose project's", async () => {

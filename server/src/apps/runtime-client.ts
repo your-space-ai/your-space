@@ -141,6 +141,14 @@ export interface Runtime {
   verifyKnowledge(name: string, generation: string): Promise<{ verified: true }>;
   /** Deletes a knowledge base's storage with its files. Refused with 409 while a container mounts it. */
   deleteKnowledge(name: string, generation: string, requestId: string): Promise<{ generation: string; requestId: string } & ({ deleted: true } | { deleted: false; message: string })>;
+  /** The knowledge bases whose sync container runs, and whether the sync uses the tests' fixture remote. */
+  syncService(): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
+  /** Runs a sync container for exactly these knowledge bases. */
+  syncWorker(name: string, generation: string): Promise<{ running: boolean }>;
+  ensureSyncWorker(name: string, generation: string): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
+  ensureSync(knowledgeBases: { name: string; generation: string }[]): Promise<{ knowledgeBases: string[]; fixture: boolean }>;
+  /** Deletes rclone's working files of a knowledge base that no longer syncs. */
+  removeSyncState(name: string, generation: string): Promise<void>;
 }
 
 function call(method: string, path: string, body?: unknown, onLine?: (line: string) => void, socketPath = RUNTIME_SOCKET, deadlineMs?: number): Promise<{ status: number; text: string }> {
@@ -242,5 +250,10 @@ export function socketRuntime(socketPath = RUNTIME_SOCKET): Runtime {
     createKnowledge: (name) => json("POST", "/knowledge", { name }, socketPath),
     verifyKnowledge: (name, generation) => json("GET", `/knowledge/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
     deleteKnowledge: (name, generation, requestId) => json("DELETE", `/knowledge/${encodeURIComponent(name)}`, { generation, requestId }, socketPath),
+    syncService: () => json("GET", "/sync", undefined, socketPath),
+    syncWorker: (name, generation) => json("GET", `/sync/${encodeURIComponent(name)}?generation=${encodeURIComponent(generation)}`, undefined, socketPath),
+    ensureSyncWorker: (name, generation) => json("PUT", `/sync/${encodeURIComponent(name)}`, { generation }, socketPath),
+    ensureSync: (knowledgeBases) => json("PUT", "/sync", { knowledgeBases }, socketPath),
+    removeSyncState: async (name, generation) => void (await json("DELETE", `/sync/${encodeURIComponent(name)}/state`, { generation }, socketPath)),
   };
 }

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { recordEvent } from "../actors.ts";
 import { app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../db/schema.ts";
 import { log } from "../log.ts";
+import type { KnowledgeSync } from "./knowledge-sync.ts";
 import { RuntimeError } from "./runtime-client.ts";
 import { AppError, type AppsService } from "./service.ts";
 
@@ -34,6 +35,8 @@ function deletionTag(row: { id: string; createdAt: Date }): string {
 
 export class KnowledgeBases {
   readonly apps: AppsService;
+  /** The sync, when there is one. A synced knowledge base is disconnected before it is deleted. */
+  sync: KnowledgeSync | undefined;
   /** Names being created or deleted right now. The storage changes apart from the record, so the record can't guard it. */
   private readonly creating = new Set<string>();
 
@@ -62,7 +65,8 @@ export class KnowledgeBases {
   async list() {
     const rows = await this.db.select().from(knowledgeBase).orderBy(asc(knowledgeBase.title), asc(knowledgeBase.name));
     const users = await this.users(rows.map((r) => r.id));
-    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, deletionTag: deletionTag(r), apps: users.get(r.id) ?? [] })) };
+    const syncs = (await this.sync?.statuses()) ?? new Map();
+    return { knowledgeBases: rows.map((r) => ({ name: r.name, title: r.title, createdAt: r.createdAt, deletionTag: deletionTag(r), apps: users.get(r.id) ?? [], sync: syncs.get(r.name) ?? null })) };
   }
 
   private async rowOf(name: string) {
@@ -128,6 +132,7 @@ export class KnowledgeBases {
       const busy = involved.filter((target) => this.apps.isBusy(target.id));
       if (busy.length) throw new AppError(409, "busy", `${busy.map((target) => target.title).join(", ")} ${busy.length === 1 ? "is" : "are"} busy with another change. Try again when it finishes.`);
       for (const target of involved) await this.apps.releaseKnowledge(target, row, actorId);
+      await this.sync?.disconnect(name, actorId);
       const requestId = randomUUID();
       if (await this.deletionState(row, { id: requestId, actorId }) === "finished") return { name };
       const removal = await this.apps.runtime.deleteKnowledge(name, row.id, requestId).catch(() => {

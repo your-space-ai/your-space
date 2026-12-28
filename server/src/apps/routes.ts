@@ -9,7 +9,9 @@ import { member } from "../db/auth-schema.ts";
 import { installation } from "../db/schema.ts";
 import { safeReturn, type Handoffs } from "./gate.ts";
 import { GoogleDrive, type SignInOutcome } from "./google-drive.ts";
+import { KnowledgeSync } from "./knowledge-sync.ts";
 import { KnowledgeBases } from "./knowledge.ts";
+import { socketRcs } from "./rclone.ts";
 import { AppError, type AppsService } from "./service.ts";
 
 interface Owner {
@@ -49,6 +51,7 @@ export const SIGN_IN_MESSAGE: Record<SignInOutcome, string> = {
   expired: "This sign-in has expired or was already used. Start it again from Your Space.",
   denied: "Google Drive wasn't connected, because access wasn't allowed on Google's page.",
   refused: "Google refused the sign-in. Check the client ID and secret, then start again from Your Space.",
+  workers_unavailable: "Your Space could not stop the sync workers. Your previous Google connection is still in place. Start a fresh sign-in when the runtime is available.",
   no_drive: "Google Drive wasn't connected, because access to Drive wasn't ticked on Google's page.",
   no_account: "Google signed you in, but Drive didn't answer. Check that the Google Drive API is enabled in your Google project, then sign in again.",
   unreadable: "Your Space can't read the saved client secret. Save the client ID and secret again.",
@@ -69,6 +72,13 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
   const publicOrigin = new URL(apps.config.publicUrl).origin;
   const knowledge = new KnowledgeBases(apps);
   const google = new GoogleDrive(db, apps.config, apps.config.google);
+  // About once a minute for each synced knowledge base. The browser tests' Compose file shortens it.
+  const interval = apps.config.syncIntervalMs ?? (Number(process.env.YS_E2E_SYNC_INTERVAL_S) > 0 ? Number(process.env.YS_E2E_SYNC_INTERVAL_S) * 1000 : 60_000);
+  const sync = new KnowledgeSync(apps, google, apps.config.rclone ?? socketRcs(), interval);
+  apps.sync = sync;
+  knowledge.sync = sync;
+  google.synced = () => sync.count();
+  google.beforeCredentialCommit = () => sync.stopCredentialWorkers();
 
   const owner = (handler: Handler) => async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
@@ -197,16 +207,25 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
       res.status(201).json(await knowledge.create({ name: kb, title }, who.actorId));
     }),
   );
+  // A knowledge base's sync with a Drive folder. What a sync does is rclone's own behaviour.
+  const done = (work: (req: Request, who: Owner) => Promise<void>) =>
+    owner(async (req, res, who) => {
+      await work(req, who);
+      res.status(204).end();
+    });
+  router.put("/knowledge/:name/sync", done((req, who) => sync.connect(name(req), body(req).folder, who.actorId)));
+  router.delete("/knowledge/:name/sync", done((req, who) => sync.disconnect(name(req), who.actorId)));
+  router.post("/knowledge/:name/sync", done((req, who) => sync.request(name(req), body(req).resync === true, who.actorId)));
   router.patch("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.retitle(name(req), body(req).title, who.actorId))));
   router.delete("/knowledge/:name", owner(async (req, res, who) => void res.json(await knowledge.delete(name(req), body(req).confirm, body(req).deletionTag, who.actorId))));
 
   // The Google sign-in for synced knowledge bases (journey 014).
   router.get("/google-drive", owner(async (_req, res) => void res.json(await google.status())));
-  router.put("/google-drive", owner(async (req, res, who) => void res.json(await google.saveClient(body(req), who.actorId))));
+  router.put("/google-drive", owner(async (req, res, who) => void res.json(await sync.serialize(() => google.saveClient(body(req), who.actorId)))));
   router.delete(
     "/google-drive",
     owner(async (_req, res, who) => {
-      await google.forget(who.actorId);
+      await sync.serialize(() => google.forget(who.actorId));
       res.status(204).end();
     }),
   );
@@ -219,13 +238,13 @@ export function appRoutes(auth: Auth, db: Db, apps: AppsService, handoffs: Hando
     res.set("Referrer-Policy", "no-referrer");
     try {
       const query = req.query as Record<string, unknown>;
-      if (google.kindOf(query) === "native") return void res.type("html").send(signInPage(await google.finishSignIn(query, undefined)));
+      if (google.kindOf(query) === "native") return void res.type("html").send(signInPage(await sync.serialize(() => google.finishSignIn(query, undefined))));
       const who = await ownerFor(auth, db, req);
       if (who === "forbidden") return void res.status(403).type("text").send("Only the owner can connect Google Drive.");
       // A state that names no sign-in under way, in a browser with no session, is most likely a
       // native sign-in opened a second time, so it gets the short page and not Your Space's sign-in.
       if (who === "signed_out" && google.kindOf(query) === undefined) return void res.type("html").send(signInPage("expired"));
-      const outcome = who === "signed_out" ? "expired" : await google.finishSignIn(query, who.sessionId);
+      const outcome = who === "signed_out" ? "expired" : await sync.serialize(() => google.finishSignIn(query, who.sessionId));
       res.redirect(302, `${apps.config.publicUrl}/knowledge?google=${outcome}`);
     } catch (error) {
       next(error);
