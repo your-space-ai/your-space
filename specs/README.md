@@ -14,6 +14,7 @@ The specification is merged and its build has not started.
 | --- | --- |
 | [014 · Let my apps share a knowledge base](014-knowledge-bases/spec.md) | Revised 2026-12-02 after the owner's review. Knowledge bases are volumes Your Space owns, mounted into the services an installed app's kit lists, once the owner gives them on the app's page, read-write or read-only for a kit that says its app only reads. A knowledge base can be kept in two-way sync with a Google Drive folder. rclone does the syncing, and Your Space only manages the rclone instance. No SDK or knowledge API in v1. The spec plans the build as seven pull requests. |
 | [019 · Update an installed app](019-app-updates/spec.md) | Specified 2026-12-02 and decided by the owner on 2026-12-03, with all eight recommendations accepted. Not built. An installed app follows the kit it was installed from and updates in place when the owner agrees to a review written in plain words, with the technical detail behind the info icon. Its data, settings, approved hosts, agents' access, address and published port stay. New access, such as a new host, takes effect only with the owner's OK. A failed update goes back to the version that ran, with the app's data from a copy made before, unless the owner skipped the copy for that update. Replaces a draft of 2026-11-27 that was never merged. |
+| [024 · Choose a host folder for an app volume](024-app-volume-folders/spec.md) | The owner can choose a dedicated directory for each declared volume at install. Your Space keeps managing the other volumes. The build is unscheduled. |
 
 ### In progress
 
@@ -59,6 +60,8 @@ Another specification replaced this one. It stays as the record of what was deci
 
 013 redesigns the dashboard that the other journeys use and supersedes 010's presentation and 012's view behavior. It also precedes the product release, delivered in the order its spec gives. (2026-11-23: the first alpha ships with only its theme format version 2; the rest follows in alpha.2.)
 
+024 extends the install review and server command from 002. Its update cases apply when 019 and 024 are both delivered.
+
 The roadmap tracks [004 teams](../docs/roadmap.md#accounts-and-access), [006 lifecycle tooling](../docs/roadmap.md#workspace-and-hosting), [007 developer ecosystem](../docs/roadmap.md#apps-and-kits), [broader 008 desktop support](../docs/roadmap.md#dashboard-and-desktop) and [011's creator workflow](../docs/roadmap.md#custom-apps-and-sources) as later work. 015 brings back the GitHub connection, read only, for private installs, apart from 011's deferred creator workflow (2026-11-25). The existing specifications and their historical task records keep their original scope.
 
 ## Rules Every Spec Follows
@@ -73,8 +76,7 @@ These apply from the first spec, so later specs don't have to retrofit them:
   processor type.
 - **Concepts, not technologies.** Build against concepts, such as an engine connection or an app
   endpoint, with each technology behind an adapter (constitution principle VIII).
-- **Known storage.** All durable state lives in the database or named volumes, so backup has one
-  clear thing to capture.
+- **Known storage.** Platform-managed state lives in the database or named volumes. Under [024](024-app-volume-folders/spec.md), owners back up files in the host folders they grant to apps.
 - **The actual actor.** Records credit the real actor, human or agent, from the first database schema.
 - **Reuse before building.** Use open-source libraries and their native features before writing
   custom code, each for the purpose it was built for, while keeping dependencies few and trusted

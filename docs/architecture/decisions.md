@@ -165,6 +165,12 @@ Established projects that reserve an address for an infrastructure container, su
 
 **Awaiting the owner's confirmation.** Three choices in that journey are recommendations and not yet decisions. They are that the responder runs in a container of its own from the unmodified CoreDNS image, that a refused lookup becomes an access request, and that an app installed earlier gets lookups at its next apply and not at an update of Your Space.
 
+### Owner-selected host folders
+
+**Agreed direction (2026-12-27, unscheduled).** An owner reviewing an install, or an operator running the install command, will be able to choose an existing absolute directory on the container host for each ordinary named volume the app uses. This lets the owner place repositories separately from an app's database without teaching Your Space about the underlying storage. Kits describe logical volumes. They cannot ask for a host path or grant access to one.
+
+This narrows the [host isolation rule](#accepted-future-app-deployment-direction) and the [known storage rule](#journey-based-specifications) for explicitly mapped volumes only. The deployment keeps the intended directories available. The owner backs up and restores their files separately, and deleting the app's data preserves them. The choice of plain paths is agreed. The lifecycle and refusal rules are proposed in [journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md), and delivery is unscheduled.
+
 ### Knowledge bases
 
 **Owner decisions, 2026-11-25.** Apps share files through knowledge bases: named volumes that belong
@@ -949,7 +955,7 @@ Deployment-file contents, packaging, release verification, installation executio
 - Independent apps run in their own container or containers and integrate with Your Space through APIs. They do not run inside a Your Space-specific application environment.
 - Your Space starts and manages installed app containers. For the first public release, it supports Docker on the same machine as the Your Space server. Other machines and deployment backends are future work. (Refined 2026-11-14: one Docker-compatible engine, shared by Your Space and its apps wherever it runs, reached only by the runtime manager; see below.)
 - An app can declare and use its own database service, which Your Space runs alongside it; apps are not required to use the platform's database.
-- Apps have isolated environments and app-specific durable storage. They do not receive direct access to host folders, devices, or Docker controls. The enforcement mechanism and precise isolation guarantees require design and verification.
+- Apps have isolated environments and app-specific durable storage. They do not receive direct access to host folders, devices, or Docker controls. The [owner-selected folder decision](#owner-selected-host-folders) defines a future exception for an individual app volume. The enforcement mechanism and precise isolation guarantees require design and verification.
 - Uninstalling an app retains its data by default. The owner can explicitly delete retained app data from an administration UI.
 - The app developer supplies a separate deployment file in the app's existing repository. The owner installs the app by pasting that file's GitHub URL; Your Space reads the file at that URL and records the exact commit used. Updates re-read the file from the same URL. (Separate deployment file superseded 2026-11-14: the app's own Compose file, with an optional installation kit; see below.)
 - The first public release installs published container images only. The app's integration files must declare the exact image and version to install for each container, including any declared database service. (Refined 2026-11-14: Your Space pins each image to its digest itself, since apps' own files often name moving tags; see below.)
@@ -1460,7 +1466,7 @@ This is a developing release roadmap, not a complete acceptance specification or
 - The activity log arrives with agents in 005, since reviewing what agents did is its main purpose. App installs and member changes are logged from then on.
 - The app database moves from Medium to High, because the Tasks app in 002 needs one. (2026-11-14: the existing app that replaces Tasks needs one too, so it stays High.)
 - Maintainers review security, privacy and legal requirements across the finished journeys using the [packaged release guide](../maintainers/releasing.md). (2026-11-23: the legal part is the guide's distribution-rights and notices check, without a counsel review; see [project license and business model](#project-license-and-business-model).)
-- Every specification follows shared rules from the start: simple by default, no telemetry, ARM and Intel images, all durable state in the database or named volumes, the actual actor credited from the first schema, and its own docs and security tests. (2026-11-14: ARM and Intel applies to Your Space's own images; apps need only the engine's processor type.)
+- Every specification follows shared rules from the start: simple by default, no telemetry, ARM and Intel images, all durable state in the database or named volumes, the actual actor credited from the first schema, and its own docs and security tests. (2026-11-14: ARM and Intel applies to Your Space's own images; apps need only the engine's processor type.) The [2026-12-27 owner-selected folder decision](#owner-selected-host-folders) adds an exception for data the owner chooses to store outside Your Space.
 
 This refines the sequence above without changing scope: it groups existing pre-public items into journeys and orders the work after the CLI.
 
