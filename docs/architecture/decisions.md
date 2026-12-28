@@ -171,7 +171,9 @@ Established projects that reserve an address for an infrastructure container, su
 
 The owner chose the normal volume lifecycle at either location. Your Space includes the app volume in each backup, restore, update copy and rollback that covers default app volumes. Removing the app retains its data, reinstall can reuse it, and explicit **Delete data** deletes it. This narrows the [host isolation rule](#accepted-future-app-deployment-direction) only for owner-selected placement. The deployment remains responsible for mounting the intended storage and keeping it available.
 
-If an update removes or changes a mapped volume, the owner chooses **Keep on disk** or **Remove** for each affected volume before downtime. A replacement mapping or new consumer needs separate authorization. [Journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md) proposes claiming only dedicated empty directories or verified retained volumes, confining deletion to verified contents, and deferring a confirmed removal until the update succeeds.
+If an update removes or changes a mapped volume, the owner chooses **Keep on disk** or **Remove** for each affected volume before downtime. The dashboard and operator CLI both collect those choices and separate grants for each replacement source and its consumers. A confirmed removal only erases the verified old contents after the update succeeds. A rollback leaves a candidate-only volume detached for explicit deletion.
+
+**Owner decisions (2026-12-27).** Fresh assignments require dedicated empty directories. An explicit recovery can replace a lost folder while preserving the app's surviving volumes. The owner may delete one verified detached volume while the app remains installed. For update copies, the owner or operator can select a dedicated directory on the container host. The engine's volume storage remains the default. This allows temporary space on another disk while keeping the same coordinated rollback. [Journey 024](https://github.com/your-space-ai/your-space/blob/main/specs/024-app-volume-folders/spec.md)
 
 ### Knowledge bases
 
@@ -945,7 +947,7 @@ running from their stored file; `install-app --files-stdin`, which journey 011's
 - The backup before an update is a copy of the app's volumes that lasts only for that update. It is put back when the update fails and deleted when the update has worked, and the owner can skip it for one update. A knowledge base is not copied.
 - New access, such as a new internet host, a changed API path for agents or a service that newly gets knowledge bases, takes effect only when the owner agrees to the update's review.
 
-When [owner-selected folders](#owner-selected-host-folders) ship, the update copy and rollback cover them on the same terms. An update that removes or changes one of those volumes requires the owner's decision on the old volume before applying the reviewed candidate.
+When [owner-selected folders](#owner-selected-host-folders) ship, the same update copy and rollback cover those volumes. The owner or operator can configure its temporary destination and can answer mapped-volume decisions in the dashboard or CLI before applying the exact reviewed candidate. This extends the command-line part of 019's decision 8 for these volume decisions.
 
 Going back after an update that worked, automatic updates and deleting old images stay later work.
 

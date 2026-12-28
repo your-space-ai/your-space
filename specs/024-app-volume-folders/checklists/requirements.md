@@ -17,14 +17,14 @@
 
 - [x] Each story has its own acceptance scenarios and independent test.
 - [x] The requirements cover default behavior, multiple placements, protected paths and caller authority.
-- [x] Fresh claims, verified remounts, lost assignments and interrupted operations have distinct outcomes.
-- [x] Backup, restore, snapshot, skip and rollback coverage matches the corresponding operation at default placement.
-- [x] Removal retains data. Explicit deletion clears verified contents at both placements and preserves surrounding storage.
+- [x] Lost-folder recovery checks the replacement, preserves surviving data, warns about consistency and requires explicit consent.
+- [x] The default and selected copy destinations have the same snapshot, skip, rollback and retention rules. Tests cover actual capacity, overlap, substitution and confined cleanup.
+- [x] Removal retains data. Individual deletion checks a detached volume's identity and leaves the installed app, active volumes and surrounding storage intact.
 - [x] The specification bounds its scope and identifies dependencies without unresolved placeholders.
 
 ## Feature Readiness
 
 - [x] Story 1 and SC-001, SC-003 and SC-006 cover eligibility, role boundaries and validation under FR-001 through FR-004 and FR-008.
 - [x] Story 2 and SC-002 through SC-004 cover recovery, retention, reuse and confined deletion under FR-003 through FR-007.
-- [x] Story 3 and SC-005 cover per-volume Keep or Remove, separate approval of every required binding, cancellation, rollback and safe retries under FR-007.
-- [x] The decision record distinguishes agreed behavior from the proposed folder boundary, detached-volume handling, copy location and CLI behavior. The roadmap and spec map mark the build as unscheduled.
+- [x] Story 3 and SC-005 check independent dispositions and grants in both interfaces, incomplete answers, and the fate of a candidate-only replacement across rollback and retry.
+- [x] The decision record lists the approved scope. The roadmap and spec map mark the specification ready for implementation and the build unscheduled.
