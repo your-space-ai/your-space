@@ -1024,19 +1024,20 @@ export class AppsService {
     return true;
   }
 
-  /** A failed inventory stops the job before it can detach a folder without an audit record. */
-  private async mountedKnowledge(name: string): Promise<Set<string>> {
-    const services = (await this.runtime.apps()).find((report) => report.app === name)?.services ?? [];
-    return new Set(services.flatMap((service) => service.knowledge ?? []));
-  }
-
-  private async recordedMounts(appId: string): Promise<string[]> {
-    const latest = await this.db.selectDistinctOn([eventKnowledgeBase.knowledgeBaseId], { name: knowledgeBase.name, type: event.type })
+  /** The last audited transition survives a runtime failure after Compose already detached a folder. */
+  private async lastKnowledgeAccess(appId: string, db: Pick<Db, "selectDistinctOn"> = this.db) {
+    const latest = await db.selectDistinctOn([eventKnowledgeBase.knowledgeBaseId], { name: knowledgeBase.name, type: event.type })
       .from(event).innerJoin(eventKnowledgeBase, eq(event.id, eventKnowledgeBase.eventId))
       .innerJoin(knowledgeBase, eq(eventKnowledgeBase.knowledgeBaseId, knowledgeBase.id))
       .where(and(eq(event.subjectAppId, appId), inArray(event.type, ["knowledge.granted", "knowledge.revoked"])))
       .orderBy(eventKnowledgeBase.knowledgeBaseId, desc(event.createdAt));
-    return latest.filter((entry) => entry.type === "knowledge.granted").map((entry) => entry.name);
+    return new Map(latest.map((entry) => [entry.name, entry.type]));
+  }
+
+  /** A failed inventory stops the job before it can detach a folder without an audit record. */
+  private async mountedKnowledge(name: string): Promise<Set<string>> {
+    const services = (await this.runtime.apps()).find((report) => report.app === name)?.services ?? [];
+    return new Set(services.flatMap((service) => service.knowledge ?? []));
   }
 
   /**
@@ -1064,7 +1065,10 @@ export class AppsService {
           .limit(1);
         if (recorded.length === 0) await recordEvent(tx, "knowledge.granted", grant.grantedBy, null, appId, grant);
       }
-      const taken = [...(mountedBefore ?? [])].filter((name) => !grants.some((grant) => grant.name === name));
+      const access = await this.lastKnowledgeAccess(appId, tx);
+      const mounted = new Set(mountedBefore);
+      for (const [name, type] of access) if (type === "knowledge.granted") mounted.add(name);
+      const taken = [...mounted].filter((name) => access.get(name) !== "knowledge.revoked" && !grants.some((grant) => grant.name === name));
       if (taken.length === 0) return;
       const bases = await tx.select({ id: knowledgeBase.id, name: knowledgeBase.name }).from(knowledgeBase).where(inArray(knowledgeBase.name, taken));
       const actorId = by ?? (await operatorActorId(tx));
@@ -1116,13 +1120,19 @@ export class AppsService {
         await this.step(jobId, "Stopping and removing the app's containers. Its data is kept.");
         // A removal also ends access to a knowledge base the app's containers still mount without a
         // grant, as after a change that couldn't be applied.
-        const mountedBefore = await this.mountedKnowledge(row.name);
-        if (row.kit?.knowledge) for (const name of await this.recordedMounts(appId)) mountedBefore.add(name);
+        const access = await this.lastKnowledgeAccess(appId);
+        const possibleAccess = row.kit?.knowledge || access.size || (await this.grants(appId)).length;
+        const mountedBefore = possibleAccess ? await this.mountedKnowledge(row.name) : new Set<string>();
+        for (const [name, type] of access) if (type === "knowledge.granted") mountedBefore.add(name);
         await this.runtime.down(`ys-${row.name}`);
         // A removed app has no knowledge bases, so it starts with none if it is installed again. Each
         // one it had is recorded as taken away, in the same step as the removal.
         await this.db.transaction(async (tx) => {
           await tx.update(app).set({ state: "removed", desired: "removed", stateReason: null, removedAt: new Date(), updatedAt: new Date() }).where(eq(app.id, appId));
+          const actorId = by ?? (await operatorActorId(tx));
+          const [requested] = await tx.select({ actorId: event.actorId }).from(event)
+            .where(and(eq(event.type, "app.removal_requested"), eq(event.subjectAppId, appId))).orderBy(desc(event.createdAt)).limit(1);
+          await recordEvent(tx, "app.removed", requested?.actorId ?? actorId, null, appId);
           const taken = await tx.delete(appKnowledgeBase).where(eq(appKnowledgeBase.appId, appId)).returning({ id: appKnowledgeBase.knowledgeBaseId });
           const mounted = [...mountedBefore];
           if (taken.length === 0 && mounted.length === 0) return;
@@ -1130,8 +1140,9 @@ export class AppsService {
             .select({ id: knowledgeBase.id, name: knowledgeBase.name })
             .from(knowledgeBase)
             .where(or(inArray(knowledgeBase.id, taken.map((grant) => grant.id)), inArray(knowledgeBase.name, mounted)));
-          const actorId = by ?? (await operatorActorId(tx));
-          for (const base of bases) await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
+          for (const base of bases) {
+            if (access.get(base.name) !== "knowledge.revoked") await recordEvent(tx, "knowledge.revoked", actorId, null, appId, base);
+          }
         });
       } else {
         await this.db.update(app).set({ state: kind === "install" ? "installing" : "starting", stateReason: null, updatedAt: new Date() }).where(eq(app.id, appId));
@@ -1144,7 +1155,6 @@ export class AppsService {
         const pending: Promise<void>[] = [];
         // What the app's containers mount before the apply says what the apply takes away.
         const mountedBefore = row.kit?.knowledge ? await this.mountedKnowledge(row.name) : undefined;
-        if (mountedBefore) for (const name of await this.recordedMounts(appId)) mountedBefore.add(name);
         await this.runtime.apply(spec, (event) => {
           if (event.step === "check") pending.push(this.step(jobId, "Checking the app's file against Your Space's rules."));
           if (event.step === "pull" && event.image) {
@@ -1491,10 +1501,13 @@ export class AppsService {
 
   async start(name: string): Promise<{ jobId: string }> {
     const row = await this.liveRow(name);
-    // Refused before anything is recorded, so a busy app's intent doesn't change.
-    if (this.busy.has(row.id)) throw new AppError(409, "busy", "The app is busy with another change. Try again when it finishes.");
-    await this.db.update(app).set({ desired: "running" }).where(eq(app.id, row.id));
-    return this.queue(row.id, "apply");
+    const { jobId } = await this.startJob(row.id, "apply", undefined, async (tx) => {
+      const [current] = await tx.select({ desired: app.desired, updatedAt: app.updatedAt }).from(app).where(eq(app.id, row.id)).for("update");
+      if (!current || current.desired === "removed") throw new AppError(409, "removing", "Finish removing the app before installing it again.");
+      if (current.updatedAt.getTime() !== row.updatedAt.getTime()) throw new AppError(409, "busy", "The app changed just now. Try again.");
+      await tx.update(app).set({ desired: "running" }).where(eq(app.id, row.id));
+    });
+    return { jobId };
   }
 
   async updateSettings(name: string, values: Record<string, string | null>, actorId: string): Promise<{ jobId: string }> {
@@ -1629,7 +1642,7 @@ export class AppsService {
     const row = await this.liveRow(name);
     const { jobId } = await this.startJob(row.id, "remove", actorId, async (tx) => {
       await tx.update(app).set({ desired: "removed" }).where(eq(app.id, row.id));
-      await recordEvent(tx, "app.removed", actorId, null, row.id);
+      await recordEvent(tx, "app.removal_requested", actorId, null, row.id);
     });
     return { jobId };
   }

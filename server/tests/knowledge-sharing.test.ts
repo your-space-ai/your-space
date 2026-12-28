@@ -325,6 +325,70 @@ describe("removing an app", () => {
     expect(await events("knowledge.revoked")).toEqual([]);
   });
 
+  it("removes a plain app without a knowledge inventory and records completion once", async () => {
+    await install("plain");
+    const id = await appId("plain");
+    const inventory = vi.spyOn(runtime, "apps").mockRejectedValue(new Error("Inventory unavailable"));
+    const removal = await send("/api/apps/plain/remove", {});
+    expect((await waitForJob(((await removal.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    expect(inventory).not.toHaveBeenCalled();
+    expect(await events("app.removed")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: null }]);
+    expect(await events("knowledge.revoked")).toEqual([]);
+    expect((await t.db.select().from(app).where(eq(app.id, id)))[0]).toMatchObject({ state: "removed", desired: "removed" });
+  });
+
+  it("requires inventory for a retained grant even when the kit no longer declares knowledge", async () => {
+    await install("plain");
+    await createBases("course-notes");
+    const id = await appId("plain");
+    const [base] = await t.db.select().from(knowledgeBase);
+    await t.db.insert(appKnowledgeBase).values({ appId: id, knowledgeBaseId: base!.id, grantedBy: owner });
+    vi.spyOn(runtime, "apps").mockRejectedValueOnce(new Error("Inventory unavailable"));
+    const remove = await send("/api/apps/plain/remove", {});
+    expect((await waitForJob(((await remove.json()) as { jobId: string }).jobId)).state).toBe("failed");
+    expect(await grantsOf("plain")).toEqual(["course-notes"]);
+    expect(await events("app.removed")).toEqual([]);
+    expect(await events("knowledge.revoked")).toEqual([]);
+    expect(runtime.calls.some((call) => call.method === "down")).toBe(false);
+  });
+
+  it("recovers a detached grant from the audit after a late apply failure", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    const id = await appId("notes");
+    const apply = runtime.apply.bind(runtime);
+    vi.spyOn(runtime, "apply").mockImplementationOnce(async (...args) => {
+      await apply(...args);
+      throw new Error("The folder was detached before the network change failed.");
+    });
+    const revoke = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
+    expect((await waitForJob(((await revoke.json()) as { jobId: string }).jobId)).state).toBe("failed");
+    expect(runtime.running.get("ys-notes")![0]!.knowledge ?? []).toEqual([]);
+    expect(await events("knowledge.revoked")).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      const retry = await send("/api/apps/notes/start", {});
+      expect((await waitForJob(((await retry.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    }
+    const [operator] = await t.db.select().from(actor).where(eq(actor.kind, "operator"));
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: operator!.id, subjectAppId: id, knowledgeBase: "course-notes" }]);
+  });
+
+  it("records each revocation once across stopped saves, restarts and a regrant", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    const id = await appId("notes");
+    for (let i = 1; i <= 2; i++) {
+      await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, id));
+      await give("notes", []);
+      const retry = await send("/api/apps/notes/start", {});
+      expect((await waitForJob(((await retry.json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+      expect(await events("knowledge.revoked")).toEqual(Array.from({ length: i }, () => ({ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" })));
+      if (i === 1) await give("notes", ["course-notes"]);
+    }
+  });
+
   it("keeps a mounted folder until a retry can record its revocation", async () => {
     await createBases("course-notes");
     await install("notes");
@@ -338,6 +402,9 @@ describe("removing an app", () => {
     const removal = () => send("/api/apps/notes/remove", {});
     expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("failed");
     expect(runtime.calls.filter((c) => c.method === "down")).toHaveLength(0);
+    expect(await events("app.removed")).toEqual([]);
+    expect((await t.db.select().from(app).where(eq(app.id, id)))[0]).toMatchObject({ desired: "removed", state: "failed" });
+    expect((await send("/api/apps/notes/start", {})).status).toBe(409);
     expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("succeeded");
     expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" }]);
   });
