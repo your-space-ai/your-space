@@ -232,6 +232,17 @@ describe("connecting a knowledge base to a Drive folder", () => {
     expect(rc.of("sync/bisync").map((params) => params.resync)).toEqual([undefined, true]);
   });
 
+  it("reports a runtime inventory failure on the first pass after restart", async () => {
+    await signedIn();
+    await connect("course-notes");
+    await server.close();
+    runtime.syncService = async () => { throw new RuntimeError("Inventory unavailable", 503, "engine_error"); };
+    server = await startServer(t.db, { apps: { runtime, fetch: fakeGithub({}), rclone, syncIntervalMs: 60_000 } });
+    await tick();
+    const [row] = await t.db.select().from(knowledgeSync);
+    expect(row).toMatchObject({ result: "failed", message: "Inventory unavailable" });
+  });
+
   it("is refused for one that already syncs", async () => {
     await signedIn();
     await connect("course-notes");
@@ -396,6 +407,17 @@ describe("disconnecting, and what depends on a sync", () => {
     runtime.failSync = new RuntimeError("Workers unavailable", 503, "engine_error");
     expect((await send("/api/knowledge/local", { confirm: "local" }, "DELETE")).status).toBe(200);
     expect(runtime.synced).toEqual(["course-notes", "recipes"]);
+  });
+
+  it("stops existing workers before committing a replacement account configuration", async () => {
+    const replace = () => send("/api/google-drive", { clientId: "replacement-client", clientSecret: "replacement-secret" }, "PUT");
+    runtime.failSync = new RuntimeError("Cannot stop the worker", 503, "engine_error");
+    expect((await replace()).status).toBe(503);
+    expect((await t.db.select().from(googleConnection))[0]?.token).toBeTruthy();
+    runtime.failSync = undefined;
+    expect((await replace()).status).toBe(200);
+    expect(runtime.synced).toEqual([]);
+    expect((await t.db.select().from(googleConnection))[0]?.token).toBeNull();
   });
 
   it("ends the sync of a knowledge base that is deleted, before its storage is", async () => {
