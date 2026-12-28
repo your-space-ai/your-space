@@ -120,6 +120,13 @@ async function main(argv: string[]): Promise<number> {
           `${review.title} from ${isLocalSource(review.source) ? localFileLine(review.source) : `${review.source.repo} at ${review.source.commit.slice(0, 12)}${privately(review.source.read)}`}${review.kit.repo ? `, with its kit ${review.kit.repo}/${review.kit.path} at ${review.kit.commit!.slice(0, 12)}${privately(review.kit.read)}` : ", with the kit file you gave"}`,
           ...(review.readsRepository ? [`This kit reads ${review.readsRepository} with your GitHub connection.`] : []),
           ...review.services.map((s) => `  ${s.name}: ${s.image}${s.interface ? " (interface)" : ""}${privateImages.has(imageRef(s.image)) ? " (private image, pulled with your image token)" : ""}`),
+          ...review.volumes.flatMap((volume) => [
+            `  Volume ${volume.name}`,
+            ...volume.consumers.map((use) =>
+              `    ${use.service} can ${use.readOnly ? "read" : "read, create, change and delete"} files${use.subpath ? ` in ${use.subpath}` : ""} at ${use.target}.`,
+            ),
+          ]),
+          ...(review.volumes.length ? ["Remove app keeps these volumes. Delete data permanently erases their contents."] : []),
           ...review.adaptations.map((a) => `  ${a.service}: ${a.detail}`),
           review.warning,
           "",

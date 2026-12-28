@@ -253,6 +253,21 @@ describe("restarts", () => {
   });
 });
 
+it("groups included mounts by declared name and preserves every target and access mode", () => {
+  const result = withService({
+    volumes: [
+      { type: "volume", source: "repo", target: "/repositories" },
+      { type: "volume", source: "repo", target: "/mirror", read_only: true, volume: { subpath: "public" } },
+      { type: "volume", target: "/anonymous" },
+      { type: "tmpfs", target: "/temporary" },
+    ],
+  }, { volumes: { repo: {}, unused: {} } });
+  expect(result.volumes).toEqual([{ name: "repo", consumers: [
+    { service: "app", target: "/repositories", readOnly: false },
+    { service: "app", target: "/mirror", readOnly: true, subpath: "public" },
+  ] }]);
+});
+
 describe("refusals", () => {
   const cases: [string, Record<string, unknown>, Record<string, unknown>?][] = [
     ["privileged", { privileged: true }],

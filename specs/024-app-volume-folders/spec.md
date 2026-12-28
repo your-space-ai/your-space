@@ -2,7 +2,7 @@
 
 **Status**: To do
 
-**Delivery stage**: Ready for implementation
+**Delivery stage**: Implementation in progress. The first slice shows declared volumes and their access in install review.
 
 **Feature Branch**: `spec/024-app-volume-folders`
 

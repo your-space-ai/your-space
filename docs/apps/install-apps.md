@@ -37,6 +37,10 @@ changes or leaves out of the file, the settings its kit defines, and the interne
 reach. Values Your Space generates, and secrets you give, are never shown. Install runs in the
 background; you can leave the page.
 
+Open **Storage** in the install review to see each named volume, where each service mounts it and
+whether the service can change its files. The operator's `install-app` command shows the same
+information. Removing the app keeps these volumes for a reinstall. Deleting its data erases them.
+
 **Exact commits.** A kit pins the app's Compose file: its `source` gives the repository, the path
 and the full commit, and Your Space reads the file at exactly that commit, never at a branch's latest
 one. A kit's link can name a branch, such as `blob/main/kit.yaml`; when you review, Your Space

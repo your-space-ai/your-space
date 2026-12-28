@@ -50,6 +50,7 @@ export interface RegistryCredential {
 }
 
 export interface CheckAnswer {
+  volumes: { name: string; consumers: { service: string; target: string; readOnly: boolean; subpath?: string }[] }[];
   ok: boolean;
   services: {
     name: string;
