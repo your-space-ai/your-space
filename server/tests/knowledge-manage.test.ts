@@ -162,14 +162,41 @@ describe("deleting a knowledge base", () => {
     expect(await names()).toEqual(["recipes"]);
   });
 
-  it("releases it from an app that isn't running without starting the app", async () => {
+  it("holds the app through a failed release and refuses new grants of the deleting base", async () => {
+    await install("notes", ["course-notes"]);
+    await install("vault", []);
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const apply = runtime.apply.bind(runtime);
+    runtime.apply = async () => {
+      entered.resolve();
+      await resume.promise;
+      throw new Error("Apply failed");
+    };
+    const deletion = remove("course-notes");
+    try {
+      await entered.promise;
+      expect((await send("/api/apps/notes/knowledge", { bases: [] }, "PUT")).status).toBe(409);
+      expect((await send("/api/apps/vault/knowledge", { bases: ["course-notes"] }, "PUT")).status).toBe(409);
+    } finally {
+      resume.resolve();
+      runtime.apply = apply;
+    }
+    expect((await deletion).status).toBe(409);
+    expect(await t.db.select().from(appKnowledgeBase)).toHaveLength(1);
+    expect((await send("/api/apps/notes/knowledge", { bases: [] }, "PUT")).status).toBe(202);
+    await settled();
+    expect(await t.db.select().from(appKnowledgeBase)).toHaveLength(0);
+  });
+
+  it("recreates a stopped app without the folder and stops it again", async () => {
     const notes = await install("notes", ["course-notes"]);
     await t.db.update(app).set({ desired: "stopped", state: "stopped" }).where(eq(app.id, notes));
     runtime.running.set("ys-notes", [{ name: "web", role: "app", state: "exited", exitCode: 0, knowledge: ["course-notes"] }]);
     const applies = runtime.calls.filter((c) => c.method === "apply").length;
     expect((await remove("course-notes")).status).toBe(200);
-    expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(applies);
-    expect(runtime.calls.filter((c) => c.method === "down").length).toBe(1);
+    expect(runtime.calls.filter((c) => c.method === "apply").length).toBe(applies + 1);
+    expect(runtime.calls.filter((c) => c.method === "stop").length).toBe(1);
     expect((await t.db.select({ desired: app.desired }).from(app).where(eq(app.id, notes)))[0]!.desired).toBe("stopped");
     expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: notes, knowledgeBase: "course-notes" }]);
   });

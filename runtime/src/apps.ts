@@ -350,8 +350,22 @@ export async function imagePresent(image: string): Promise<boolean> {
 
 export type Emit = (event: Record<string, unknown>) => void;
 
+// The server can restart while the runtime is still applying the previous set of mounts.
+const applyingProjects = new Map<string, readonly string[]>();
+
 /** Pulls what is missing, starts the app, and connects Your Space's proxy to its network. */
 export async function apply(spec: AppSpec, emit: Emit): Promise<void> {
+  if (applyingProjects.has(spec.project) || removing.has(spec.project)) throw new EngineError("The app is busy with another change. Try again.", 409);
+  if (spec.knowledge?.bases.some((name) => volumeChanges.has(name))) throw new EngineError("A knowledge base is being changed. Try again.", 409);
+  applyingProjects.set(spec.project, spec.knowledge?.bases ?? []);
+  try {
+    await applyProject(spec, emit);
+  } finally {
+    applyingProjects.delete(spec.project);
+  }
+}
+
+async function applyProject(spec: AppSpec, emit: Emit): Promise<void> {
   if (stopping) throw new EngineError("Your Space is stopping, so no app starts until it starts again.", 409);
   emit({ step: "check" });
   const { answer, adapted } = await checkWithImages(spec, CADDY_WAIT_MS);
@@ -663,6 +677,7 @@ let reconnecting: Promise<void> | undefined;
  * app's network and doesn't join it again meanwhile, so Compose can remove the network.
  */
 export async function down(project: string): Promise<void> {
+  if (applyingProjects.has(project) || removing.has(project)) throw new EngineError("The app is busy with another change. Try again.", 409);
   removing.add(project);
   try {
     // A reconnection already under way can still join the network, so it finishes first.
@@ -888,6 +903,7 @@ async function createKnowledgeNow(name: string): Promise<{ created: boolean }> {
  */
 export function deleteKnowledge(name: string): Promise<{ deleted: boolean }> {
   return changeVolume(name, async () => {
+    if ([...applyingProjects.values()].some((bases) => bases.includes(name))) throw new EngineError(`An app is still applying ${name}. Try again when it finishes.`, 409);
     if (!(await knowledgeOf(name))) return { deleted: false };
     const volume = knowledgeVolume(INSTALLATION, name);
     await removeLeftInits(volume);

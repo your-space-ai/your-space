@@ -67,8 +67,7 @@ Deleting a knowledge base deletes its files from this machine, and they can't be
 2. Type the knowledge base's name and choose **Delete knowledge base**.
 
 Your Space first takes the knowledge base away from every app that has it, which restarts the parts
-of those apps that use it. An app that isn't running is not started. Your Space removes its stopped
-containers, which keeps its data, and the app starts without the folder next time.
+of those apps that use it. If a stopped app still mounts the folder, Your Space starts the app without the folder and stops it again.
 
 A knowledge base that syncs with Google Drive is then disconnected, and its Drive folder is left as
 it is.

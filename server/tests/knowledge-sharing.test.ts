@@ -1,6 +1,6 @@
 // Journey 014: the owner gives knowledge bases to an installed app on its page. A kit says which
 // services get them, an install gives none, and each change is recorded against the owner.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { vi, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { KitError, parseKit } from "../src/apps/kits.ts";
 import { actor, app, appKnowledgeBase, event, eventKnowledgeBase, knowledgeBase } from "../src/db/schema.ts";
@@ -301,6 +301,9 @@ describe("a change while the app is busy", () => {
     await reached;
     const refused = await send("/api/apps/notes/knowledge", { bases: ["course-notes"] }, "PUT");
     expect(refused.status).toBe(409);
+    expect((await send("/api/apps/notes/remove", {})).status).toBe(409);
+    const [current] = await t.db.select({ desired: app.desired }).from(app).where(eq(app.name, "notes"));
+    expect(current?.desired).toBe("running");
     expect(await grantsOf("notes")).toEqual([]);
     release();
     runtime.apply = apply;
@@ -320,6 +323,23 @@ describe("removing an app", () => {
     expect(refused.status).toBe(409);
     expect(await grantsOf("notes")).toEqual(["course-notes"]);
     expect(await events("knowledge.revoked")).toEqual([]);
+  });
+
+  it("keeps a mounted folder until a retry can record its revocation", async () => {
+    await createBases("course-notes");
+    await install("notes");
+    await give("notes", ["course-notes"]);
+    const id = await appId("notes");
+    const inventory = vi.spyOn(runtime, "apps").mockRejectedValueOnce(new Error("Inventory unavailable"));
+    const change = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
+    expect((await waitForJob(((await change.json()) as { jobId: string }).jobId)).state).toBe("failed");
+    expect(lastApply("notes").knowledge?.bases).toEqual(["course-notes"]);
+    inventory.mockRejectedValueOnce(new Error("Inventory unavailable"));
+    const removal = () => send("/api/apps/notes/remove", {});
+    expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("failed");
+    expect(runtime.calls.filter((c) => c.method === "down")).toHaveLength(0);
+    expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("succeeded");
+    expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" }]);
   });
 
   it("records a knowledge base its containers still mounted without a grant", async () => {

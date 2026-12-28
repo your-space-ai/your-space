@@ -1945,7 +1945,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "google_connection_single_row": {
+          "name": "google_connection_single_row",
+          "value": "\"google_connection\".\"single\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.install_job": {

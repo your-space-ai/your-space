@@ -70,7 +70,10 @@ export function GoogleDriveConnection() {
   }, [queryClient]);
   // A sign-in started in a browser ends on this page, with how it went in the address. It is read
   // once and taken out of the address, so it isn't shown again after a reload or a later change.
-  const [outcome, setOutcome] = useState<string | undefined>(() => OUTCOME[new URLSearchParams(window.location.search).get("google") ?? ""]);
+  const [outcome, setOutcome] = useState<string | undefined>(() => {
+    const key = new URLSearchParams(window.location.search).get("google") ?? "";
+    return Object.hasOwn(OUTCOME, key) ? OUTCOME[key] : undefined;
+  });
   useEffect(() => {
     const url = new URL(window.location.href);
     if (!url.searchParams.has("google")) return;
@@ -79,6 +82,7 @@ export function GoogleDriveConnection() {
   }, []);
   const clearOutcome = () => setOutcome(undefined);
   const save = useMutation({
+    onMutate: clearOutcome,
     mutationFn: () => api("PUT", "/api/google-drive", { clientId: clientId.trim(), clientSecret: clientSecret.trim() }),
     onSuccess: async () => {
       // The secret leaves the page as soon as it is saved.
@@ -158,14 +162,18 @@ export function GoogleDriveConnection() {
           </div>
         </form>
       ) : null}
-      {status && status.state !== "not_set_up" && status.state !== "unreadable" && !editing ? (
+      {status && status.state !== "not_set_up" && !editing ? (
         <div className="actions">
-          <button type="button" onClick={() => signIn.mutate()} disabled={signIn.isPending}>
-            {status.state === "connected" ? "Sign in again" : "Sign in with Google"}
-          </button>
-          <button type="button" className="secondary" onClick={() => setEditing(true)}>
-            Change client
-          </button>
+          {status.state !== "unreadable" && (
+            <>
+              <button type="button" onClick={() => signIn.mutate()} disabled={signIn.isPending}>
+                {status.state === "connected" ? "Sign in again" : "Sign in with Google"}
+              </button>
+              <button type="button" className="secondary" onClick={() => setEditing(true)}>
+                Change client
+              </button>
+            </>
+          )}
           <button type="button" className="secondary danger-outline" onClick={() => forget.mutate()} disabled={forget.isPending}>
             Forget this sign-in
           </button>

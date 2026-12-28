@@ -48,15 +48,18 @@ function Item({ base }: { base: KnowledgeBase }) {
   const [mode, setMode] = useState<"shown" | "renaming" | "deleting">("shown");
   const [title, setTitle] = useState(base.title);
   const [typed, setTyped] = useState("");
-  const done = async () => {
-    setMode("shown");
-    setTyped("");
+  const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["knowledge"] });
     // An app's page shows its knowledge bases by title, and a deletion takes one from apps.
     void queryClient.invalidateQueries({ queryKey: ["apps"] });
   };
+  const done = async () => {
+    setMode("shown");
+    setTyped("");
+    await refresh();
+  };
   const rename = useMutation({ mutationFn: () => api("PATCH", `/api/knowledge/${base.name}`, { title: title.trim() }), onSuccess: done });
-  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed }), onSuccess: done });
+  const remove = useMutation({ mutationFn: () => api("DELETE", `/api/knowledge/${base.name}`, { confirm: typed }), onSuccess: done, onError: refresh });
   const show = (next: "shown" | "renaming" | "deleting") => {
     rename.reset();
     remove.reset();
