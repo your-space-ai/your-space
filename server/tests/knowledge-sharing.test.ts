@@ -332,13 +332,13 @@ describe("removing an app", () => {
     const id = await appId("notes");
     const inventory = vi.spyOn(runtime, "apps").mockRejectedValueOnce(new Error("Inventory unavailable"));
     const change = await send("/api/apps/notes/knowledge", { bases: [] }, "PUT");
-    expect((await waitForJob((await change.json()).jobId)).state).toBe("failed");
+    expect((await waitForJob(((await change.json()) as { jobId: string }).jobId)).state).toBe("failed");
     expect(lastApply("notes").knowledge?.bases).toEqual(["course-notes"]);
     inventory.mockRejectedValueOnce(new Error("Inventory unavailable"));
     const removal = () => send("/api/apps/notes/remove", {});
-    expect((await waitForJob((await (await removal()).json()).jobId)).state).toBe("failed");
+    expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("failed");
     expect(runtime.calls.filter((c) => c.method === "down")).toHaveLength(0);
-    expect((await waitForJob((await (await removal()).json()).jobId)).state).toBe("succeeded");
+    expect((await waitForJob(((await (await removal()).json()) as { jobId: string }).jobId)).state).toBe("succeeded");
     expect(await events("knowledge.revoked")).toEqual([{ actorId: owner, subjectAppId: id, knowledgeBase: "course-notes" }]);
   });
 
