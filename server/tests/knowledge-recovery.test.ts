@@ -151,6 +151,23 @@ describe("the regular check of the apps", () => {
     expect(applies()).toBe(before + 2);
   });
 
+  it("waits for every running replica to lose a revoked mount before recording it", async () => {
+    await give(["course-notes"]);
+    await savedWithoutApply([]);
+    const apply = runtime.apply.bind(runtime);
+    runtime.apply = async (spec, emit) => {
+      await apply(spec, emit);
+      runtime.running.get(spec.project)!.push({ name: "web", role: "app", state: "running", knowledge: ["course-notes"] });
+    };
+    await check();
+    expect(await events("knowledge.revoked")).toEqual([]);
+    runtime.apply = apply;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    await check();
+    expect((await events("knowledge.revoked")).map((entry) => entry.knowledgeBase)).toEqual(["course-notes"]);
+  });
+
   it("leaves a stopped app as it is", async () => {
     await give(["course-notes"]);
     await savedWithoutApply([]);
